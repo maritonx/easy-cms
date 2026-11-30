@@ -58,6 +58,7 @@ npx easy-cms <command> [--config <file>] [--cwd <dir>]
 | [`copy --from <config>`](#copy) | Copy all content into another database, e.g. SQLite to Postgres. |
 | [`jobs:run`](#jobs-run) | Run due scheduled jobs and webhook retries once. |
 | [`search:reindex [collection]`](#search-reindex) | Build the search index again from the database. |
+| [`recompute <collection>`](#recompute) | Work out stored computed fields again, after changing a formula. |
 | [`audit:resign`](#audit-resign) | After a new secret: sign the audit log with it. |
 | [`secrets:rotate`](#secrets-rotate) | After a new secret: encrypt the Integrations' connections with it. |
 | [`reset-sign-in`](#reset-sign-in) | Sign-in back to the config's providers, for admins locked out. |
@@ -261,6 +262,19 @@ npx easy-cms search:reindex posts
 Builds the [search](./search) index again from the published documents: after adding `search`
 to a collection or changing its fields, or when indexing failed. An in-memory index
 (`memorySearch()`) is built by the server when it starts, so there is nothing to do for it.
+
+### recompute
+
+```bash [pm]
+npx easy-cms recompute quotes
+npx easy-cms recompute quotes --after 5000   # carry on after an id
+```
+
+Works out the stored [computed fields](./computed-fields) of every document of a collection again
+and writes those that changed, in batches by id: after adding a stored computed field to a
+collection that has documents (`migrate:create` reminds you), or after changing its formula. No
+hooks, versions or webhooks run, and `updatedAt` stays as it was. A document saved meanwhile is
+left alone, since its save worked the values out. Pending drafts get theirs when next saved.
 
 ### secrets:rotate
 

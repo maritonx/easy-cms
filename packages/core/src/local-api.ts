@@ -42,6 +42,14 @@ import {
   runBulkOperations,
   startBulk,
 } from './bulk.js'
+import {
+  applyComputed,
+  type ComputeMode,
+  hasComputed,
+  virtualAlong,
+  virtualQueryMessage,
+  wherePaths,
+} from './computed.js'
 import type {
   ActionResult,
   CollectionConfig,
@@ -1555,7 +1563,13 @@ export class EasyCMS<C extends Config = Config> {
     if (config.drafts) merged.status = filtered.status ?? base?.status ?? 'draft'
     const doc = await this.previewDoc(
       config,
-      generateSlugs(config.fields, merged, this.config.localization),
+      await this.computeFields(
+        config,
+        generateSlugs(config.fields, merged, this.config.localization),
+        'stored',
+        guard,
+        base,
+      ),
       {
         id: parsed ?? 0,
         createdAt: base?.createdAt ?? new Date().toISOString(),
@@ -1564,6 +1578,83 @@ export class EasyCMS<C extends Config = Config> {
     )
     const [out] = await this.output(config, [doc], guard, { ...options, draft: true })
     return { doc: out as Doc<C, S>, url: this.previewURL(config, out as RawDocument, options) }
+  }
+
+  /**
+   * Computed fields (ADR-0075): the document as it would be read if `data` were saved on top of
+   * its current state (or as a new document when `id` is `null`), with every computed value
+   * worked out. Nothing is written. Needs the access to update (or create) it. The admin calls
+   * it while an editor types, so totals update before saving.
+   */
+  async compute<S extends Slug<C>>(
+    collection: S,
+    id: ID | null,
+    data: Record<string, unknown>,
+    options: AccessOptions & { locale?: string } = {},
+  ): Promise<Doc<C, S>> {
+    return (await this.preview(collection, id, data, { ...options, depth: 0 })).doc
+  }
+
+  /**
+   * Works out the `stored` computed fields (ADR-0075) of every document of a collection again
+   * and writes those that changed, in batches by id: after adding a stored field or changing its
+   * formula. No access rules, hooks, versions or webhooks, and `updatedAt` stays: the content
+   * didn't change. A document saved meanwhile is left alone (its save worked the values out).
+   * Pass `after` (the `last` of an earlier run) to carry on where it stopped. Pending drafts get
+   * their values when next saved.
+   */
+  async recompute(
+    collection: Slug<C>,
+    options: {
+      after?: ID
+      batch?: number
+      onBatch?: (progress: { scanned: number; updated: number; last: ID }) => void
+    } = {},
+  ): Promise<{ scanned: number; updated: number; last: ID | null }> {
+    const config = this.collection(collection)
+    if (!hasComputed(config.fields)) throw new QueryError(`"${collection}" has no computed fields`)
+    const batch = Math.max(1, Math.min(1000, Math.trunc(options.batch ?? 100)))
+    const guard = { user: null }
+    let last: ID | null = options.after ?? null
+    let scanned = 0
+    let updated = 0
+    for (;;) {
+      const page = await this.db.find({
+        collection,
+        where: last === null ? undefined : { id: { gt: last } },
+        sort: ['id'],
+        limit: batch,
+        page: 1,
+      })
+      if (page.docs.length === 0) break
+      for (const doc of page.docs) {
+        scanned++
+        const { id, createdAt, updatedAt, ...data } = doc
+        const next = await this.computeFields(config, data, 'stored', guard, doc)
+        if (JSON.stringify(next) !== JSON.stringify(data)) {
+          const written = await this.db.update({
+            collection,
+            id,
+            data: { ...next, createdAt, updatedAt },
+            where: { updatedAt: { equals: updatedAt as string } },
+          })
+          if (written) updated++
+        }
+        last = id
+      }
+      options.onBatch?.({ scanned, updated, last: last as ID })
+      if (page.docs.length < batch) break
+    }
+    return { scanned, updated, last }
+  }
+
+  /** Computed fields of a global: see `compute`. */
+  async computeGlobal<S extends GSlug<C>>(
+    slug: S,
+    data: Record<string, unknown>,
+    options: AccessOptions & { locale?: string } = {},
+  ): Promise<GDoc<C, S>> {
+    return (await this.previewGlobal(slug, data, { ...options, depth: 0 })).doc
   }
 
   /**
@@ -1617,7 +1708,12 @@ export class EasyCMS<C extends Config = Config> {
       this.config.localization,
     )
     if (config.drafts) merged.status = input.status ?? current.status ?? 'draft'
-    const doc = await this.previewDoc(config, merged, { id: 0 }, options)
+    const doc = await this.previewDoc(
+      config,
+      await this.computeFields(config, merged, 'stored', guard, current),
+      { id: 0 },
+      options,
+    )
     const [out] = await this.output(config, [doc], guard, { ...options, draft: true })
     const { id: _id, ...global } = out as RawDocument
     return { doc: global as GDoc<C, S>, url: this.previewURL(config, global, options) }
@@ -1729,7 +1825,13 @@ export class EasyCMS<C extends Config = Config> {
     )
     let prepared = await this.prepare(
       config,
-      generateSlugs(config.fields, merged, this.config.localization),
+      await this.computeFields(
+        config,
+        generateSlugs(config.fields, merged, this.config.localization),
+        'stored',
+        guard,
+        current,
+      ),
       'update',
       parsed,
       options,
@@ -2146,7 +2248,14 @@ export class EasyCMS<C extends Config = Config> {
       { ...base, operation: 'update', previousDoc: current },
       merged,
     )
-    let prepared = await this.prepare(config, validated, 'update', undefined, options, guard)
+    let prepared = await this.prepare(
+      config,
+      await this.computeFields(config, validated, 'stored', guard, current),
+      'update',
+      undefined,
+      options,
+      guard,
+    )
     prepared = await this.transform(
       config.hooks?.beforeChange,
       'data',
@@ -3516,7 +3625,10 @@ export class EasyCMS<C extends Config = Config> {
 
   /** The query constraint read access adds, or `undefined` when there is none. Throws when denied. */
   private async readWhere(config: CollectionConfig, guard: Guard, where: Where | undefined) {
-    if (!guard.enforce) return where
+    if (!guard.enforce) {
+      checkVirtualQuery(config, wherePaths(where))
+      return where
+    }
     const own = await this.checkGrant(guard, { collection: config.slug }, 'read')
     const access = await evaluateAccess(config.access?.read, {
       user: guard.user,
@@ -3627,9 +3739,26 @@ export class EasyCMS<C extends Config = Config> {
     )
   }
 
+  /** Works out computed fields (ADR-0075): `stored` ones when saving, `virtual` ones when read. */
+  private async computeFields<T extends Data>(
+    config: CollectionConfig | GlobalConfig,
+    data: T,
+    mode: ComputeMode,
+    guard: Pick<Guard, 'user'>,
+    originalDoc: Data | undefined,
+  ): Promise<T> {
+    if (!hasComputed(config.fields)) return data
+    return (await applyComputed(config.fields, data, mode, {
+      originalDoc,
+      user: guard.user,
+      cms: this as unknown as EasyCMS,
+    })) as T
+  }
+
   /**
    * Refuses filtering or sorting by fields the caller may not read: the results would tell
    * their values. Checks each field along a dotted path, through groups, arrays and blocks.
+   * Virtual computed fields have no column: refused for everyone.
    */
   private async checkQueryFields(
     config: CollectionConfig,
@@ -3637,9 +3766,10 @@ export class EasyCMS<C extends Config = Config> {
     where: Where | undefined,
     sort: readonly string[] = [],
   ) {
-    if (!guard.enforce) return
     const paths = [...wherePaths(where), ...sort.map((s) => s.replace(/^-/, ''))]
     if (paths.length === 0) return
+    checkVirtualQuery(config, paths)
+    if (!guard.enforce) return
     const read = await this.fieldChecker('read', guard, undefined, undefined)
     for (const path of paths) {
       let fields: readonly Field[] | undefined = config.fields
@@ -3710,12 +3840,34 @@ export class EasyCMS<C extends Config = Config> {
       })
       const docs = drafts ? await this.withDrafts(target, found.docs) : found.docs
       return Promise.all(
-        docs.map((d) => finish(target, this.pick(target, d, options) as RawDocument)),
+        docs.map(async (d) =>
+          finish(
+            target,
+            await this.computeFields(
+              target,
+              this.pick(target, d, options) as RawDocument,
+              'virtual',
+              guard,
+              undefined,
+            ),
+          ),
+        ),
       )
     }
     const depth = Math.max(0, Math.min(MAX_DEPTH, Math.trunc(options.depth ?? DEFAULT_DEPTH)))
     // Pick the locale, populate (populated documents are finished by the loader), then finish.
-    const localized = docs.map((d) => this.pick(config, d, options) as RawDocument)
+    const localized = await Promise.all(
+      docs.map(
+        (d) =>
+          this.computeFields(
+            config,
+            this.pick(config, d, options) as RawDocument,
+            'virtual',
+            guard,
+            undefined,
+          ) as Promise<RawDocument>,
+      ),
+    )
     // Links in rich text get the linked document's URL (#326), in the locale read.
     const locale =
       options.locale && options.locale !== 'all'
@@ -3781,7 +3933,13 @@ export class EasyCMS<C extends Config = Config> {
     )
     let prepared = await this.prepare(
       config,
-      generateSlugs(config.fields, data, this.config.localization),
+      await this.computeFields(
+        config,
+        generateSlugs(config.fields, data, this.config.localization),
+        'stored',
+        hookGuard ?? guard,
+        undefined,
+      ),
       'create',
       undefined,
       options,
@@ -4788,16 +4946,13 @@ function loadSharp(): Promise<SharpFactory | undefined> {
   return sharpModule
 }
 
-/** The field paths a `where` filters by. */
-function wherePaths(where: Where | undefined): string[] {
-  if (!where) return []
-  const out: string[] = []
-  for (const [key, value] of Object.entries(where)) {
-    if (key === 'and' || key === 'or') {
-      for (const sub of (value ?? []) as readonly Where[]) out.push(...wherePaths(sub))
-    } else out.push(key)
+/** Virtual computed fields have no column: filtering or sorting by one is refused (ADR-0075). */
+function checkVirtualQuery(config: CollectionConfig, paths: readonly string[]) {
+  if (!hasComputed(config.fields)) return
+  for (const path of paths) {
+    const field = virtualAlong(config.fields, path)
+    if (field) throw new QueryError(virtualQueryMessage(path, field))
   }
-  return out
 }
 
 const NO_CONTEXT: RequestContext = Object.freeze({})

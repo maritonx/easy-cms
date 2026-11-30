@@ -1,4 +1,5 @@
 import type { AuthUser, FieldAccess, ID, RequestContext, Where } from './access.js'
+import type { FieldComputed } from './computed.js'
 import type { FieldCondition } from './conditions.js'
 import type { EasyCMS } from './local-api.js'
 import { expandMimeTypes } from './media.js'
@@ -124,6 +125,18 @@ interface BaseField<TType extends string, TValue> {
   readonly admin?: FieldAdmin
   /** Set by Easy CMS on fields of an added type (`fieldTypes`): the type's name, e.g. `color`. */
   readonly customType?: string
+  /**
+   * A value worked out from the fields beside it (ADR-0075), e.g. a total from price and quantity.
+   * Read-only: values sent for it are dropped. `stored` is saved in a column (filter, sort and
+   * index it); `virtual` is worked out when read. For text, textarea, number, boolean, date,
+   * email, json and single select fields.
+   *
+   * ```ts
+   * { name: 'total', type: 'number',
+   *   computed: { mode: 'stored', deps: ['price', 'qty'], compute: ({ siblingData: d }) => d.price * d.qty } }
+   * ```
+   */
+  readonly computed?: FieldComputed<TValue>
 }
 
 export interface TextField extends BaseField<'text', string> {

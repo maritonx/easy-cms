@@ -112,6 +112,10 @@ beforeChange: [
 
 ### Keep a derived field up to date
 
+For a value worked out from fields of the same document, a [computed field](./computed-fields)
+does this for you, and the admin shows it while editors type. A hook fits when the value needs more
+(here, a helper that reads rich text):
+
 ```ts
 import { richTextToPlainText } from '@easy-cms/richtext'
 
@@ -159,8 +163,8 @@ beforeDelete: [
 afterRead: [({ doc }) => ({ ...doc, url: `/posts/${doc.slug}` })],
 ```
 
-`afterRead` values are sent to clients but not stored or searchable. Store the value with
-`beforeChange` when you need to filter or sort by it.
+`afterRead` values are sent to clients but not stored or searchable. A
+[computed field](./computed-fields) with `mode: 'stored'` keeps one you can filter and sort by.
 
 ## Pitfalls
 

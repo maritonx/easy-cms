@@ -435,11 +435,14 @@ type NeedsInput<F extends Field> = F extends { readonly required: true }
         : F
   : never
 
+/** The fields input may set: not computed ones (ADR-0075), which are worked out. */
+type Writable<Fs extends readonly Field[]> = Exclude<Visible<Fs>, { readonly computed: object }>
+
 export type FieldsInput<Fs extends readonly Field[]> = Simplify<
-  { -readonly [F in NeedsInput<Visible<Fs>> as F['name']]: InputValue<F> } & {
+  { -readonly [F in NeedsInput<Writable<Fs>> as F['name']]: InputValue<F> } & {
     -readonly [F in Exclude<
-      Visible<Fs>,
-      NeedsInput<Visible<Fs>>
+      Writable<Fs>,
+      NeedsInput<Writable<Fs>>
     > as F['name']]?: InputValue<F> | null
   }
 >

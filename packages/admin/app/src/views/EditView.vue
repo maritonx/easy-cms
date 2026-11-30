@@ -35,6 +35,7 @@ import FieldList from '../fields/FieldList.vue'
 import { actionLabel, pageActions, useActions } from '../lib/actions'
 import { aiFeature, loadAiStatus } from '../lib/ai'
 import { ApiError, api, type Doc } from '../lib/api'
+import { useComputedFields } from '../lib/computed'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
 import { initialValues, snapshot, titleOf, toFormValues } from '../lib/fields'
 import { formatBytes, formatDate, label, singularize, t } from '../lib/i18n'
@@ -298,7 +299,16 @@ watch(password, () => {
   }
 })
 
+// Computed fields (ADR-0075): worked out again on the server while the editor types.
+const computedFields = useComputedFields(
+  () => collection?.fields ?? [],
+  form,
+  () => (id ? `/${slug}/${encodeURIComponent(String(id))}` : `/${slug}`),
+  () => !readOnly.value,
+)
+
 function reset(values: Record<string, unknown>) {
+  computedFields.reset()
   form.value = values
   password.value = ''
   baseline.value = snapshot(values)

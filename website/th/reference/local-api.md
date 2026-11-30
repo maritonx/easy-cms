@@ -87,6 +87,9 @@ Local API เชื่อผู้เรียกและข้ามกฎส�
 |---|---|---|
 | `preview(collection, id \| null, data, options?)` | `{ doc, url }` | เอกสารเสมือนบันทึก `data` แล้ว โดยไม่เขียนอะไรลงฐานข้อมูล |
 | `previewGlobal(slug, data, options?)` | `{ doc, url }` | แบบเดียวกันสำหรับ global |
+| `compute(collection, id \| null, data, options?)` | เอกสาร | คำนวณ[computed fields](/th/guide/computed-fields)ของ `data` ที่ยังไม่บันทึก ไม่เขียนอะไร |
+| `computeGlobal(slug, data, options?)` | global | แบบเดียวกันสำหรับ global |
+| `recompute(collection, { after?, batch?, onBatch? })` | `{ scanned, updated, last }` | คำนวณ stored computed fields ของทุกเอกสารใหม่ แล้วเขียนเฉพาะที่เปลี่ยน ไม่รัน hook และไม่แตะ `updatedAt` |
 | `createPreviewToken(target, { expiresIn? })` | `string` | token ที่เปิดฉบับร่างหนึ่งรายการได้โดยไม่ต้อง login (ค่าเริ่มต้น 1 ชั่วโมง) |
 | `verifyPreviewToken(token)` | เป้าหมาย \| `null` | token เปิดอะไร หรือ `null` ถ้าไม่ถูกต้องหรือหมดอายุ |
 

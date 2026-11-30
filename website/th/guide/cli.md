@@ -57,6 +57,7 @@ npx easy-cms <command> [--config <file>] [--cwd <dir>]
 | [`copy --from <config>`](#copy) | คัดลอกเนื้อหาทั้งหมดไปอีกฐานข้อมูล เช่น จาก SQLite ไป Postgres |
 | [`jobs:run`](#jobs-run) | รันงานตั้งเวลาที่ถึงกำหนดและส่ง webhook ซ้ำหนึ่งรอบ |
 | [`search:reindex [collection]`](#search-reindex) | สร้าง index ค้นหาใหม่จากฐานข้อมูล |
+| [`recompute <collection>`](#recompute) | คำนวณ stored computed fields ใหม่ หลังแก้สูตร |
 | [`audit:resign`](#audit-resign) | หลังเปลี่ยน secret: เซ็น audit log ด้วยตัวใหม่ |
 | [`secrets:rotate`](#secrets-rotate) | หลังเปลี่ยน secret: เข้ารหัสการเชื่อมต่อใน Integrations ด้วยตัวใหม่ |
 | [`reset-sign-in`](#reset-sign-in) | ให้การเข้าสู่ระบบกลับไปใช้ผู้ให้บริการจาก config สำหรับผู้ดูแลระบบที่เข้าไม่ได้ |
@@ -244,6 +245,19 @@ npx easy-cms search:reindex posts
 สร้าง index [ค้นหา](./search) ใหม่จากเอกสารที่ publish แล้ว ใช้หลังเพิ่ม `search` ให้ collection
 หรือเปลี่ยน field หรือเมื่อ index ไม่สำเร็จ ส่วน index ในหน่วยความจำ (`memorySearch()`)
 เซิร์ฟเวอร์สร้างเองตอนเริ่ม จึงไม่ต้องทำอะไร
+
+
+### recompute {#recompute}
+
+```bash [pm]
+npx easy-cms recompute quotes
+npx easy-cms recompute quotes --after 5000   # ทำต่อหลัง id นี้
+```
+
+คำนวณ stored [computed fields](./computed-fields) ของทุกเอกสารใน collection ใหม่ แล้วเขียนเฉพาะที่เปลี่ยน
+ทีละชุดตาม id ใช้หลังเพิ่ม stored computed field ให้ collection ที่มีเอกสารอยู่แล้ว (`migrate:create` จะเตือน)
+หรือหลังแก้สูตร ไม่รัน hook, version หรือ webhook และ `updatedAt` ยังเป็นค่าเดิม เอกสารที่ถูกบันทึกระหว่างนั้นจะถูกข้าม
+เพราะการบันทึกนั้นคำนวณค่าให้แล้ว ส่วนฉบับร่างที่ค้างอยู่จะได้ค่าเมื่อบันทึกครั้งถัดไป
 
 ### secrets:rotate {#secrets-rotate}
 

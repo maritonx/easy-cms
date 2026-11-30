@@ -1691,6 +1691,12 @@ async function route(
   if (second !== undefined && third !== undefined) {
     return documentAction(cms, ctx, method, collection, second, segments.slice(2))
   }
+  // Computed values (ADR-0075) of a document that is not saved yet.
+  if (second === 'compute') {
+    if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+    const body = await readJson(ctx.request)
+    return { body: { doc: await cms.compute(collection, null, body, access) } }
+  }
   // Live preview of a document that is not saved yet.
   if (second === 'preview') {
     if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
@@ -1856,6 +1862,11 @@ async function documentAction(
       body: await cms.schedule(collection, id, scheduleJob(body), access),
     }
   }
+  if (path.length === 1 && action === 'compute') {
+    if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+    const body = await readJson(ctx.request)
+    return { body: { doc: await cms.compute(collection, id, body, access) } }
+  }
   if (path.length === 1 && action === 'preview') {
     if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
     const body = await readJson(ctx.request)
@@ -1969,6 +1980,11 @@ async function globalAction(
     if (method !== 'POST') throw methodNotAllowed(ctx, 'GET, POST')
     const body = await readJson(ctx.request)
     return { status: 201, body: await cms.scheduleGlobal(slug, scheduleJob(body), access) }
+  }
+  if (path.length === 1 && action === 'compute') {
+    if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+    const body = await readJson(ctx.request)
+    return { body: { doc: await cms.computeGlobal(slug, body, access) } }
   }
   if (path.length === 1 && action === 'preview') {
     if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')

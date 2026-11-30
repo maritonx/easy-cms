@@ -22,6 +22,7 @@
 | `localized` | `boolean` | เก็บค่าแยกตามภาษา (ต้องมี `localization`) |
 | `admin` | `FieldAdmin` | admin components ดู[ด้านล่าง](#admin) |
 | `customType` | `string` | Easy CMS ตั้งให้เองกับ field ของ[ชนิดที่เพิ่มเข้ามา](/th/guide/field-types) (เช่น `color`) ไม่ต้องตั้งเอง |
+| `computed` | `{ mode, deps, compute }` | ค่าที่คำนวณจาก field ข้างๆ แก้เองไม่ได้ `mode: 'stored'` บันทึกลงคอลัมน์ ส่วน `'virtual'` คำนวณตอนอ่าน [Computed fields](/th/guide/computed-fields) |
 
 <!-- api: FieldAdmin -->
 ### admin {#admin}

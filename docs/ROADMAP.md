@@ -8,6 +8,7 @@
 - **ตำแหน่งและ roadmap หกระดับ:** TypeScript backend ครบในตัวพร้อม admin ดู [ADR-0069](adr/0069-typescript-backend-six-levels.md) และ roadmap บนเว็บ [easycms.dev/roadmap](https://easycms.dev/roadmap)
 - **Escape hatches:** ทุกอย่างที่ Easy CMS ทำให้ dev เขียนเองได้ ทางที่ข้ามกฎสิทธิ์ต้องเห็นในโค้ด ดู [ADR-0072](adr/0072-escape-hatches.md) และ [M15](#m15)
 - **Studio:** `studio.easycms.dev` เขียน config แล้วเห็นหน้า admin ในเบราว์เซอร์ ไม่ต้องติดตั้ง ดู [ADR-0074](adr/0074-studio.md) และ [M16](#m16)
+- **Business engine:** computed fields, state machine, task queue และ durable workflows แบบ code-first ดู [ADR-0075](adr/0075-computed-fields.md), [ADR-0076](adr/0076-state-machine.md), [ADR-0077](adr/0077-task-queue-and-durable-workflows.md) และ [M17](#m17)
 - **ติดตามงาน:** GitHub Milestones ของ `maritonx/easy-cms` (หนึ่ง issue ต่อหนึ่งงาน, issue เขียนเป็นภาษาอังกฤษ)
 - **การออกเวอร์ชันใน 1.x:** ออกทันทีที่ merge (บั๊กเป็น patch, ฟีเจอร์เป็น minor) milestone ของ 1.x จึงตั้งชื่อตามหัวข้อ ไม่ผูกกับเลขเวอร์ชัน (ตกลง 2026-10-18)
 
@@ -290,6 +291,8 @@ Kanban → ธีม → พื้นที่ฟอร์ม → CRM → Bookin
 | [#441](https://github.com/maritonx/easy-cms/issues/441) | SQL and data migrations, and easy-cms seed | area:core, area:docs | `migrate:create --empty` / `--data` (`.ts` รับ `tx` ใน transaction เดียวกับ SQL), `easy-cms seed` ใช้ใน template ของ `create-easy-cms` |
 | [#442](https://github.com/maritonx/easy-cms/issues/442) | admin: { enabled: false } in every adapter | area:core, area:docs | ปิด admin ได้ใน Next.js, Nuxt และ `easy-cms serve` โดย API ยังทำงาน |
 | [#443](https://github.com/maritonx/easy-cms/issues/443) | easy-cms build:admin: Vue, React and Svelte admin components | area:admin, area:docs | build `.vue` / `.tsx` / `.svelte` เป็นโมดูลไฟล์เดียวตามสัญญาของ ADR-0018 พร้อมตัวอย่างที่ e2e ผ่าน |
+| [#508](https://github.com/maritonx/easy-cms/issues/508) | Header and list action slots: actions on the list, custom elements in the edit and list headers | area:admin, area:core, area:docs | `actions` แบบ `on: 'list'`, `admin.editHeader` / `admin.listHeader` รับ custom element `ecms-*`; e2e ผ่าน (ตกลง 2026-11-30) |
+| [#509](https://github.com/maritonx/easy-cms/issues/509) | Docs: deep pages on big tables, and row security with Where | area:docs, area:core | สูตร cursor และ deferred join, เหตุผลที่ไม่มี GIN บน blocks (ADR-0058), ตัวอย่างสิทธิ์รายแถวด้วย `Where` พร้อมเทสยอดรวมและ pagination |
 
 ### M16 — `Studio` (ไม่กำหนดวัน) {#m16}
 
@@ -310,6 +313,22 @@ v0.1 (งาน 6–10) อยู่ใน [#480](https://github.com/maritonx/ea
 | [#482](https://github.com/maritonx/easy-cms/issues/482) | Studio: view the admin as each role | area:studio | สลับเป็นแต่ละ role ของ config (`auth.roles`) แล้วเห็นผลของ access ทันที อยู่หน้าเดิม |
 | [#483](https://github.com/maritonx/easy-cms/issues/483) | create-easy-cms --from installs at least the link's version | area:studio | ลิงก์ที่ใหม่กว่า CLI ติดตั้ง `@easy-cms/core@^<version ของลิงก์>`, ลิงก์เก่ากว่าได้ version ของ CLI |
 | [#484](https://github.com/maritonx/easy-cms/issues/484) | Studio: 10 templates in a dialog | area:studio | เลือก 10 เทมเพลต (Blog, Company, Shop, Booking, CRM, Job board, Restaurant, Courses, Real estate, Multi-tenant SaaS) จาก modal แล้วแต่ละตัวเปิดพร้อมข้อมูลตัวอย่าง, `?template=` |
+| [#515](https://github.com/maritonx/easy-cms/issues/515) | Studio: state machine diagram | area:studio | แสดง diagram ของ `stateMachine` แบบอ่านอย่างเดียว คลิกแล้วกระโดดไปบรรทัดในโค้ด เตือน state ที่ไปไม่ถึง |
+
+### M17 — `Business engine` (ไม่กำหนดวัน) {#m17}
+
+ระดับ 4 และ 5 ของ [ADR-0069](adr/0069-typescript-backend-six-levels.md): logic ทางธุรกิจที่ประกาศใน TypeScript config เป็นแหล่งความจริงเดียว
+หน้า admin สร้างปุ่มและค่าสดจาก config ส่วน Studio แสดงผลอย่างเดียว ไม่เพิ่ม infra (ADR-0052) ทำงานบนทุก adapter
+ทำทีละชิ้นจากเล็กไปใหญ่ ตกลงกันเมื่อ 2026-11-30 (`directions/images/5 - business logic engine`)
+สิทธิ์รายแถวด้วย `Where` มีอยู่แล้ว (access คืน `Where` แล้วกรองใน SQL) จึงไม่อยู่ใน milestone นี้
+
+| # | Issue | Labels | เสร็จเมื่อ |
+|---|---|---|---|
+| [#510](https://github.com/maritonx/easy-cms/issues/510) | Computed fields: stored and virtual values from other fields | area:core, area:admin, area:docs | `computed: { mode, deps, compute }`, `stored` filter/sort ได้, ค่าสดใน admin ผ่าน endpoint `compute`, `easy-cms recompute`; เทสบน SQLite, Postgres และ db-memory ผ่าน ([ADR-0075](adr/0075-computed-fields.md)) |
+| [#511](https://github.com/maritonx/easy-cms/issues/511) | State machine: states, guarded transitions and locked fields | area:core, area:admin, area:docs | `stateMachine`, `cms.transition()` แบบ CAS (ชน = 409), transition เป็น action (REST, GraphQL, MCP), `lock`, ประวัติ `state-transitions` ([ADR-0076](adr/0076-state-machine.md)) |
+| [#512](https://github.com/maritonx/easy-cms/issues/512) | Kanban view: built in, moves cards through state machine transitions | area:admin, area:docs | Kanban ในตัวตาม ADR-0065, ลากการ์ด = transition, วางในคอลัมน์ที่ไม่มี transition ไม่ได้ |
+| [#513](https://github.com/maritonx/easy-cms/issues/513) | Task queue: one-off jobs with payloads, retries and idempotency keys | area:core, area:admin, area:docs | `defineTask`, `cms.jobs.enqueue()` หลัง commit, retry/backoff, `concurrency`, idempotency key, แท็บ Tasks ([ADR-0077](adr/0077-task-queue-and-durable-workflows.md)) |
+| [#514](https://github.com/maritonx/easy-cms/issues/514) | Durable workflows: step.run, step.sleep and step.waitForEvent | area:core, area:admin, area:docs | `defineWorkflow`, replay หลัง process ตาย, event ที่มาก่อนไม่หาย, `needs_attention`, `createTestCms()` กับนาฬิกาจำลอง, smoke บน Workers ([ADR-0077](adr/0077-task-queue-and-durable-workflows.md)) |
 
 ---
 

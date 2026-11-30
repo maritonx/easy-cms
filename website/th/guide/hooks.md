@@ -102,6 +102,9 @@ beforeChange: [
 
 ### อัปเดต field ที่คำนวณจาก field อื่น {#keep-a-derived-field-up-to-date}
 
+ถ้าค่าคำนวณจาก field ในเอกสารเดียวกัน [computed field](./computed-fields) ทำให้เอง และหน้า admin แสดงค่าระหว่างพิมพ์
+ใช้ hook เมื่อค่าต้องการมากกว่านั้น (ตัวอย่างนี้ใช้ตัวช่วยอ่าน rich text):
+
 ```ts
 import { richTextToPlainText } from '@easy-cms/richtext'
 
@@ -148,7 +151,7 @@ beforeDelete: [
 afterRead: [({ doc }) => ({ ...doc, url: `/posts/${doc.slug}` })],
 ```
 
-ค่าจาก `afterRead` ถูกส่งให้ client แต่ไม่ถูกเก็บและค้นหาไม่ได้ ถ้าต้องกรองหรือเรียงด้วยค่านี้ ให้เก็บด้วย `beforeChange`
+ค่าจาก `afterRead` ถูกส่งให้ client แต่ไม่ถูกเก็บและค้นหาไม่ได้ ถ้าต้องกรองหรือเรียงด้วยค่านี้ ใช้ [computed field](./computed-fields) แบบ `mode: 'stored'`
 
 ## ข้อควรระวัง {#pitfalls}
 
