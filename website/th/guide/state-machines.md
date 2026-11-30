@@ -114,6 +114,8 @@ const history = await cms.transitionHistory('expenses', id) // ใหม่ส�
 และกับผู้ที่ `access` อนุญาต transition ที่ `guard` หรือ `requires` ยังไม่ผ่านจะแสดงเป็นสีจางพร้อมเหตุผล field ที่ถูกล็อกแก้ไม่ได้
 และแถบข้างแสดงประวัติสถานะ: transition ไหน ใครทำ และเมื่อไหร่
 
+ถ้าตั้ง `admin: { board: { groupBy: 'state' } }` หน้ารายการจะมี[บอร์ด](./admin#board): คอลัมน์ละหนึ่งสถานะ และการลากการ์ดคือการทำ transition ไปคอลัมน์นั้น
+
 ## Effect {#effects}
 
 `effect` รันเมื่อ transition commit แล้วเท่านั้น ไม่รันถ้า rollback บันทึกไว้คู่กับ transition และ `runJobs`

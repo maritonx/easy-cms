@@ -57,6 +57,7 @@ import UploadDropzone from '../components/UploadDropzone.vue'
 import ViewTabs from '../components/ViewTabs.vue'
 import { actionLabel, useActions } from '../lib/actions'
 import { ApiError, api, type Doc, type Id, type Paginated, toQuery } from '../lib/api'
+import { loadBoard } from '../lib/board'
 import {
   BULK_DONE,
   BULK_MAX,
@@ -920,7 +921,7 @@ function goToPage() {
 let loads = 0
 /** `keepSelection`: "Show" after live changes keeps the rows chosen that are still listed. */
 async function load(options: { keepSelection?: boolean } = {}) {
-  if (!collection || calendarMode.value) return
+  if (!collection || calendarMode.value || boardMode.value) return
   const current = ++loads
   loading.value = true
   error.value = ''
@@ -1012,9 +1013,16 @@ const toRefresh = new Set<string>()
 const toMatch = new Set<string>()
 let liveTimer: ReturnType<typeof setTimeout> | undefined
 
+let boardTimer: ReturnType<typeof setTimeout> | undefined
 function onLiveChange(change: LiveChange) {
   if (loading.value) {
     duringLoad.push(change)
+    return
+  }
+  // The board loads again (a card moved by someone else moves here too).
+  if (boardMode.value) {
+    clearTimeout(boardTimer)
+    boardTimer = setTimeout(() => void boardRef.value?.refetch(), 300)
     return
   }
   if (calendarMode.value || !result.value) return
@@ -1330,6 +1338,30 @@ async function startViews() {
 const CalendarView = defineAsyncComponent(() => import('../components/CalendarView.vue'))
 const calendarConfig = collection?.calendar
 const calendarMode = computed(() => !!calendarConfig && route.query.calendar !== undefined)
+
+// --- Board mode (`admin.board`, Kanban, #512): `?board=1` --------------------------------------
+
+const BoardView = defineAsyncComponent(() => import('../components/BoardView.vue'))
+const boardConfig = collection?.board
+const boardMode = computed(
+  () => !!boardConfig && !calendarMode.value && route.query.board !== undefined,
+)
+const boardRef = ref<{ refetch: () => Promise<void> }>()
+/** The board's cards: the list's search and filters, in its order. */
+const loadCards = () =>
+  collection
+    ? loadBoard(collection, whereOf(), sort.value)
+    : Promise.resolve({ docs: [], tooMany: false })
+const cardLink = (id: Doc['id']) => router.resolve(docLink(id)).fullPath
+/** The list's way of showing: the table, the calendar or the board. */
+function setShow(mode: 'list' | 'calendar' | 'board') {
+  setQuery({
+    calendar: mode === 'calendar' ? 'month' : undefined,
+    board: mode === 'board' ? '1' : undefined,
+    date: undefined,
+    page: undefined,
+  })
+}
 const calendarView = computed(() =>
   typeof route.query.calendar === 'string' && route.query.calendar ? route.query.calendar : 'month',
 )
@@ -1339,9 +1371,6 @@ const calendarDate = computed(() =>
 const calendarRef = ref<{ refetch: () => void }>()
 /** A new document from an empty slot: its starting values. */
 const calendarNew = ref<Record<string, string> | null>(null)
-function setMode(calendar: boolean) {
-  setQuery({ calendar: calendar ? 'month' : undefined, date: undefined, page: undefined })
-}
 const calendarDay = computed(() =>
   typeof route.query.day === 'string' ? route.query.day : undefined,
 )
@@ -1714,17 +1743,21 @@ async function deleteSelected(query = '') {
           <ListIcon :size="15" aria-hidden="true" />
         </button>
       </div>
-      <div v-if="calendarConfig" class="view-switch" role="group" :aria-label="t('calendar.mode')">
-        <button type="button" :class="['btn', 'btn-sm', { on: !calendarMode }]" :aria-pressed="!calendarMode" @click="setMode(false)">
+      <div v-if="calendarConfig || boardConfig" class="view-switch" role="group" :aria-label="t('calendar.mode')">
+        <button type="button" :class="['btn', 'btn-sm', { on: !calendarMode && !boardMode }]" :aria-pressed="!calendarMode && !boardMode" @click="setShow('list')">
           <ListIcon :size="15" aria-hidden="true" />
           {{ t('calendar.list') }}
         </button>
-        <button type="button" :class="['btn', 'btn-sm', { on: calendarMode }]" :aria-pressed="calendarMode" @click="setMode(true)">
+        <button v-if="calendarConfig" type="button" :class="['btn', 'btn-sm', { on: calendarMode }]" :aria-pressed="calendarMode" @click="setShow('calendar')">
           <CalendarDays :size="15" aria-hidden="true" />
           {{ t('calendar.calendar') }}
         </button>
+        <button v-if="boardConfig" type="button" :class="['btn', 'btn-sm', { on: boardMode }]" :aria-pressed="boardMode" @click="setShow('board')">
+          <Columns3 :size="15" aria-hidden="true" />
+          {{ t('board.board') }}
+        </button>
       </div>
-      <div v-if="!grid && !calendarMode" class="view-switch" role="group" :aria-label="t('list.density')">
+      <div v-if="!grid && !calendarMode && !boardMode" class="view-switch" role="group" :aria-label="t('list.density')">
         <button type="button" class="btn btn-sm btn-icon" :class="{ active: density === 'comfortable' }" :aria-pressed="density === 'comfortable'" :aria-label="t('list.comfortable')" :title="t('list.comfortable')" @click="setDensity('comfortable')">
           <Rows3 :size="15" aria-hidden="true" />
         </button>
@@ -1732,7 +1765,7 @@ async function deleteSelected(query = '') {
           <Rows4 :size="15" aria-hidden="true" />
         </button>
       </div>
-      <div v-if="columnFields.length && !grid && !calendarMode" ref="columnsMenu" class="columns">
+      <div v-if="columnFields.length && !grid && !calendarMode && !boardMode" ref="columnsMenu" class="columns">
         <button type="button" class="btn btn-sm" :aria-expanded="columnsOpen" aria-haspopup="true" @click="columnsOpen = !columnsOpen">
           <Columns3 :size="15" aria-hidden="true" />
           {{ t('list.columns') }}
@@ -1845,6 +1878,15 @@ async function deleteSelected(query = '') {
       @select="onCalendarSelect"
       @update:view="onCalendarView"
       @update:day="onCalendarDay"
+    />
+    <BoardView
+      v-else-if="boardMode && collection.board"
+      ref="boardRef"
+      :collection="collection"
+      :load="loadCards"
+      :reload-key="JSON.stringify([whereOf() ?? null, sort])"
+      :link-of="cardLink"
+      @open="(to: string) => router.push(to)"
     />
     <div v-else ref="tableWrap" tabindex="-1" :class="['card', 'table-wrap', { 'grid-wrap': grid, scroll: !grid, compact: density === 'compact', reloading }]" :aria-busy="loading">
       <div v-if="reloading" class="progress-line table-progress" aria-hidden="true"><span /></div>

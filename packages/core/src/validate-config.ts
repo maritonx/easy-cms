@@ -1344,6 +1344,10 @@ function validateCollectionAdmin(admin: Record<string, unknown>, path: string, a
         !['comfortable', 'compact'].includes(view.density as string)
       )
         add(`${at}.density`, "must be 'comfortable' or 'compact'")
+      if (view.board !== undefined && typeof view.board !== 'boolean')
+        add(`${at}.board`, 'must be true or false')
+      else if (view.board === true && admin.board === undefined)
+        add(`${at}.board`, 'needs admin.board', "e.g. board: { groupBy: 'status' }")
     }
   }
   if (badge !== undefined) {
@@ -1417,6 +1421,9 @@ function validateContainer(
       const calendar: unknown = (admin as { calendar?: unknown }).calendar
       if (collection && calendar !== undefined)
         validateCalendar(calendar, container, `${path}.admin.calendar`, add)
+      const board: unknown = (admin as { board?: unknown }).board
+      if (collection && board !== undefined)
+        validateBoard(board, container as CollectionConfig, `${path}.admin.board`, add)
       if (collection) validateVirtualQueries(admin, container.fields, `${path}.admin`, add)
       const owner: unknown = (admin as { ownerField?: unknown }).ownerField
       if (owner !== undefined) {
@@ -1612,6 +1619,36 @@ function validateComputed(
     state.set(name, 'done')
   }
   for (const name of deps.keys()) visit(name, [])
+}
+
+/** `admin.board` (#512): a select field (one value) or the state machine's field, and card fields. */
+function validateBoard(board: unknown, collection: CollectionConfig, path: string, add: Add) {
+  if (typeof board !== 'object' || board === null) {
+    add(path, 'must be an object', "e.g. board: { groupBy: 'status' }")
+    return
+  }
+  const { groupBy, fields } = board as { groupBy?: unknown; fields?: unknown }
+  const machine = collection.stateMachine
+  const stateField = machine ? (machine.field ?? 'state') : undefined
+  const field =
+    typeof groupBy === 'string' ? collection.fields.find((f) => f.name === groupBy) : undefined
+  const ok =
+    (groupBy !== undefined && groupBy === stateField) ||
+    (field?.type === 'select' && !field.hasMany && !field.localized)
+  if (!ok)
+    add(
+      `${path}.groupBy`,
+      'must name a top-level select field (one value, not localized), or the state field of stateMachine',
+      "e.g. groupBy: 'status'",
+    )
+  if (fields === undefined) return
+  if (!Array.isArray(fields) || fields.length > 4) {
+    add(`${path}.fields`, 'must be a list of up to four field names')
+    return
+  }
+  for (const name of fields)
+    if (!collection.fields.some((f) => f.name === name))
+      add(`${path}.fields`, `no top-level field named "${String(name)}"`)
 }
 
 function validateCalendar(

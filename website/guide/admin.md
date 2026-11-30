@@ -318,6 +318,35 @@ admin: {
 
 The calendar loads only when someone opens it.
 
+### Board
+
+A collection with `admin.board` gets **Board** in the same switch: a column per value of a field,
+each document a card (Kanban).
+
+```ts
+admin: {
+  board: { groupBy: 'priority', fields: ['owner', 'dueAt'] },
+}
+```
+
+- `groupBy` is a top-level select field (one value, not localized): a column per option, in their
+  order, and one for documents without a value when it isn't required. Or the state field of the
+  collection's [state machine](./state-machines): a column per state.
+- `fields`: up to four more fields shown on each card, below its title.
+- The list's filters, search and order apply, and saved views remember Board mode
+  (`views: [{ id, label, board: true }]` opens a config view in it). A list with more than 500
+  matches shows the first 500 and asks to filter more.
+- Drag a card to another column, or press its **Move to…** button from the keyboard: a dialog lists
+  every column, and says why a card can't go to one.
+- With a select, a move saves the field like the edit page; it needs permission to update, and a
+  field the document's state locks doesn't move.
+- With a state machine, a card moves only along a transition: a column with no transition from its
+  state, or one the user may not make, doesn't take it (greyed out while dragging). A transition
+  whose `guard` or `requires` isn't met shows its reason; one with `fields` or `confirm` asks
+  first. Each move is the transition itself, so its history, `before` and `effect` run as from the
+  edit page, and a move someone else made first is refused (409).
+- With `realtime: true`, cards others move move on open boards too.
+
 ### The Calendar page
 
 When a collection has `admin.calendar` or `schedule`, the menu gets **Calendar**, right after

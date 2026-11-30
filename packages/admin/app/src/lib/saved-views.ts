@@ -30,7 +30,7 @@ export interface ViewTab {
 }
 
 /** The query parameters a view keeps; the page, the open document and the like are not. */
-const VIEW_KEY = /^(where\[and\]\[\d+\]\[[^\]]+\]\[[a-z_]+\]|q|sort|scheduled|type|calendar)$/
+const VIEW_KEY = /^(where\[and\]\[\d+\]\[[^\]]+\]\[[a-z_]+\]|q|sort|scheduled|type|calendar|board)$/
 
 /** The parts of a list's URL query a view keeps. */
 export function viewQuery(query: Record<string, unknown>): Record<string, string> {
@@ -74,6 +74,7 @@ export function configState(view: CollectionView): ViewState {
     if (value !== undefined) query[key] = value
   if (view.search) query.q = view.search
   if (view.sort) query.sort = view.sort
+  if (view.board) query.board = '1'
   return {
     query,
     ...(view.columns ? { columns: [...view.columns] } : {}),
