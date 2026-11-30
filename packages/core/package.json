@@ -21,6 +21,11 @@
       "easy-cms-browser": "./dist/browser/conditions.js",
       "default": "./dist/conditions.js"
     },
+    "./state-diagram": {
+      "types": "./dist/state-diagram.d.ts",
+      "easy-cms-browser": "./dist/browser/state-diagram.js",
+      "default": "./dist/state-diagram.js"
+    },
     "./plugin": {
       "types": "./dist/plugin.d.ts",
       "easy-cms-browser": "./dist/browser/plugin.js",

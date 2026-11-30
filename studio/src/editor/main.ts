@@ -27,6 +27,8 @@ import {
 } from '../protocol'
 import { TEMPLATES, type Template, templateById } from '../templates'
 import { startAnalytics, track } from './analytics'
+import { machinesPanel } from './diagram'
+import { locate } from './locate'
 
 self.MonacoEnvironment = {
   getWorker: (_id, label) =>
@@ -278,7 +280,25 @@ window.addEventListener('message', (event: MessageEvent<ToEditor>) => {
     case 'studio:roles':
       showRoles(message.roles, message.current)
       break
+    case 'studio:machines':
+      machines.show(message.machines)
+      break
   }
+})
+
+/** The State machine panel (#515): a state or transition goes to its key in the code. */
+const machines = machinesPanel((collection, kind, name) => {
+  const offset = locate(model.getValue(), collection, kind, name)
+  if (offset < 0) return
+  const start = model.getPositionAt(offset)
+  const end = model.getPositionAt(offset + name.length)
+  setFullScreen(false)
+  editor.setSelection(
+    new monaco.Selection(start.lineNumber, start.column, end.lineNumber, end.column),
+  )
+  editor.revealLineInCenter(start.lineNumber)
+  editor.focus()
+  track('studio-diagram-go', { data: { kind } })
 })
 
 /** View as: the admin as each role of the config, so its access rules show (#482). */
@@ -673,6 +693,11 @@ $('hint-close').addEventListener('click', () => {
 Object.assign(window, {
   studio: {
     getCode: () => model.getValue(),
+    /** Where the cursor is: `line:column`. */
+    cursor: () => {
+      const position = editor.getPosition()
+      return position ? `${position.lineNumber}:${position.column}` : ''
+    },
     setCode: (code: string) => model.setValue(code),
     template: () => template,
     shareLink,

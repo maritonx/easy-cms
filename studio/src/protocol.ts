@@ -4,6 +4,8 @@
  * Worker carries the admin's API requests to it.
  */
 
+import type { StateGraph } from '@easy-cms/core/state-diagram'
+
 /** Light, dark, or the operating system's (`prefers-color-scheme`). */
 export type ThemeMode = 'light' | 'dark' | 'system'
 
@@ -33,6 +35,15 @@ export type ToEditor =
   | { type: 'studio:console'; level: 'info' | 'warn' | 'error'; message: string }
   /** The config's roles (`auth.roles`), and the one the admin is viewed as. */
   | { type: 'studio:roles'; roles: string[]; current: string }
+  /** The config's state machines, for the diagram (#515); sent with each config that runs. */
+  | { type: 'studio:machines'; machines: StudioMachine[] }
+
+/** A collection's `stateMachine`, as the diagram's data. */
+export interface StudioMachine {
+  collection: string
+  label: string
+  graph: StateGraph
+}
 
 /** Service Worker → sandbox: an API request of the admin, answered on `port`. */
 export interface ApiRequest {

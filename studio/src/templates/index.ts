@@ -74,7 +74,7 @@ export const TEMPLATES: readonly Template[] = [
     id: 'crm',
     name: 'CRM',
     description: 'Companies, their people, and deals moving through a pipeline.',
-    features: ['Selects', 'Relationships'],
+    features: ['State machine', 'Board', 'Relationships'],
     icon: Handshake,
     code: crm,
   },
