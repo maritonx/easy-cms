@@ -178,6 +178,11 @@ export interface CollectionAdmin extends ContainerAdmin {
   /** A Calendar mode beside the list, placing documents by date. See `CollectionCalendarAdmin`. */
   readonly calendar?: CollectionCalendarAdmin
   /**
+   * A Board mode beside the list (Kanban): one column per value of a select field, or per state
+   * of the state machine (ADR-0076). See `CollectionBoardAdmin`.
+   */
+  readonly board?: CollectionBoardAdmin
+  /**
    * With `auth.rbac`: the relationship field to `users` that names a document's owner, e.g.
    * `author`, for roles given "own documents only". Default: who created it (`createdBy`).
    */
@@ -218,6 +223,8 @@ export interface CollectionView {
   readonly columns?: readonly string[]
   readonly pageSize?: 10 | 25 | 50 | 100
   readonly density?: 'comfortable' | 'compact'
+  /** Opens in Board mode (`admin.board`) instead of the table. */
+  readonly board?: boolean
 }
 
 /**
@@ -231,6 +238,18 @@ export interface CollectionCalendarAdmin {
   readonly end?: string
   /** A top-level select or relationship field (not hasMany): one colour per value. */
   readonly color?: string
+}
+
+/**
+ * The list's Board mode (Kanban, #512): `groupBy` a top-level select field (one value, not
+ * hasMany), or the state field of the collection's `stateMachine`, whose cards move only along
+ * its transitions. E.g. `{ groupBy: 'state', fields: ['amount', 'owner'] }`.
+ */
+export interface CollectionBoardAdmin {
+  /** The field whose values are the columns, in the order of its options (or states). */
+  readonly groupBy: string
+  /** Up to four more top-level fields shown on each card, below its title. */
+  readonly fields?: readonly string[]
 }
 
 export interface CollectionListAdmin {

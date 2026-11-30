@@ -122,6 +122,9 @@ in bulk), shown only in the states it starts from and to those it allows. A tran
 `guard` or `requires` isn't met shows greyed out with the reason. Locked fields are read-only, and
 the side panel shows the state history: each transition, who made it and when.
 
+With `admin: { board: { groupBy: 'state' } }` the list gets a [board](./admin#board): a column per
+state, and dragging a card makes the transition to that column.
+
 ## Effects
 
 `effect` runs once the transition has committed, never for one that rolled back. It is recorded

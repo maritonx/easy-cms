@@ -52,6 +52,7 @@ const COLLECTION_ADMIN = exactKeys<CollectionAdmin>()(
   'empty',
   'list',
   'calendar',
+  'board',
   'ownerField',
   'confirmDelete',
   'views',
@@ -205,6 +206,8 @@ export function checkConfigKeys(config: Config, add: Add) {
       )
       if (collection && isObject(item.admin) && isObject(item.admin.calendar))
         check(item.admin.calendar, `${at}.admin.calendar`, 'calendar', keys('start end color'), add)
+      if (collection && isObject(item.admin) && isObject(item.admin.board))
+        check(item.admin.board, `${at}.admin.board`, 'board', keys('groupBy fields'), add)
       if (isObject(item.versions))
         check(item.versions, `${at}.versions`, 'versions', keys('keep'), add)
       if (collection && Array.isArray(item.actions))

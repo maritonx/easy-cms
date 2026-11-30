@@ -103,6 +103,7 @@ export type {
   CliCommand,
   CollectionAction,
   CollectionAdmin,
+  CollectionBoardAdmin,
   CollectionCalendarAdmin,
   CollectionConfig,
   CollectionHooks,

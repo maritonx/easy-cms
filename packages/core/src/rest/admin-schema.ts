@@ -42,7 +42,7 @@ import {
 } from '../nav.js'
 import { adminFieldsOf } from '../resolve-config.js'
 import type { RoleOperation } from '../roles.js'
-import { stateFieldOf } from '../state-machine.js'
+import { fromStates, stateFieldOf, transitionOfAction } from '../state-machine.js'
 import { hasCalendarPage, hasJobsPage } from './admin-jobs.js'
 import { adminModuleUrls } from './admin-modules.js'
 
@@ -209,6 +209,8 @@ export interface AdminCollection {
   realtime?: boolean
   /** The list's Calendar mode (`admin.calendar`): the fields placing and colouring documents. */
   calendar?: { start: string; end?: string; color?: string }
+  /** The list's Board mode (`admin.board`, #512): the field whose values are the columns. */
+  board?: { groupBy: string; fields: string[] }
   permissions: {
     read: boolean
     create: boolean
@@ -232,6 +234,8 @@ export interface AdminAction {
   name: string
   label: Label
   on: ('document' | 'row' | 'bulk')[]
+  /** The transition of a state machine this action makes (ADR-0076): the board moves cards with it. */
+  transition?: { from: string[]; to: string }
   /** The form asked before running. */
   fields?: AdminField[]
   confirm?: { text?: Label; danger?: boolean }
@@ -574,6 +578,11 @@ async function collection(
   if (config.admin?.export === false) result.noExport = true
   if (config.realtime === true) result.realtime = true
   if (config.admin?.calendar) result.calendar = { ...config.admin.calendar }
+  if (config.admin?.board)
+    result.board = {
+      groupBy: config.admin.board.groupBy,
+      fields: [...(config.admin.board.fields ?? [])],
+    }
   if (config.admin?.confirmDelete) result.confirmDelete = { ...config.admin.confirmDelete }
   const owner = cms.roles.ownerOf(config.slug)
   if (owner && fields.some((f) => f.name === owner)) result.owner = owner
@@ -581,10 +590,13 @@ async function collection(
   for (const action of config.actions ?? []) {
     if (!(await roleAllows(cms, user, config.slug, action))) continue
     const confirm = action.confirm
+    const transition = transitionOfAction(action)
+    const machine = transition ? config.stateMachine?.transitions[transition] : undefined
     actions.push({
       name: action.name,
       label: action.label,
       on: [...placesOf(action)],
+      ...(machine ? { transition: { from: [...fromStates(machine)], to: machine.to } } : {}),
       ...(action.fields?.length
         ? {
             fields: await serializeFields(

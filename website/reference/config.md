@@ -335,11 +335,12 @@ Every hook also gets `user`, `cms` and `slug`.
 | `empty` | `{ description?, link? }` | What the list says before it has documents, and a link (`{ label, href }`). |
 | `list` | `{ tree?, sort? }` | The list page: `tree` names a relationship to the same collection to show a tree (top-level documents first, children open below); `sort` is the default order, e.g. `'title'`. |
 | `calendar` | `{ start, end?, color? }` | A Calendar mode beside the list: `start` and `end` are top-level date fields, `color` a select or relationship field (not hasMany) that colours documents. [The admin](/guide/admin#calendar) |
+| `board` | `{ groupBy, fields? }` | A Board mode beside the list (Kanban): a column per option of a top-level select field, or per state of the state machine; `fields`, up to four shown on cards. [The admin](/guide/admin#board) |
 | `ownerField` | `string` | With `auth.rbac`: a relationship field to `users` naming the owner, e.g. `'author'`, for roles given "own documents only". Default: who created it (`createdBy`). [Roles](/guide/roles#own-documents-only) |
 | `confirmDelete` | `{ typeTitle?, impact? }` | Deleting asks more: `typeTitle` has the user type the title; `impact` is a path under the API, called with `?id=`, returning `{ message }` about what goes too. No deleting from a selection. |
 | `export` | `boolean` | `false`: no Export CSV in the list, and `GET <api>/:collection/export.csv` refuses. Default `true`. [The admin](/guide/admin#export-to-csv) |
 | `permissions` | `'publish'[]` | Operations roles can be given besides the collection's own, e.g. `['publish']` without drafts, for a step a plugin checks (the [social plugin](/guide/social)'s posting). |
-| `views` | `{ id, label, where?, search?, sort?, columns?, pageSize?, density? }[]` | Tabs above the list for everyone, before the views users save. [The admin](/guide/admin#saved-views) |
+| `views` | `{ id, label, where?, search?, sort?, columns?, pageSize?, density?, board? }[]` | Tabs above the list for everyone, before the views users save. [The admin](/guide/admin#saved-views) |
 
 <!-- api: GlobalConfig -->
 ## globals
