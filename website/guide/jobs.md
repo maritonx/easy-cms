@@ -116,7 +116,8 @@ With the [outbox](./hooks#outbox), an **Outbox** tab counts the entries waiting 
 that failed, with their errors; admins of the whole site can **Retry** one that was given up on.
 With [tasks](#tasks), a **Tasks** tab counts those waiting, running and failed, and lists the latest
 100 with their attempts and errors; admins of the whole site can **Retry** a failed or cancelled
-one and **Cancel** one that waits.
+one and **Cancel** one that waits. With [workflows](./workflows), a **Workflows** tab lists runs and
+their steps.
 **Run due jobs now** runs whatever is due, as the cron would.
 
 The page also says when jobs last ran, and warns when nothing has run them for 10 minutes (on

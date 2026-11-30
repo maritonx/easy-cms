@@ -14,6 +14,7 @@ import { parseId } from '../document.js'
 import { EasyCMSError, ForbiddenError, NotFoundError, QueryError } from '../errors.js'
 import { type EasyCMS, jobSchedule } from '../local-api.js'
 import { nextAt } from '../time-of-day.js'
+import type { WorkflowStatus } from '../workflows.js'
 
 /** One of the config's `jobs`, with its last run here (Settings → Jobs). */
 export interface AdminJob {
@@ -80,6 +81,8 @@ export interface AdminOutbox {
 export interface AdminTask {
   id: ID
   name: string
+  /** What it was enqueued with (JSON). */
+  payload: unknown
   status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
   attempts: number
   runAt: string
@@ -96,6 +99,39 @@ export interface AdminTasks {
   entries: AdminTask[]
 }
 
+/** A run of a durable workflow (ADR-0077), with its steps, as Settings → Jobs lists it. */
+export interface AdminWorkflowRun {
+  id: string
+  name: string
+  version: number
+  /** What it started with, and what it returned (JSON). */
+  input: unknown
+  output: unknown
+  status: WorkflowStatus
+  error: string | null
+  waitingFor: string | null
+  wakeAt: string | null
+  createdAt: string
+  updatedAt: string
+  steps: {
+    name: string
+    kind: 'run' | 'sleep' | 'event' | 'value'
+    status: 'done' | 'failed' | 'waiting' | 'retrying'
+    attempts: number
+    error: string | null
+    until: string | null
+  }[]
+}
+
+export interface AdminWorkflows {
+  /** Running, sleeping, waiting or about to run. */
+  active: number
+  failed: number
+  attention: number
+  /** The latest runs (at most 50). */
+  runs: AdminWorkflowRun[]
+}
+
 /** What Settings → Jobs shows (`GET <api>/admin/jobs`). */
 /** Work Easy CMS itself does with every run of the jobs, when it is set up. */
 export type BuiltInJob =
@@ -104,6 +140,7 @@ export type BuiltInJob =
   | 'emails'
   | 'outbox'
   | 'tasks'
+  | 'workflows'
   | 'backups'
   | 'audit'
 
@@ -123,6 +160,8 @@ export interface AdminJobs {
   outbox: AdminOutbox | null
   /** `null` without `tasks`. */
   tasks: AdminTasks | null
+  /** `null` without `workflows`. */
+  workflows: AdminWorkflows | null
 }
 
 const has = (config: ResolvedConfig, slug: string) =>
@@ -188,6 +227,7 @@ export async function adminJobs(cms: EasyCMS, user: AuthUser): Promise<AdminJobs
     ...(has(config, EMAIL_DELIVERIES) ? (['emails'] as const) : []),
     ...(has(config, OUTBOX) ? (['outbox'] as const) : []),
     ...(config.tasks.length ? (['tasks'] as const) : []),
+    ...(config.workflows.length ? (['workflows'] as const) : []),
     ...((await backupSettings(cms)).frequency ? (['backups'] as const) : []),
     ...(config.audit ? (['audit'] as const) : []),
   ]
@@ -199,6 +239,7 @@ export async function adminJobs(cms: EasyCMS, user: AuthUser): Promise<AdminJobs
     canChange: isSystemAdmin(user),
     outbox: has(config, OUTBOX) ? await adminOutbox(cms) : null,
     tasks: config.tasks.length ? await adminTasks(cms) : null,
+    workflows: config.workflows.length ? await adminWorkflows(cms) : null,
   }
   if (!has(config, SCHEDULED_JOBS)) return { ...head, scheduled: null }
   const { docs } = await cms.db.find({
@@ -227,12 +268,90 @@ export async function adminJobs(cms: EasyCMS, user: AuthUser): Promise<AdminJobs
   return { ...head, scheduled }
 }
 
+async function adminWorkflows(cms: EasyCMS): Promise<AdminWorkflows> {
+  const runs = await cms.workflows.list({ limit: 50 })
+  return {
+    ...(await cms.workflows.counts()),
+    runs: await Promise.all(
+      runs.map(async (run) => ({
+        id: run.id,
+        name: run.name,
+        version: run.version,
+        input: run.input,
+        output: run.output,
+        status: run.status,
+        error: run.error,
+        waitingFor: run.waitingFor,
+        wakeAt: run.wakeAt,
+        createdAt: run.createdAt,
+        updatedAt: run.updatedAt,
+        steps: ((await cms.workflows.get(run.id))?.steps ?? []).map((step) => ({
+          name: step.name,
+          kind: step.kind,
+          status: step.status,
+          attempts: step.attempts,
+          error: step.error,
+          until: step.until,
+        })),
+      })),
+    ),
+  }
+}
+
+/**
+ * Retries a failed run (or one that needs attention), or cancels one that hasn't finished
+ * (`POST <api>/admin/jobs/workflows/:id/retry|cancel`, admins of the whole system).
+ */
+export async function changeWorkflow(
+  cms: EasyCMS,
+  user: AuthUser,
+  id: string,
+  action: 'retry' | 'cancel',
+): Promise<void> {
+  if (!isSystemAdmin(user)) throw new ForbiddenError()
+  if (!cms.config.workflows.length || !(await cms.workflows.get(id)))
+    throw new NotFoundError('workflow-runs', id)
+  const done = action === 'retry' ? await cms.workflows.retry(id) : await cms.workflows.cancel(id)
+  if (!done)
+    throw new EasyCMSError(
+      action === 'retry'
+        ? 'Only failed runs, or runs that need attention, can be retried'
+        : "Only runs that haven't finished can be cancelled",
+      409,
+    )
+}
+
+/**
+ * Puts every failed task (or workflow run) back in line (`POST <api>/admin/jobs/tasks|workflows/
+ * retry-failed`, admins of the whole system). Returns how many.
+ */
+export async function retryFailed(
+  cms: EasyCMS,
+  user: AuthUser,
+  kind: 'tasks' | 'workflows',
+): Promise<number> {
+  if (!isSystemAdmin(user)) throw new ForbiddenError()
+  let count = 0
+  if (kind === 'tasks') {
+    for (const task of await cms.jobs.list({ status: 'failed', limit: 500 }))
+      if (await cms.jobs.retry(task.id)) count++
+  } else {
+    for (const run of await cms.workflows.list({
+      status: ['failed', 'needs_attention'],
+      limit: 500,
+    }))
+      if (await cms.workflows.retry(run.id)) count++
+  }
+  return count
+}
+
 async function adminTasks(cms: EasyCMS): Promise<AdminTasks> {
   return {
     ...(await cms.jobs.counts()),
     entries: (await cms.jobs.list({ limit: 100 })).map((task) => ({
       id: task.id,
       name: task.name,
+      payload: task.payload,
       status: task.status,
       attempts: task.attempts,
       runAt: task.runAt,

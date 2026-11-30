@@ -167,7 +167,7 @@ import {
   transitionBlocked,
 } from './state-machine.js'
 import { type DirectUpload, diskStorage, type StorageAdapter } from './storage.js'
-import { TaskQueue, type TaskQueueOf } from './task-queue.js'
+import { DEFAULT_RETENTION_DAYS, TaskQueue, type TaskQueueOf } from './task-queue.js'
 import { Telemetry } from './telemetry.js'
 import { dueAt } from './time-of-day.js'
 import {
@@ -186,6 +186,7 @@ import {
   type WebhookQueue,
   Webhooks,
 } from './webhooks.js'
+import { Workflows, type WorkflowsOfConfig } from './workflows.js'
 
 type Data = Record<string, unknown>
 
@@ -525,6 +526,11 @@ export class EasyCMS<C extends Config = Config> {
    * `get`, `list`, `cancel`, `retry`. Without `tasks`, enqueuing is an error.
    */
   readonly jobs: TaskQueueOf<C>
+  /**
+   * Durable workflows (`workflows` in the config, ADR-0077): `cms.workflows.start(name, input)`,
+   * `sendEvent`, `get`, `list`, `cancel`, `retry`.
+   */
+  readonly workflows: WorkflowsOfConfig<C>
   /** @internal With collections that have `realtime: true`: their subscribers (ADR-0070). */
   readonly realtime: Realtime | undefined
   /** @internal Requests per client (`rateLimit`), for the REST API. */
@@ -605,6 +611,13 @@ export class EasyCMS<C extends Config = Config> {
       (fn) => this.afterCommit(fn),
       config.taskRetentionDays,
     )
+    this.workflows = new Workflows(
+      db,
+      config.workflows,
+      logger,
+      () => this as unknown as EasyCMS,
+      config.taskRetentionDays ?? DEFAULT_RETENTION_DAYS,
+    ) as unknown as WorkflowsOfConfig<C>
     this.outbox = config.collections.some((c) => c.slug === OUTBOX)
       ? new Outbox(db, logger, (entry, done, mark) =>
           this.telemetry
@@ -3115,6 +3128,10 @@ export class EasyCMS<C extends Config = Config> {
         await this.jobs
           .prune(now)
           .catch((error) => this.logger.error(`Tasks: ${(error as Error).message}`, { error }))
+      if (this.config.workflows.length)
+        await (this.workflows as unknown as Workflows)
+          .prune(now)
+          .catch((error) => this.logger.error(`Workflows: ${(error as Error).message}`, { error }))
       const result = {
         scheduled,
         webhooks: await this.retryWebhooks(now),

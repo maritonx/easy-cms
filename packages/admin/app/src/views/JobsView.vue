@@ -5,6 +5,7 @@ import type {
   AdminOutboxEntry,
   AdminScheduledJob,
   AdminTask,
+  AdminWorkflowRun,
 } from '@easy-cms/core'
 import {
   CalendarClock,
@@ -14,9 +15,10 @@ import {
   LoaderCircle,
   Pause,
   Play,
+  RotateCw,
   TriangleAlert,
 } from '@lucide/vue'
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import JobScheduleDialog from '../components/JobScheduleDialog.vue'
@@ -39,15 +41,65 @@ const running = ref(false)
 /** Titles of the documents in the queue, by `collection:id`. */
 const titles = ref<Record<string, string>>({})
 
+/** Why the page couldn't load, when there is nothing to show yet. */
+const loadError = ref('')
+/** When the data shown was loaded. */
+const updatedAt = ref<Date | null>(null)
+let loading = false
 async function load() {
+  if (loading) return
+  loading = true
   try {
     data.value = await api<AdminJobs>('GET', '/admin/jobs')
+    loadError.value = ''
+    updatedAt.value = new Date()
     void loadTitles(data.value.scheduled ?? [])
   } catch (e) {
-    notify('error', e instanceof ApiError ? e.message : String(e))
+    const message = e instanceof ApiError ? e.message : String(e)
+    if (data.value) notify('error', message)
+    else loadError.value = message
+  } finally {
+    loading = false
   }
 }
 onMounted(load)
+
+// Background work changes on its own: load again every 15 seconds while the page is in view, and
+// when it comes back into view, but not while someone is in the middle of something.
+const REFRESH = 15_000
+const busy = () =>
+  running.value ||
+  changing.value !== null ||
+  retrying.value !== null ||
+  editing.value !== null ||
+  confirmingPause.value !== null ||
+  confirmingCancel.value !== null
+function refresh() {
+  if (!document.hidden && !busy()) void load()
+}
+let timer: ReturnType<typeof setInterval> | undefined
+const onVisible = () => {
+  if (!document.hidden) refresh()
+}
+onMounted(() => {
+  timer = setInterval(refresh, REFRESH)
+  document.addEventListener('visibilitychange', onVisible)
+})
+onBeforeUnmount(() => {
+  clearInterval(timer)
+  document.removeEventListener('visibilitychange', onVisible)
+})
+const updatedText = computed(() =>
+  updatedAt.value
+    ? t('jobs.updatedAt', {
+        at: updatedAt.value.toLocaleTimeString(locale.value === 'th' ? 'th' : 'en', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        }),
+      })
+    : '',
+)
 
 const key = (job: AdminScheduledJob) => `${job.collection}:${job.doc}`
 async function loadTitles(jobs: AdminScheduledJob[]) {
@@ -118,6 +170,7 @@ function builtInLink(id: string): string | null {
   if (id === 'scheduled') return '/jobs?tab=scheduled'
   if (id === 'outbox') return '/jobs?tab=outbox'
   if (id === 'tasks') return '/jobs?tab=tasks'
+  if (id === 'workflows') return '/jobs?tab=workflows'
   if ((id === 'webhooks' || id === 'emails') && views?.deliveries)
     return `/deliveries?kind=${id === 'webhooks' ? 'webhook' : 'email'}`
   if (id === 'backups' && views?.backups) return '/backups'
@@ -152,7 +205,7 @@ const togglePause = (job: AdminJob) =>
 
 // Tabs: Jobs, Scheduled publishing and Outbox, kept in the address (`?tab=scheduled`) so links
 // (e.g. from the dashboard) open the right one. With only one of them there are no tabs.
-type Tab = 'jobs' | 'scheduled' | 'outbox' | 'tasks'
+type Tab = 'jobs' | 'scheduled' | 'outbox' | 'tasks' | 'workflows'
 const route = useRoute()
 const router = useRouter()
 const tabs = computed<Tab[]>(() => {
@@ -161,22 +214,41 @@ const tabs = computed<Tab[]>(() => {
   if (data.value.scheduled) list.push('scheduled')
   if (data.value.outbox) list.push('outbox')
   if (data.value.tasks) list.push('tasks')
+  if (data.value.workflows) list.push('workflows')
   return list
 })
+const TAB_IDS: readonly Tab[] = ['jobs', 'scheduled', 'outbox', 'tasks', 'workflows']
+/** What needs looking at in a tab: failed (or, for workflows, needing attention). */
+function problemCount(id: Tab): number {
+  const d = data.value
+  if (!d) return 0
+  if (id === 'jobs') return d.jobs.filter((j) => j.lastStatus === 'failed').length
+  if (id === 'scheduled') return d.scheduled?.filter((j) => j.state === 'failed').length ?? 0
+  if (id === 'outbox') return d.outbox?.failed ?? 0
+  if (id === 'tasks') return d.tasks?.failed ?? 0
+  return (d.workflows?.failed ?? 0) + (d.workflows?.attention ?? 0)
+}
+const tabLabel = (id: Tab) => t(id === 'jobs' ? 'jobs.configJobs' : `jobs.${id}`)
+const problems = computed(() =>
+  tabs.value.map((id) => ({ id, count: problemCount(id) })).filter((p) => p.count > 0),
+)
 const tab = computed<Tab>(() => {
-  const wanted: Tab =
-    route.query.tab === 'scheduled' || route.query.tab === 'outbox' || route.query.tab === 'tasks'
-      ? route.query.tab
-      : 'jobs'
+  const asked = TAB_IDS.find((id) => id === route.query.tab)
+  // Without one in the address: the first tab with something to fix.
+  const wanted = asked ?? problems.value[0]?.id ?? 'jobs'
   return tabs.value.includes(wanted) ? wanted : (tabs.value[0] ?? 'jobs')
 })
-const setTab = (next: Tab) =>
-  void router.replace({ query: { ...route.query, tab: next === 'jobs' ? undefined : next } })
-const failedJobs = computed(
-  () => data.value?.jobs.filter((j) => j.lastStatus === 'failed').length ?? 0,
-)
-const failedScheduled = computed(
-  () => data.value?.scheduled?.filter((j) => j.state === 'failed').length ?? 0,
+const setTab = (next: Tab) => void router.replace({ query: { ...route.query, tab: next } })
+/** On a narrow screen the tabs scroll: keep the one shown in view. */
+const tabBar = ref<HTMLElement>()
+watch(
+  () => [tab.value, tabs.value.length],
+  async () => {
+    await nextTick()
+    tabBar.value
+      ?.querySelector('[aria-pressed="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  },
 )
 const every = (job: AdminJob) => {
   if (job.at) {
@@ -243,6 +315,63 @@ async function retryEntry(entry: AdminOutboxEntry) {
     retrying.value = null
   }
 }
+// Cancelling can't be undone (a workflow run stops for good): asked first.
+const confirmingCancel = ref<
+  { kind: 'task'; task: AdminTask } | { kind: 'run'; run: AdminWorkflowRun } | null
+>(null)
+const cancelMessage = computed(() => {
+  const c = confirmingCancel.value
+  if (!c) return ''
+  return c.kind === 'task'
+    ? t('jobs.confirmCancelTask', { name: c.task.name, id: String(c.task.id) })
+    : t('jobs.confirmCancelRun', { name: c.run.name, id: c.run.id })
+})
+function confirmCancel() {
+  const c = confirmingCancel.value
+  confirmingCancel.value = null
+  if (c?.kind === 'task') void changeTask(c.task, 'cancel')
+  else if (c?.kind === 'run') void changeRun(c.run, 'cancel')
+}
+/** Every failed task (or workflow run) back in line at once. */
+async function retryAll(kind: 'tasks' | 'workflows') {
+  retrying.value = `all:${kind}`
+  try {
+    const result = await api<AdminJobs & { retried: number }>(
+      'POST',
+      `/admin/jobs/${kind}/retry-failed`,
+    )
+    data.value = result
+    notify('success', t('jobs.retriedAll', { count: result.retried }))
+  } catch (e) {
+    notify('error', e instanceof ApiError ? e.message : String(e))
+  } finally {
+    retrying.value = null
+  }
+}
+/** Failed tasks with the same name and error, counted: one line instead of many. */
+const taskErrors = computed(() => {
+  const groups = new Map<string, { name: string; error: string; count: number }>()
+  for (const task of data.value?.tasks?.entries ?? []) {
+    if (task.status !== 'failed' || !task.error) continue
+    const key = `${task.name}\u0000${task.error}`
+    const group = groups.get(key) ?? { name: task.name, error: task.error, count: 0 }
+    group.count++
+    groups.set(key, group)
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count)
+})
+const sameErrors = (task: AdminTask) =>
+  taskErrors.value.find((g) => g.name === task.name && g.error === task.error)?.count ?? 0
+/** Tasks whose payload is shown. */
+const openTasks = ref(new Set<string>())
+function toggleTask(task: AdminTask) {
+  const next = new Set(openTasks.value)
+  const key = String(task.id)
+  if (next.has(key)) next.delete(key)
+  else next.add(key)
+  openTasks.value = next
+}
+const json = (value: unknown) => JSON.stringify(value ?? null, null, 2)
 // Tasks (ADR-0077): a failed or cancelled one back in line, a waiting one cancelled.
 async function changeTask(task: AdminTask, action: 'retry' | 'cancel') {
   retrying.value = `task:${task.id}`
@@ -255,6 +384,23 @@ async function changeTask(task: AdminTask, action: 'retry' | 'cancel') {
     retrying.value = null
   }
 }
+// Workflows (ADR-0077): a failed run (or one that needs attention) again, an unfinished one stopped.
+async function changeRun(run: AdminWorkflowRun, action: 'retry' | 'cancel') {
+  retrying.value = `workflow:${run.id}`
+  try {
+    data.value = await api<AdminJobs>(
+      'POST',
+      `/admin/jobs/workflows/${encodeURIComponent(run.id)}/${action}`,
+    )
+    notify('success', t(action === 'retry' ? 'jobs.workflows.retried' : 'jobs.workflows.cancelled'))
+  } catch (e) {
+    notify('error', e instanceof ApiError ? e.message : String(e))
+  } finally {
+    retrying.value = null
+  }
+}
+const runFinished = (run: AdminWorkflowRun) =>
+  run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled'
 // A failed scheduled publish: back in the queue, run now (admins of the whole system).
 async function retryJob(job: AdminScheduledJob) {
   retrying.value = `scheduled:${job.id}`
@@ -300,14 +446,28 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
           <a :href="docs" target="_blank" rel="noopener">{{ t('jobs.howItWorks') }}</a>
         </p>
       </div>
-      <button type="button" class="btn" :disabled="running || !data" @click="runNow">
-        <span v-if="running" class="spinner" aria-hidden="true" />
-        <Play v-else :size="16" aria-hidden="true" />
-        {{ running ? t('jobs.running') : t('jobs.runNow') }}
-      </button>
+      <div class="header-actions">
+        <span v-if="updatedText" class="muted updated" aria-live="off">{{ updatedText }}</span>
+        <button type="button" class="btn btn-ghost" :disabled="!data" @click="load">
+          <RotateCw :size="16" aria-hidden="true" />
+          {{ t('jobs.refresh') }}
+        </button>
+        <button type="button" class="btn" :disabled="running || !data" @click="runNow">
+          <span v-if="running" class="spinner" aria-hidden="true" />
+          <Play v-else :size="16" aria-hidden="true" />
+          {{ running ? t('jobs.running') : t('jobs.runNow') }}
+        </button>
+      </div>
     </header>
 
-    <PanelSkeleton v-if="showSkeleton" />
+    <div v-if="!data && loadError" class="card load-error" role="alert">
+      <p>
+        <TriangleAlert :size="16" aria-hidden="true" />
+        {{ t('jobs.loadFailed') }} <code>{{ loadError }}</code>
+      </p>
+      <button type="button" class="btn btn-sm" @click="load">{{ t('jobs.outbox.retry') }}</button>
+    </div>
+    <PanelSkeleton v-else-if="showSkeleton" />
     <template v-else-if="data">
       <p v-if="stale" class="notice notice-warning heartbeat" role="note">
         <TriangleAlert :size="16" aria-hidden="true" />
@@ -324,26 +484,29 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
           <time :datetime="data.lastRanAt" :title="formatDate(data.lastRanAt)">{{ ago(data.lastRanAt) }}</time>
         </span>
       </p>
-      <div v-if="tabs.length > 1" class="segmented tabs" role="group" :aria-label="t('jobs.title')">
-        <button type="button" :aria-pressed="tab === 'jobs'" @click="setTab('jobs')">
-          {{ t('jobs.configJobs') }}
-          <span class="count">{{ data.jobs.length }}</span>
-          <span v-if="failedJobs" class="failed-count">{{ t('jobs.failedCount', { count: failedJobs }) }}</span>
+      <div v-if="problems.length" class="attention" role="status">
+        <TriangleAlert :size="16" aria-hidden="true" />
+        <strong>{{ t('jobs.attention') }}</strong>
+        <button
+          v-for="p in problems"
+          :key="p.id"
+          type="button"
+          class="attention-item"
+          @click="setTab(p.id)"
+        >
+          {{ tabLabel(p.id) }}: {{ t('jobs.failedCount', { count: p.count }) }}
         </button>
-        <button type="button" :aria-pressed="tab === 'scheduled'" @click="setTab('scheduled')">
-          {{ t('jobs.scheduled') }}
-          <span class="count">{{ data.scheduled?.length ?? 0 }}</span>
-          <span v-if="failedScheduled" class="failed-count">{{ t('jobs.failedCount', { count: failedScheduled }) }}</span>
-        </button>
-        <button v-if="data.outbox" type="button" :aria-pressed="tab === 'outbox'" @click="setTab('outbox')">
-          {{ t('jobs.outbox') }}
-          <span class="count">{{ data.outbox.waiting }}</span>
-          <span v-if="data.outbox.failed" class="failed-count">{{ t('jobs.failedCount', { count: data.outbox.failed }) }}</span>
-        </button>
-        <button v-if="data.tasks" type="button" :aria-pressed="tab === 'tasks'" @click="setTab('tasks')">
-          {{ t('jobs.tasks') }}
-          <span class="count">{{ data.tasks.waiting }}</span>
-          <span v-if="data.tasks.failed" class="failed-count">{{ t('jobs.failedCount', { count: data.tasks.failed }) }}</span>
+      </div>
+      <div v-if="tabs.length > 1" ref="tabBar" class="segmented tabs" role="group" :aria-label="t('jobs.title')">
+        <button
+          v-for="id in tabs"
+          :key="id"
+          type="button"
+          :aria-pressed="tab === id"
+          @click="setTab(id)"
+        >
+          {{ tabLabel(id) }}
+          <span v-if="problemCount(id)" class="failed-count">{{ t('jobs.failedCount', { count: problemCount(id) }) }}</span>
         </button>
       </div>
 
@@ -491,13 +654,13 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
             <tbody>
               <template v-for="job in data.scheduled" :key="String(job.id)">
                 <tr>
-                  <td>{{ formatDate(job.runAt) }}</td>
-                  <td>{{ t(job.action === 'publish' ? 'jobs.publish' : 'jobs.unpublish') }}</td>
-                  <td>
+                  <td :data-label="t('jobs.when')">{{ formatDate(job.runAt) }}</td>
+                  <td :data-label="t('jobs.action')">{{ t(job.action === 'publish' ? 'jobs.publish' : 'jobs.unpublish') }}</td>
+                  <td :data-label="t('jobs.document')">
                     <RouterLink :to="link(job)">{{ target(job) }}</RouterLink>
                     <span class="muted kind">{{ kindOf(job) }}</span>
                   </td>
-                  <td><span :class="['status', job.state]">{{ t(`jobs.state.${job.state}`) }}</span></td>
+                  <td :data-label="t('jobs.state')"><span :class="['status', job.state]">{{ t(`jobs.state.${job.state}`) }}</span></td>
                   <td>
                     <button
                       v-if="job.state === 'failed' && data.canChange"
@@ -539,13 +702,13 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
             <tbody>
               <template v-for="entry in data.outbox.entries" :key="String(entry.id)">
                 <tr>
-                  <td>{{ t(`jobs.outbox.event.${entry.event}`) }}</td>
-                  <td>
+                  <td :data-label="t('jobs.outbox.event')">{{ t(`jobs.outbox.event.${entry.event}`) }}</td>
+                  <td :data-label="t('jobs.document')">
                     <RouterLink v-if="outboxLink(entry)" :to="outboxLink(entry) as string">{{ outboxTarget(entry) }}</RouterLink>
                     <span v-else>{{ outboxTarget(entry) }}</span>
                   </td>
-                  <td>{{ entry.attempts }}</td>
-                  <td>
+                  <td :data-label="t('jobs.outbox.attempts')">{{ entry.attempts }}</td>
+                  <td :data-label="t('jobs.state')">
                     <span :class="['status', entry.state]">{{ t(`jobs.state.${entry.state}`) }}</span>
                     <span v-if="entry.state === 'pending'" class="muted kind">
                       {{ t('jobs.outbox.next', { at: ago(entry.nextAttemptAt) }) }}
@@ -577,6 +740,25 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
         <p class="muted small-lead panel-lead">
           {{ t('jobs.tasks.lead', { waiting: data.tasks.waiting, running: data.tasks.running, failed: data.tasks.failed }) }}
         </p>
+        <div v-if="taskErrors.length" class="error-groups">
+          <ul>
+            <li v-for="group in taskErrors" :key="`${group.name}:${group.error}`">
+              <strong>{{ group.count }}×</strong>
+              <code>{{ group.name }}</code>
+              <code class="group-error">{{ group.error }}</code>
+            </li>
+          </ul>
+          <button
+            v-if="data.canChange && data.tasks.failed"
+            type="button"
+            class="btn btn-sm"
+            :disabled="retrying !== null"
+            @click="retryAll('tasks')"
+          >
+            <RotateCw :size="15" aria-hidden="true" />
+            {{ t('jobs.retryAllFailed', { count: data.tasks.failed }) }}
+          </button>
+        </div>
         <p v-if="data.tasks.entries.length === 0" class="empty muted">{{ t('jobs.tasks.none') }}</p>
         <div v-else class="table-scroll">
           <table>
@@ -592,16 +774,24 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
             <tbody>
               <template v-for="task in data.tasks.entries" :key="String(task.id)">
                 <tr :data-task="task.id">
-                  <td><code>{{ task.name }}</code> <span class="muted">#{{ task.id }}</span></td>
-                  <td>{{ ago(task.createdAt) }}</td>
-                  <td>{{ task.attempts }}</td>
-                  <td>
+                  <td :data-label="t('jobs.tasks.name')"><code>{{ task.name }}</code> <span class="muted">#{{ task.id }}</span></td>
+                  <td :data-label="t('jobs.tasks.added')">{{ ago(task.createdAt) }}</td>
+                  <td :data-label="t('jobs.outbox.attempts')">{{ task.attempts }}</td>
+                  <td :data-label="t('jobs.state')">
                     <span :class="['status', task.status]">{{ t(`jobs.tasks.status.${task.status}`) }}</span>
                     <span v-if="task.status === 'pending'" class="muted kind">
                       {{ t(task.attempts ? 'jobs.outbox.next' : 'jobs.tasks.at', { at: ago(task.runAt) }) }}
                     </span>
                   </td>
                   <td class="task-actions">
+                    <button
+                      type="button"
+                      class="btn btn-sm btn-ghost"
+                      :aria-expanded="openTasks.has(String(task.id))"
+                      @click="toggleTask(task)"
+                    >
+                      {{ t('jobs.details') }}
+                    </button>
                     <template v-if="data.canChange">
                       <button
                         v-if="task.status === 'failed' || task.status === 'cancelled'"
@@ -617,7 +807,7 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
                         type="button"
                         class="btn btn-sm btn-ghost"
                         :disabled="retrying !== null"
-                        @click="changeTask(task, 'cancel')"
+                        @click="confirmingCancel = { kind: 'task', task }"
                       >
                         {{ t('common.cancel') }}
                       </button>
@@ -625,7 +815,16 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
                   </td>
                 </tr>
                 <tr v-if="task.error" class="error-row">
-                  <td colspan="5"><code>{{ task.error }}</code></td>
+                  <td colspan="5">
+                    <span v-if="task.status === 'failed' && sameErrors(task) > 1" class="muted">{{ t('jobs.sameError', { count: sameErrors(task) }) }}</span>
+                    <code v-else>{{ task.error }}</code>
+                  </td>
+                </tr>
+                <tr v-if="openTasks.has(String(task.id))" class="detail-row">
+                  <td colspan="5">
+                    <span class="detail-label">{{ t('jobs.payload') }}</span>
+                    <pre>{{ json(task.payload) }}</pre>
+                  </td>
                 </tr>
               </template>
             </tbody>
@@ -633,11 +832,133 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
         </div>
       </section>
 
+      <section v-if="tab === 'workflows' && data.workflows" class="card panel" aria-labelledby="workflows-heading">
+        <h2 id="workflows-heading">{{ t('jobs.workflows') }}</h2>
+        <p class="muted small-lead panel-lead">
+          {{ t('jobs.workflows.lead', { active: data.workflows.active, failed: data.workflows.failed, attention: data.workflows.attention }) }}
+        </p>
+        <div v-if="data.canChange && data.workflows.failed + data.workflows.attention" class="error-groups">
+          <button
+            type="button"
+            class="btn btn-sm"
+            :disabled="retrying !== null"
+            @click="retryAll('workflows')"
+          >
+            <RotateCw :size="15" aria-hidden="true" />
+            {{ t('jobs.retryAllFailed', { count: data.workflows.failed + data.workflows.attention }) }}
+          </button>
+        </div>
+        <p v-if="data.workflows.runs.length === 0" class="empty muted">{{ t('jobs.workflows.none') }}</p>
+        <ul v-else class="runs">
+          <li v-for="run in data.workflows.runs" :key="run.id" class="run" :data-run="run.id">
+            <details :open="run.status === 'failed' || run.status === 'needs_attention'">
+              <summary>
+                <span class="run-name"><code>{{ run.name }}</code> <span class="muted">v{{ run.version }} · {{ run.id }}</span></span>
+                <span :class="['status', run.status === 'completed' ? 'done' : run.status === 'needs_attention' ? 'failed' : run.status]">{{ t(`jobs.workflows.status.${run.status}`) }}</span>
+                <span v-if="run.status === 'waiting' && run.waitingFor" class="muted kind">{{ t('jobs.workflows.waitingFor', { event: run.waitingFor }) }}</span>
+                <span v-else-if="run.wakeAt && (run.status === 'sleeping' || run.status === 'pending')" class="muted kind">{{ t('jobs.tasks.at', { at: ago(run.wakeAt) }) }}</span>
+                <span class="muted kind">{{ ago(run.createdAt) }}</span>
+                <code v-if="run.error" class="summary-error">{{ run.error }}</code>
+              </summary>
+              <ol class="steps">
+                <li v-for="(step, i) in run.steps" :key="i" :class="['step', step.status]">
+                  <span class="step-name">{{ step.name }}</span>
+                  <span class="muted">{{ t(`jobs.workflows.kind.${step.kind}`) }}</span>
+                  <span :class="['status', step.status === 'retrying' ? 'pending' : step.status === 'waiting' ? 'running' : step.status]">{{ t(`jobs.workflows.step.${step.status}`) }}</span>
+                  <span v-if="step.attempts > 1" class="muted">{{ t('jobs.workflows.attempts', { count: step.attempts }) }}</span>
+                  <code v-if="step.error" class="step-error">{{ step.error }}</code>
+                </li>
+              </ol>
+              <div class="run-data">
+                <div>
+                  <span class="detail-label">{{ t('jobs.input') }}</span>
+                  <pre>{{ json(run.input) }}</pre>
+                </div>
+                <div v-if="run.status === 'completed'">
+                  <span class="detail-label">{{ t('jobs.output') }}</span>
+                  <pre>{{ json(run.output) }}</pre>
+                </div>
+              </div>
+              <div v-if="data.canChange" class="task-actions">
+                <button
+                  v-if="run.status === 'failed' || run.status === 'needs_attention'"
+                  type="button"
+                  class="btn btn-sm"
+                  :disabled="retrying !== null"
+                  @click="changeRun(run, 'retry')"
+                >
+                  {{ t('jobs.outbox.retry') }}
+                </button>
+                <button
+                  v-if="!runFinished(run)"
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  :disabled="retrying !== null"
+                  @click="confirmingCancel = { kind: 'run', run }"
+                >
+                  {{ t('common.cancel') }}
+                </button>
+              </div>
+            </details>
+          </li>
+        </ul>
+      </section>
+
+      <ConfirmDialog
+        :open="confirmingCancel !== null"
+        :message="cancelMessage"
+        :confirm-label="t('jobs.cancelConfirm')"
+        @confirm="confirmCancel"
+        @cancel="confirmingCancel = null"
+      />
     </template>
   </template>
 </template>
 
 <style scoped>
+.runs {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.run details {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius, 8px);
+}
+.run summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  cursor: pointer;
+}
+.run-name {
+  flex: 1 1 14rem;
+}
+.steps {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0.6rem 0;
+  padding-left: 1.4rem;
+  font-size: 0.85rem;
+}
+.step {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.step-name {
+  font-weight: 500;
+}
+.step-error {
+  flex-basis: 100%;
+  color: var(--danger);
+  font-size: 0.78rem;
+}
 .task-actions {
   display: flex;
   gap: 0.35rem;
@@ -667,10 +988,163 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
 }
 .segmented {
   display: inline-flex;
+  max-width: 100%;
   margin-bottom: 1rem;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  overflow: hidden;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+.segmented button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+.updated {
+  font-size: 0.8rem;
+  font-variant-numeric: tabular-nums;
+}
+.attention {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.6rem;
+  margin-bottom: 0.9rem;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--danger);
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft, transparent);
+  color: var(--danger);
+  font-size: 0.875rem;
+}
+.attention-item {
+  min-height: 1.75rem;
+  padding: 0.15rem 0.55rem;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.attention-item:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.load-error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.9rem 1.1rem;
+}
+.load-error p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+}
+.error-groups {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0 1rem 0.75rem;
+}
+.error-groups ul {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.error-groups li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+}
+.group-error,
+.summary-error {
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+.summary-error {
+  flex-basis: 100%;
+  font-size: 0.8rem;
+}
+.detail-row td {
+  background: var(--surface-2);
+}
+.detail-label {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+.detail-row pre,
+.run-data pre {
+  margin: 0;
+  max-height: 14rem;
+  overflow: auto;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.run-data {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0.75rem;
+  margin: 0.5rem 0 0.75rem;
+}
+/* Narrow screens: each row a card, its cells labelled, nothing to scroll sideways. */
+@media (max-width: 40rem) {
+  .panel table,
+  .panel thead,
+  .panel tbody,
+  .panel tr,
+  .panel td {
+    display: block;
+  }
+  .panel thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+  }
+  .panel tbody tr:not(.error-row):not(.detail-row) {
+    padding-top: 0.5rem;
+    border-top: 1px solid var(--border);
+  }
+  .panel td[data-label] {
+    display: flex;
+    gap: 0.75rem;
+    padding: 0.25rem 1rem;
+    border: 0;
+  }
+  .panel td[data-label]::before {
+    content: attr(data-label);
+    flex: 0 0 6.5rem;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+  .panel .task-actions {
+    justify-content: flex-start;
+    padding: 0.4rem 1rem 0.6rem;
+    border: 0;
+  }
 }
 .segmented button {
   display: inline-flex;

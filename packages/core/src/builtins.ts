@@ -28,6 +28,9 @@ export const EMAIL_SUPPRESSIONS = 'email-suppressions'
 export const ADMIN_SETTINGS = 'admin-settings'
 export const STATE_TRANSITIONS = 'state-transitions'
 export const TASK_QUEUE = 'task-queue'
+export const WORKFLOW_RUNS = 'workflow-runs'
+export const WORKFLOW_STEPS = 'workflow-steps'
+export const WORKFLOW_EVENTS = 'workflow-events'
 
 /** Collections Easy CMS uses internally. Not exposed over REST or in the admin UI. */
 export const INTERNAL_COLLECTIONS: ReadonlySet<string> = new Set([
@@ -54,6 +57,9 @@ export const INTERNAL_COLLECTIONS: ReadonlySet<string> = new Set([
   ADMIN_SETTINGS,
   STATE_TRANSITIONS,
   TASK_QUEUE,
+  WORKFLOW_RUNS,
+  WORKFLOW_STEPS,
+  WORKFLOW_EVENTS,
 ])
 
 export const DEFAULT_ROLES = ['admin', 'editor'] as const
@@ -801,6 +807,61 @@ export const taskQueueCollection: CollectionConfig = {
     { name: 'idempotencyKey', type: 'text', index: true },
     { name: 'error', type: 'text' },
     { name: 'finishedAt', type: 'text', index: true },
+  ],
+}
+
+/** Runs of durable workflows (`workflows`, ADR-0077); `runId` is `start`'s `id`. */
+export const workflowRunsCollection: CollectionConfig = {
+  slug: WORKFLOW_RUNS,
+  access: { read: nobody, create: nobody, update: nobody, delete: nobody },
+  fields: [
+    { name: 'runId', type: 'text', required: true, unique: true },
+    { name: 'name', type: 'text', required: true, index: true },
+    { name: 'version', type: 'number', required: true },
+    // pending | running | sleeping | waiting | completed | failed | cancelled | needs_attention
+    { name: 'status', type: 'text', required: true, index: true },
+    // JSON.
+    { name: 'input', type: 'textarea' },
+    { name: 'output', type: 'textarea' },
+    { name: 'error', type: 'text' },
+    // The event a waiting run waits for.
+    { name: 'waitingFor', type: 'text', index: true },
+    { name: 'wakeAt', type: 'text' },
+    // While advancing: when another process may take it over.
+    { name: 'leaseUntil', type: 'text' },
+    // Needs attention: the step from which the code went another way.
+    { name: 'attentionAt', type: 'number' },
+    { name: 'finishedAt', type: 'text', index: true },
+  ],
+}
+
+/** The steps of workflow runs, in order: what each returned, or why it failed. */
+export const workflowStepsCollection: CollectionConfig = {
+  slug: WORKFLOW_STEPS,
+  access: { read: nobody, create: nobody, update: nobody, delete: nobody },
+  fields: [
+    { name: 'runId', type: 'text', required: true, index: true },
+    { name: 'seq', type: 'number', required: true },
+    { name: 'name', type: 'text', required: true },
+    // run | sleep | event | value
+    { name: 'kind', type: 'text', required: true },
+    // done | failed | waiting | retrying
+    { name: 'status', type: 'text', required: true },
+    { name: 'output', type: 'textarea' },
+    { name: 'error', type: 'text' },
+    { name: 'attempts', type: 'number', required: true },
+    { name: 'until', type: 'text' },
+  ],
+}
+
+/** Events sent to workflows (`cms.workflows.sendEvent`), kept 7 days for runs that wait later. */
+export const workflowEventsCollection: CollectionConfig = {
+  slug: WORKFLOW_EVENTS,
+  access: { read: nobody, create: nobody, update: nobody, delete: nobody },
+  fields: [
+    { name: 'name', type: 'text', required: true, index: true },
+    { name: 'payload', type: 'textarea' },
+    { name: 'expiresAt', type: 'text', required: true, index: true },
   ],
 }
 

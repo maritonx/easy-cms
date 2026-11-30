@@ -31,7 +31,8 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `events` | `string[]` | `[]` | Events of the app or its plugins besides content changes (`<area>.<what>`, e.g. `order.paid`), sent with `cms.emit()` to webhooks that list them. Easy CMS's own failure events (`scheduled.failed`, `delivery.failed`, `backup.failed`, `integration.failed`, `email.bounced`, `email.complained`) are always there. [Webhooks](/guide/webhooks#your-own-events) |
 | `jobs` | `JobConfig[]` | `[]` | Work run with the scheduled jobs, e.g. a plugin's clean-up. See [jobs](#jobs). |
 | `tasks` | `TaskConfig[]` | `[]` | One-off work run in the background with a payload, retried until it succeeds: `defineTask({ name, run, retries?, backoff?, concurrency? })`, enqueued with `cms.jobs.enqueue`. [Tasks](/guide/jobs#tasks) |
-| `taskRetentionDays` | `number` | `30` | Days finished tasks are kept. |
+| `workflows` | `WorkflowConfig[]` | `[]` | Durable workflows, run step by step over minutes or days: `defineWorkflow({ name, version?, run })`, started with `cms.workflows.start`. [Workflows](/guide/workflows) |
+| `taskRetentionDays` | `number` | `30` | Days finished tasks and workflow runs are kept. |
 | `listeners` | `{ events: string[] \| '*', handler(message, { cms }) }[]` | `[]` | Run after events on this server, as `cms.on` does; plugins use it, e.g. to send a notification. [Webhooks](/guide/webhooks#listening-on-the-server) |
 | `timeZone` | `string` | the server's | IANA time zone of times of day in the config (`jobs[].at`, `backups.at`), e.g. `Asia/Bangkok`. The admin shows and takes every date in it, whatever the browser's zone. [The admin](/guide/admin#time-zone) |
 | `localization` | `LocalizationConfig \| false` | — | See [localization](#localization). |
