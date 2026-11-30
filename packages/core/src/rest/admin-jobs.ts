@@ -76,9 +76,36 @@ export interface AdminOutbox {
   entries: AdminOutboxEntry[]
 }
 
+/** A task of the task queue (`tasks`, ADR-0077), as Settings → Jobs lists it. */
+export interface AdminTask {
+  id: ID
+  name: string
+  status: 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
+  attempts: number
+  runAt: string
+  error: string | null
+  createdAt: string
+  finishedAt: string | null
+}
+
+export interface AdminTasks {
+  waiting: number
+  running: number
+  failed: number
+  /** The latest tasks, of every status (at most 100). */
+  entries: AdminTask[]
+}
+
 /** What Settings → Jobs shows (`GET <api>/admin/jobs`). */
 /** Work Easy CMS itself does with every run of the jobs, when it is set up. */
-export type BuiltInJob = 'scheduled' | 'webhooks' | 'emails' | 'outbox' | 'backups' | 'audit'
+export type BuiltInJob =
+  | 'scheduled'
+  | 'webhooks'
+  | 'emails'
+  | 'outbox'
+  | 'tasks'
+  | 'backups'
+  | 'audit'
 
 export interface AdminJobs {
   jobs: AdminJob[]
@@ -94,6 +121,8 @@ export interface AdminJobs {
   scheduled: AdminScheduledJob[] | null
   /** `null` without `outbox: true`. */
   outbox: AdminOutbox | null
+  /** `null` without `tasks`. */
+  tasks: AdminTasks | null
 }
 
 const has = (config: ResolvedConfig, slug: string) =>
@@ -101,7 +130,12 @@ const has = (config: ResolvedConfig, slug: string) =>
 
 /** Whether there is background work to show: the config's `jobs`, or scheduled publishing. */
 export function hasJobsPage(config: ResolvedConfig): boolean {
-  return config.jobs.length > 0 || has(config, SCHEDULED_JOBS) || has(config, OUTBOX)
+  return (
+    config.jobs.length > 0 ||
+    has(config, SCHEDULED_JOBS) ||
+    has(config, OUTBOX) ||
+    config.tasks.length > 0
+  )
 }
 
 /**
@@ -153,6 +187,7 @@ export async function adminJobs(cms: EasyCMS, user: AuthUser): Promise<AdminJobs
     ...(has(config, WEBHOOK_DELIVERIES) ? (['webhooks'] as const) : []),
     ...(has(config, EMAIL_DELIVERIES) ? (['emails'] as const) : []),
     ...(has(config, OUTBOX) ? (['outbox'] as const) : []),
+    ...(config.tasks.length ? (['tasks'] as const) : []),
     ...((await backupSettings(cms)).frequency ? (['backups'] as const) : []),
     ...(config.audit ? (['audit'] as const) : []),
   ]
@@ -163,6 +198,7 @@ export async function adminJobs(cms: EasyCMS, user: AuthUser): Promise<AdminJobs
     timeZone: config.timeZone ?? null,
     canChange: isSystemAdmin(user),
     outbox: has(config, OUTBOX) ? await adminOutbox(cms) : null,
+    tasks: config.tasks.length ? await adminTasks(cms) : null,
   }
   if (!has(config, SCHEDULED_JOBS)) return { ...head, scheduled: null }
   const { docs } = await cms.db.find({
@@ -189,6 +225,47 @@ export async function adminJobs(cms: EasyCMS, user: AuthUser): Promise<AdminJobs
     }
   })
   return { ...head, scheduled }
+}
+
+async function adminTasks(cms: EasyCMS): Promise<AdminTasks> {
+  return {
+    ...(await cms.jobs.counts()),
+    entries: (await cms.jobs.list({ limit: 100 })).map((task) => ({
+      id: task.id,
+      name: task.name,
+      status: task.status,
+      attempts: task.attempts,
+      runAt: task.runAt,
+      error: task.error,
+      createdAt: task.createdAt,
+      finishedAt: task.finishedAt,
+    })),
+  }
+}
+
+/**
+ * Retries a failed or cancelled task, or cancels a waiting one (`POST <api>/admin/jobs/tasks/:id/
+ * retry|cancel`, admins of the whole system).
+ */
+export async function changeTask(
+  cms: EasyCMS,
+  user: AuthUser,
+  id: string,
+  action: 'retry' | 'cancel',
+): Promise<void> {
+  if (!isSystemAdmin(user)) throw new ForbiddenError()
+  if (!cms.config.tasks.length) throw new NotFoundError('task-queue', id)
+  const parsed = parseId(id)
+  if (parsed === undefined || !(await cms.jobs.get(parsed)))
+    throw new NotFoundError('task-queue', id)
+  const done = action === 'retry' ? await cms.jobs.retry(parsed) : await cms.jobs.cancel(parsed)
+  if (!done)
+    throw new EasyCMSError(
+      action === 'retry'
+        ? 'Only failed or cancelled tasks can be retried'
+        : 'Only waiting or failed tasks can be cancelled',
+      409,
+    )
 }
 
 async function adminOutbox(cms: EasyCMS): Promise<AdminOutbox> {

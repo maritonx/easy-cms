@@ -3,6 +3,7 @@ import {
   type CollectionDocument,
   type CollectionSlug,
   defineConfig,
+  defineTask,
   type FIELD_TYPES,
   type FieldType,
   type GlobalDocument,
@@ -10,6 +11,9 @@ import {
   isAdmin,
   type MediaDocument,
   type RichTextDocument,
+  type TaskArgs,
+  type TaskNameOf,
+  type TaskPayloadOf,
   type TransitionNameOf,
 } from '../src/index.js'
 import { fakeDb } from './helpers.js'
@@ -290,5 +294,22 @@ describe('state machines (ADR-0076)', () => {
     expectTypeOf<CollectionDocument<Machine, 'tickets'>['stage']>().toEqualTypeOf<'new' | 'done'>()
     expectTypeOf<TransitionNameOf<Machine, 'orders'>>().toEqualTypeOf<'pay'>()
     expectTypeOf<TransitionNameOf<Machine, 'tickets'>>().toEqualTypeOf<'finish'>()
+  })
+})
+
+describe('tasks (ADR-0077)', () => {
+  const queued = defineConfig({
+    secret: 'x'.repeat(32),
+    db: fakeDb,
+    tasks: [
+      defineTask({ name: 'send-receipt', run: (_: TaskArgs<{ orderId: number }>) => {} }),
+      defineTask({ name: 'cleanup', run: () => {} }),
+    ],
+  })
+  type Queued = typeof queued
+
+  it('types task names and payloads', () => {
+    expectTypeOf<TaskNameOf<Queued>>().toEqualTypeOf<'send-receipt' | 'cleanup'>()
+    expectTypeOf<TaskPayloadOf<Queued, 'send-receipt'>>().toEqualTypeOf<{ orderId: number }>()
   })
 })

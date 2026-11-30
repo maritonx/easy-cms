@@ -31,14 +31,18 @@
   await cms.jobs.enqueue('send-receipt', { orderId }, { delay: '10m', idempotencyKey: `receipt-${orderId}` })
   ```
 
-  - ตาราง `tasks` ใน DB เดียวกับข้อมูล ใช้รูปแบบเดียวกับ outbox: claim ด้วย CAS และ lease ที่หมดอายุแล้วคนอื่นหยิบต่อได้
+  - ตาราง `task-queue` ใน DB เดียวกับข้อมูล (ไม่ใช้ชื่อ `tasks` เพราะชนกับ collection ของผู้ใช้ที่ชื่อนี้ได้ง่าย)
+    ใช้รูปแบบเดียวกับ outbox: claim ด้วย CAS และ lease ที่หมดอายุแล้วคนอื่นหยิบต่อได้
   - enqueue ใน `cms.transaction()` จะเห็นงานเมื่อ commit เท่านั้น ถ้า rollback ก็ไม่มีงาน
   - `idempotencyKey`: enqueue ซ้ำด้วย key เดิมระหว่างที่งานยังไม่หมดอายุ (ดู retention) ได้งานเดิมคืน
 - **ค่าเริ่มต้น (ตั้งค่าเองต่อ task ได้):**
   - retry 5 ครั้ง ด้วย backoff ชุดเดียวกับ outbox (1m, 5m, 30m, 2h, 12h) แล้วเป็น `failed` และ throw `NonRetryableError` เพื่อหยุดทันทีได้
   - `concurrency` ต่อชื่อ task (ค่าเริ่มต้นไม่จำกัด) รอบแรกยังไม่มี priority
   - payload เป็น JSON ไม่เกิน 256 KB ถ้าใหญ่กว่านั้นให้เก็บเป็นไฟล์แล้วส่ง id
-  - งานที่จบแล้วลบหลัง 30 วัน (`jobs.retention`)
+  - งานที่จบแล้วลบหลัง 30 วัน (`taskRetentionDays` ระดับบนของ config เพราะ `jobs` เป็น list ของงานตามรอบอยู่แล้ว)
+  - type ของ payload มาจาก argument ของ `run`: `run: ({ payload }: TaskArgs<{ orderId: number }>) => …`
+    แล้ว `cms.jobs.enqueue` ตรวจชื่อและ payload ตอน compile (ระบุ generic ของ `defineTask` ตรงๆ ทำให้ชื่อกลายเป็น string)
+  - ทำไปแล้วใน #513: `cms.jobs.get/list/cancel/retry/idle` และแท็บ Tasks ใน Settings → Jobs (retry, cancel)
 - `jobs` แบบวนซ้ำที่มีอยู่ยังใช้ได้ตามเดิม
 
 ### ชั้นที่ 2: durable workflow (สร้างบน task queue)
@@ -87,7 +91,7 @@
   - scheduler หรือ cron ทำแค่ปลุก run ที่ `sleep` หรือ timeout ครบกำหนด และกู้ run ที่ lease หมดอายุ (process ตาย)
   - serverless (ADR-0067): runner เก็บเวลา และเมื่อใกล้ถึงเวลาจำกัดของ invocation จะหยุดหลังจบ step ปัจจุบันแล้วปล่อยให้รอบถัดไปรันต่อ
 - **สถานะของ run:** `running`, `sleeping`, `waiting`, `completed`, `failed`, `cancelled`, `needs_attention`
-  - `cms.workflows.get(id)`, `cancel(id)` และ `list({ name, status })`; ข้อมูลเก็บใน `workflow-runs` และ `workflow-steps` ตาม `jobs.retention`
+  - `cms.workflows.get(id)`, `cancel(id)` และ `list({ name, status })`; ข้อมูลเก็บใน `workflow-runs` และ `workflow-steps` ตาม `taskRetentionDays`
 
 ### หน้า admin และการทดสอบ
 

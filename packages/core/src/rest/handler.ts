@@ -49,7 +49,14 @@ import {
   retryFailedDeliveries,
 } from './admin-deliveries.js'
 import { adminEmail, adminEmailLog, sendTestEmail, verifyEmail } from './admin-email.js'
-import { adminJobs, hasJobsPage, retryOutbox, retryScheduled, updateJob } from './admin-jobs.js'
+import {
+  adminJobs,
+  changeTask,
+  hasJobsPage,
+  retryOutbox,
+  retryScheduled,
+  updateJob,
+} from './admin-jobs.js'
 import { readAdminModule } from './admin-modules.js'
 import { adminSchema } from './admin-schema.js'
 import { adminCounts, adminSearch, LIST_TOTAL_MAX } from './admin-search.js'
@@ -1346,6 +1353,16 @@ async function route(
       const id = segments[3] as string
       await retryOutbox(cms, ctx.user, id)
       await cms.audit.record({ action: 'jobs.outbox.retry', target: 'jobs', detail: { id } })
+      return { body: await adminJobs(cms, ctx.user) }
+    }
+    // /admin/jobs/tasks/:id/retry|cancel (ADR-0077, admins of the whole system).
+    if (third === 'tasks' && segments.length === 5) {
+      if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+      const id = segments[3] as string
+      const action = segments[4]
+      if (action !== 'retry' && action !== 'cancel') throw new HttpError('Not found', 404)
+      await changeTask(cms, ctx.user, id, action)
+      await cms.audit.record({ action: `jobs.task.${action}`, target: 'jobs', detail: { id } })
       return { body: await adminJobs(cms, ctx.user) }
     }
     // /admin/jobs/scheduled/:id: retry a failed scheduled publish (admins of the whole system).

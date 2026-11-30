@@ -117,7 +117,11 @@ Local API เชื่อผู้เรียกและข้ามกฎส�
 
 | Method | คืนค่า | |
 |---|---|---|
-| `runJobs(now?)` | `{ scheduled, webhooks, emails, jobs, outbox }` | งานตั้งเวลาที่ถึงกำหนด webhook และอีเมลที่ต้องส่งซ้ำ `jobs` ของ config และรายการ outbox ที่ถึงเวลา (สิ่งที่ cron และตัวจับเวลาเรียก) |
+| `runJobs(now?)` | `{ scheduled, webhooks, emails, jobs, outbox, tasks, effects, bulk }` | งานตั้งเวลาที่ถึงกำหนด webhook และอีเมลที่ต้องส่งซ้ำ `jobs` ของ config รายการ outbox, task และ effect ของ transition ที่ถึงเวลา (สิ่งที่ cron และตัวจับเวลาเรียก) |
+| `jobs.enqueue(name, payload?, { delay?, runAt?, idempotencyKey? })` | id ของ task | เพิ่ม [task](/th/guide/jobs#tasks) ที่รันครั้งเดียว ถ้าอยู่ใน `cms.transaction` จะเพิ่มเมื่อ commit |
+| `jobs.get(id)`, `jobs.list({ name?, status?, limit? })` | `TaskRecord`, `TaskRecord[]` | task พร้อมสถานะ จำนวนครั้งที่ลอง และ error |
+| `jobs.cancel(id)`, `jobs.retry(id)` | `boolean` | ยกเลิก task ที่รอหรือไม่สำเร็จ หรือใส่ task ที่ไม่สำเร็จหรือยกเลิกกลับเข้าคิว |
+| `jobs.idle()` | — | รอ task ที่ process นี้เริ่มไว้ เรียกก่อน serverless function จะ return |
 | `on(event, handler)` | `() => void` (เลิกฟัง) | รัน `handler({ event, data, about? })` หลังเกิด event บนเซิร์ฟเวอร์นี้ ทั้งการเปลี่ยนเนื้อหา event จาก `cms.emit()` และ event ข้อผิดพลาดของ Easy CMS ข้อผิดพลาดจะถูกบันทึกใน log [Webhooks](/th/guide/webhooks#listening-on-the-server) |
 | `emit(event, data, about?)` | — | ส่ง event ใน `events` ของ config (เช่น `order.paid`) ไปยัง webhook ที่ระบุไว้ `about` คือ `{ collection, id }` [Webhooks](/th/guide/webhooks#your-own-events) |
 | `runScheduled(now?)` | `{ ran, failed }` | เฉพาะงานตั้งเวลาที่ถึงกำหนด |
