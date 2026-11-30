@@ -19,6 +19,7 @@ import {
   realtimeEventsCollection,
   savedViewsCollection,
   scheduledJobsCollection,
+  stateTransitionsCollection,
   userIdentitiesCollection,
   versionsCollection,
   webhookDeliveriesCollection,
@@ -33,6 +34,7 @@ import { applyFieldTypes, fieldTypeModules } from './field-types.js'
 import type { Field } from './fields.js'
 import { rolesCollection } from './roles.js'
 import { trimSlashes } from './slashes.js'
+import { withStateMachine } from './state-machine.js'
 import { validateConfig } from './validate-config.js'
 import { SYSTEM_EVENTS } from './webhooks.js'
 
@@ -156,7 +158,8 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
     },
     audit: config.audit ? resolveAudit(config.audit === true ? {} : config.audit) : false,
     collections: [
-      ...(config.collections ?? []),
+      // State machines (ADR-0076) add their field and one action per transition.
+      ...(config.collections ?? []).map(withStateMachine),
       ...internalCollections,
       // Roles keep their history as versions.
       ...(usesVersions(config) || config.auth?.rbac ? [versionsCollection] : []),
@@ -168,6 +171,9 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       ...(hasEmail(config) ? [emailSuppressionsCollection] : []),
       ...((config.jobs?.length ?? 0) > 0 ? [jobRunsCollection] : []),
       ...(config.outbox ? [outboxCollection] : []),
+      ...((config.collections ?? []).some((c) => c.stateMachine)
+        ? [stateTransitionsCollection]
+        : []),
       ...((config.collections ?? []).some((c) => c.realtime === true)
         ? [realtimeEventsCollection]
         : []),

@@ -315,6 +315,14 @@ export {
   type SearchQuery,
   type SearchSetting,
 } from './search.js'
+export type {
+  StateConfig,
+  StateMachineConfig,
+  StateTransitionRecord,
+  TransitionArgs,
+  TransitionConfig,
+  TransitionOptions,
+} from './state-machine.js'
 export {
   type DirectUpload,
   type DiskStorageOptions,

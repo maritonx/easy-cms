@@ -293,7 +293,8 @@ Admins see, run and pause them on Settings → Jobs. [Jobs](/guide/jobs)
 | `access` | `{ read?, create?, update?, delete? }` | logged in | [Access control](/guide/access-control) |
 | `hooks` | `CollectionHooks` | — | See [hooks](#hooks). |
 | `admin` | `CollectionAdmin` | — | See [admin components](#admin-components). |
-| `actions` | `CollectionAction[]` | — | Buttons that run your code on a document: `{ name, label, on?, when?, access?, default?, fields?, confirm?, primary?, run }`. [Actions](/guide/actions) |
+| `actions` | `CollectionAction[]` | — | Buttons that run your code on a document: `{ name, label, on?, when?, access?, disabled?, default?, fields?, confirm?, primary?, run }`. [Actions](/guide/actions) |
+| `stateMachine` | `StateMachineConfig` | — | States and the transitions between them: `{ field?, initial, states, transitions }`. Adds the state field and one action per transition. [State machines](/guide/state-machines) |
 
 <!-- api: VersionsConfig -->
 ### versions

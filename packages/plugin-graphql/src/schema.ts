@@ -849,8 +849,14 @@ class Builder {
           }
         : {}),
     }
+    // The state of a state machine changes only through `transition<Type>` (ADR-0076).
+    const stateField = c.stateMachine ? (c.stateMachine.field ?? 'state') : undefined
     const inputFields =
-      slug === MEDIA ? fields.filter((f) => !MEDIA_SYSTEM_FIELDS.has(f.name)) : fields
+      slug === MEDIA
+        ? fields.filter((f) => !MEDIA_SYSTEM_FIELDS.has(f.name))
+        : stateField
+          ? fields.filter((f) => f.name !== stateField)
+          : fields
     const extraInput: GraphQLInputFieldConfigMap =
       slug === 'users' ? { password: { type: GraphQLString } } : {}
 
@@ -906,6 +912,30 @@ class Builder {
       args: { id: { type: new GraphQLNonNull(GraphQLID) } },
       resolve: async (_source, args: Data, ctx: GraphQLContext) =>
         written(await ctx.cms.delete(slug, toId(args.id), access(ctx)), {}),
+    }
+    // A state machine (ADR-0076): the state changes only through its transitions.
+    if (c.stateMachine) {
+      const transitions = Object.keys(c.stateMachine.transitions)
+      mutation[`transition${names.type}`] = {
+        type,
+        description: `Moves the document to another state with one of its transitions: ${transitions.join(', ')}.`,
+        args: {
+          id: { type: new GraphQLNonNull(GraphQLID) },
+          name: { type: new GraphQLNonNull(GraphQLString) },
+          input: {
+            type: JSONScalar,
+            description: "Values of the transition's form, if it has one.",
+          },
+        },
+        resolve: async (_source, args: Data, ctx: GraphQLContext) => {
+          const input = args.input
+          const doc = await ctx.cms.transition(slug, toId(args.id), String(args.name), {
+            ...access(ctx),
+            ...(input && typeof input === 'object' ? { input: input as Data } : {}),
+          })
+          return written(doc, {})
+        },
+      }
     }
   }
 

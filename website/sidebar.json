@@ -107,6 +107,13 @@
           }
         },
         {
+          "path": "guide/state-machines",
+          "title": {
+            "en": "State machines",
+            "th": "State machines"
+          }
+        },
+        {
           "path": "guide/sso",
           "title": {
             "en": "Single sign-on",

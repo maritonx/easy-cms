@@ -27,6 +27,7 @@ import LocaleSwitcher from '../components/LocaleSwitcher.vue'
 import MediaPreview from '../components/MediaPreview.vue'
 import PluginElement from '../components/PluginElement.vue'
 import ScheduleControl from '../components/ScheduleControl.vue'
+import StateHistory from '../components/StateHistory.vue'
 import StatusBadges from '../components/StatusBadges.vue'
 import TransferDialog from '../components/TransferDialog.vue'
 import VersionHistory from '../components/VersionHistory.vue'
@@ -152,7 +153,15 @@ showMessages(message)
 
 // Collection-level permissions say what is possible at all; for an existing document the
 // server resolves document-level rules (e.g. "only your own") into exact answers.
-const docPermissions = ref<{ update: boolean; delete: boolean; actions?: string[] } | null>(null)
+const docPermissions = ref<{
+  update: boolean
+  delete: boolean
+  actions?: string[]
+  /** Why an action can't run now: shown greyed out with the reason. */
+  disabled?: Record<string, string>
+  /** Fields the document's state locks (ADR-0076). */
+  locked?: true | string[]
+} | null>(null)
 const canSave = computed(
   () =>
     !!collection && (id ? (docPermissions.value?.update ?? false) : collection.permissions.create),
@@ -165,10 +174,21 @@ const draftOnly = computed(() => !!collection?.drafts && !canPublish.value)
 const readOnly = computed(() => !canSave.value)
 // Media file metadata is shown above; only editable fields go in the form.
 const mediaFields = computed(() => collection?.fields.filter((f) => !f.readOnly) ?? [])
+/** The fields, read-only where the document's state locks them (ADR-0076). */
+const formFields = computed(() => {
+  const all = collection?.fields ?? []
+  const locked = docPermissions.value?.locked
+  if (!locked || (Array.isArray(locked) && locked.length === 0)) return all
+  return all.map((f) =>
+    (locked === true ? f.name !== 'status' : locked.includes(f.name))
+      ? { ...f, readOnly: true }
+      : f,
+  )
+})
 
 // The title field is the page's big heading input, and a slug made from it sits right below.
 const titleField = computed(() => {
-  const field = collection?.fields.find((f) => f.name === collection.useAsTitle)
+  const field = formFields.value.find((f) => f.name === collection?.useAsTitle)
   return !isMedia && field?.type === 'text' && !field.readOnly ? field : undefined
 })
 const slugField = computed(() =>
@@ -177,10 +197,10 @@ const slugField = computed(() =>
     : undefined,
 )
 /** Fields in the side panel (`position: 'sidebar'`). */
-const sideFields = computed(() => collection?.fields.filter((f) => f.position === 'sidebar') ?? [])
+const sideFields = computed(() => formFields.value.filter((f) => f.position === 'sidebar'))
 /** Everything else, in the main form. */
 const mainFields = computed(() =>
-  (isMedia ? mediaFields.value : (collection?.fields ?? [])).filter(
+  (isMedia ? mediaFields.value : formFields.value).filter(
     (f) => f !== titleField.value && f !== slugField.value && f.position !== 'sidebar',
   ),
 )
@@ -207,6 +227,8 @@ const docActions = computed(() =>
   ),
 )
 const primaryActions = computed(() => docActions.value.filter((a) => a.primary))
+/** Why an action can't run on this document now (e.g. a transition's guard), or nothing. */
+const blockedReason = (action: AdminAction) => docPermissions.value?.disabled?.[action.name]
 const menuActions = computed(() => docActions.value.filter((a) => !a.primary))
 const actionsOpen = ref(false)
 // ⌘K lists them too while this page is open.
@@ -417,6 +439,15 @@ const readDoc = () =>
 /** Loads in progress: live changes wait for them (ADR-0070). */
 const reading = ref(0)
 
+/** What the user may do with this document, again (after a save). */
+async function refreshPermissions() {
+  if (!id) return
+  docPermissions.value = await api<NonNullable<typeof docPermissions.value>>(
+    'GET',
+    `/admin/ui/access/${slug}/${encodeURIComponent(id)}`,
+  ).catch(() => docPermissions.value)
+}
+
 async function load() {
   if (!collection) return
   if (!id) {
@@ -428,7 +459,7 @@ async function load() {
   try {
     const [loaded, permissions] = await Promise.all([
       readDoc(),
-      api<{ update: boolean; delete: boolean; actions?: string[] }>(
+      api<NonNullable<typeof docPermissions.value>>(
         'GET',
         `/admin/ui/access/${slug}/${encodeURIComponent(id)}`,
       ),
@@ -554,6 +585,8 @@ async function save(status?: 'draft' | 'published', overwrite = false) {
     doc.value = saved
     reset(toFormValues(collection.fields, saved))
     liveDoc.saved()
+    // What the actions allow may follow the saved values (a transition's guard, its requires).
+    if (id && collection.actions?.length) void refreshPermissions()
     localDraft.clear()
     historyKey.value += 1
     void refreshTranslations()
@@ -694,7 +727,8 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
           :key="action.name"
           type="button"
           :class="['btn', action.confirm?.danger && 'btn-danger']"
-          :disabled="actions.busy.value || saving"
+          :disabled="actions.busy.value || saving || !!blockedReason(action)"
+          :title="blockedReason(action)"
           @click="press(action)"
         >
           {{ actionLabel(action) }}
@@ -718,6 +752,8 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
               type="button"
               role="menuitem"
               :class="{ danger: action.confirm?.danger }"
+              :disabled="!!blockedReason(action)"
+              :title="blockedReason(action)"
               @click="press(action)"
             >
               {{ actionLabel(action) }}
@@ -945,6 +981,18 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
           :reload-key="historyKey"
           :query="localeQuery({ editing: true })"
           @restored="(d) => show(d as Doc, t('history.restored'))"
+        />
+        <!-- Its state history (ADR-0076). -->
+        <StateHistory
+          v-if="collection.stateField && id"
+          :collection="slug"
+          :doc="id"
+          :field="collection.fields.find((f) => f.name === collection?.stateField)"
+          :label-of="(name: string) => {
+            const action = collection?.actions?.find((a) => a.name === name)
+            return action ? actionLabel(action) : name
+          }"
+          :reload-key="`${historyKey}:${String(doc?.updatedAt)}`"
         />
         <!-- Who changed this document, from the audit log (`audit`). -->
         <ActivityPanel v-if="session.schema?.views.audit && id" :target="slug" :doc="id" :reload-key="historyKey" />

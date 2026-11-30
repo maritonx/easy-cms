@@ -26,6 +26,7 @@ export const AI_USAGE = 'ai-usage'
 export const EMAIL_LOG = 'email-log'
 export const EMAIL_SUPPRESSIONS = 'email-suppressions'
 export const ADMIN_SETTINGS = 'admin-settings'
+export const STATE_TRANSITIONS = 'state-transitions'
 
 /** Collections Easy CMS uses internally. Not exposed over REST or in the admin UI. */
 export const INTERNAL_COLLECTIONS: ReadonlySet<string> = new Set([
@@ -50,6 +51,7 @@ export const INTERNAL_COLLECTIONS: ReadonlySet<string> = new Set([
   EMAIL_LOG,
   EMAIL_SUPPRESSIONS,
   ADMIN_SETTINGS,
+  STATE_TRANSITIONS,
 ])
 
 export const DEFAULT_ROLES = ['admin', 'editor'] as const
@@ -752,6 +754,32 @@ export const jobRunsCollection: CollectionConfig = {
  * After hooks, webhooks and purges of saves, until they ran; added only with `outbox: true`. Each
  * row is written in the transaction of its save.
  */
+/**
+ * Each transition of a state machine (ADR-0076), written in its transaction: the document's
+ * history, and its `effect` until it ran (pending → done, retried until then, or failed). Added
+ * when a collection has `stateMachine`; read through `cms.transitionHistory`.
+ */
+export const stateTransitionsCollection: CollectionConfig = {
+  slug: STATE_TRANSITIONS,
+  access: { read: nobody, create: nobody, update: nobody, delete: nobody },
+  fields: [
+    { name: 'collection', type: 'text', required: true, index: true },
+    { name: 'docId', type: 'text', required: true, index: true },
+    { name: 'transition', type: 'text', required: true },
+    { name: 'from', type: 'text', required: true },
+    { name: 'to', type: 'text', required: true },
+    { name: 'user', type: 'text' },
+    { name: 'userName', type: 'text' },
+    // JSON: the values of the transition's form.
+    { name: 'input', type: 'textarea' },
+    // none (no effect) | pending | running | done | failed
+    { name: 'effect', type: 'text', required: true, index: true },
+    { name: 'attempts', type: 'number', required: true },
+    { name: 'nextAttemptAt', type: 'text', index: true },
+    { name: 'error', type: 'text' },
+  ],
+}
+
 export const outboxCollection: CollectionConfig = {
   slug: OUTBOX,
   access: { read: nobody, create: nobody, update: nobody, delete: nobody },

@@ -72,6 +72,10 @@ The page and the list load the document again after it runs, so what `run` chang
 pending. The server checks it again when the action runs; in bulk, documents it says no to are
 skipped and counted as such.
 
+`disabled({ doc, user })` keeps the button but greys it out with a reason, e.g. `'Fill in the
+amount first'`; pressing it anyway (over REST, in bulk) is refused with that reason. Return `false`
+when it can run. [State machine](./state-machines) transitions use it for their `guard`.
+
 ```ts
 import { ActionError } from '@easy-cms/core'
 

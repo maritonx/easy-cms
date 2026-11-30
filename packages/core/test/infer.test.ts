@@ -10,6 +10,7 @@ import {
   isAdmin,
   type MediaDocument,
   type RichTextDocument,
+  type TransitionNameOf,
 } from '../src/index.js'
 import { fakeDb } from './helpers.js'
 
@@ -253,5 +254,41 @@ describe("reads with locale: 'all'", () => {
     expectTypeOf<
       Awaited<ReturnType<typeof plain>>['docs'][number]['title']
     >().toEqualTypeOf<string>()
+  })
+})
+
+describe('state machines (ADR-0076)', () => {
+  const machine = defineConfig({
+    secret: 'x'.repeat(32),
+    db: fakeDb,
+    collections: [
+      {
+        slug: 'orders',
+        fields: [{ name: 'total', type: 'number' }],
+        stateMachine: {
+          initial: 'open',
+          states: { open: {}, paid: {} },
+          transitions: { pay: { from: 'open', to: 'paid' } },
+        },
+      },
+      {
+        slug: 'tickets',
+        fields: [{ name: 'title', type: 'text' }],
+        stateMachine: {
+          field: 'stage',
+          initial: 'new',
+          states: { new: {}, done: {} },
+          transitions: { finish: { from: 'new', to: 'done' } },
+        },
+      },
+    ],
+  })
+  type Machine = typeof machine
+
+  it('types the state field and the transition names', () => {
+    expectTypeOf<CollectionDocument<Machine, 'orders'>['state']>().toEqualTypeOf<'open' | 'paid'>()
+    expectTypeOf<CollectionDocument<Machine, 'tickets'>['stage']>().toEqualTypeOf<'new' | 'done'>()
+    expectTypeOf<TransitionNameOf<Machine, 'orders'>>().toEqualTypeOf<'pay'>()
+    expectTypeOf<TransitionNameOf<Machine, 'tickets'>>().toEqualTypeOf<'finish'>()
   })
 })

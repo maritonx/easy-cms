@@ -342,7 +342,22 @@ export type InferCollection<
   T extends FieldsOwner,
   C extends Config = Config,
   AllLocales extends boolean = false,
-> = Simplify<SystemFields<T> & FieldsValue<T['fields'], C, AllLocales>>
+> = Simplify<SystemFields<T> & StateValue<T> & FieldsValue<T['fields'], C, AllLocales>>
+
+/** The state field of a collection with `stateMachine` (ADR-0076): one of its states. */
+type StateValue<T> = T extends {
+  readonly stateMachine: { readonly states: infer St; readonly field?: infer F }
+}
+  ? { [K in F extends string ? F : 'state']: keyof St & string }
+  : unknown
+
+/** The names of a collection's transitions (ADR-0076); any string when they aren't known. */
+export type TransitionNameOf<C extends Config, S> =
+  Extract<AllCollections<C>, { readonly slug: S }> extends {
+    readonly stateMachine: { readonly transitions: infer T }
+  }
+    ? keyof T & string
+    : string
 
 export type InferGlobal<
   T extends FieldsOwner,

@@ -60,8 +60,11 @@
   - `create` ได้ `initial` เสมอ ส่วน `create` หรือ `update` ที่ส่ง field state มาตรงๆ จะถูกปฏิเสธ (400) ยกเว้น `overrideAccess: true`
   - `cms.sql` ยังข้ามได้ตามหลักการของ ADR-0072 (ทางที่ข้ามต้องเห็นในโค้ด) ไม่ทำ trigger หรือ CHECK constraint ต่อ adapter
 - **สองจังหวะ:**
-  - `before({ doc, input, data, tx })` รันใน transaction แก้ข้อมูลที่จะบันทึกพร้อมกันได้ และ throw เพื่อยกเลิก
-  - `effect({ doc, previousDoc, input, cms })` รันหลัง commit แบบเดียวกับ `afterChange` (ถ้าเปิด `outbox: true` จะรับประกันว่ารันแบบ at-least-once)
+  - `before({ doc, user, input, cms })` รันใน transaction คืนข้อมูลที่จะบันทึกพร้อมสถานะใหม่ได้ และ throw เพื่อยกเลิก
+  - `effect({ doc, user, input, previousState, state, cms })` รันหลัง commit แบบ at-least-once **เสมอ** ไม่ขึ้นกับ `outbox`:
+    แถวประวัติใน `state-transitions` ที่เขียนใน transaction เดียวกันเก็บสถานะของ effect (`pending` → `running` → `done`/`failed`)
+    รันทันทีหลัง commit ถ้าล้มเหลว `runJobs` ลองใหม่หลัง 1m, 5m, 30m, 2h, 12h แล้วจึง `failed` (claim ด้วย CAS และ lease 5 นาที)
+    (ตอนทำจริงเปลี่ยนจากแผนเดิมที่ผูกกับ outbox: เก็บไว้ในแถวประวัติแทน จึงไม่ต้องเพิ่มคอลัมน์ให้ตาราง outbox และไม่หายแม้ไม่เปิด outbox)
     งานยาวหรือหลายขั้นให้เรียก `cms.workflows.start()` (ADR-0077)
 - **`lock` ต่อ state:**
   - `lock: true` = แก้ field ใดไม่ได้เลยนอกจากผ่าน transition ส่วน `lock: ['amount']` = ล็อกเฉพาะ field ที่ระบุ
@@ -69,16 +72,21 @@
   - `final: true` = ไม่มี transition ออก (ตรวจตอน boot ว่า transitions ไม่มี `from` ที่เป็น final)
 - **transition คือ action:**
   - แต่ละ transition สร้าง `CollectionAction` (`on: ['document', 'bulk']`) ให้อัตโนมัติ
-    `access` → `access`, `guard`/`requires` → `when` (disabled พร้อมเหตุผล), `fields` → ฟอร์ม, `confirm` ใช้ได้ตามเดิม
+    `from` → `when`, `access` → `access`, `guard`/`requires` → `disabled` (option ใหม่ของ action ทุกตัว: ปุ่มแสดงเป็นสีจางพร้อมเหตุผล
+    และการกดผ่านทางอื่นถูกปฏิเสธด้วยเหตุผลเดียวกัน), `fields` → ฟอร์ม, `confirm` ใช้ได้ตามเดิม, `default: 'editors'`
+  - ชื่อ transition จึงต้องเป็นชื่อ action ที่ถูกต้อง (ตัวพิมพ์เล็ก ตัวเลข และ `-`) และห้ามซ้ำกับ action ของ collection
   - ได้ทันที: ปุ่มบนหน้า Edit, bulk ในรายการ, REST `POST <api>/<collection>/<id>/transitions/<name>`, GraphQL mutation
     และ MCP tool (agent เรียกได้เฉพาะ transition ที่ `access` ผ่าน)
   - type ของชื่อ transition infer มาจาก config: `cms.transition('orders', id, 'aprove')` compile ไม่ผ่าน
-- **ประวัติ:** builtin collection `state-transitions` (`collection`, `docId`, `transition`, `from`, `to`, `user`, `at`, `input`)
-  - อ่านได้อย่างเดียว ใช้สิทธิ์ `read` ของเอกสารต้นทาง แสดงเป็น timeline ใน sidebar ของหน้า Edit
+- **ประวัติ:** builtin collection `state-transitions` (`collection`, `docId`, `transition`, `from`, `to`, `user`, `userName`, `input`, สถานะของ effect)
+  - อ่านผ่าน `cms.transitionHistory()` และ `GET <api>/<collection>/<id>/transitions` เท่านั้น ใช้สิทธิ์ `read` ของเอกสารต้นทาง
+    แสดงเป็น timeline ใน sidebar ของหน้า Edit
   - ลบเอกสารแล้วประวัติยังอยู่ (audit) จนกว่าจะลบเอง
 - **แสดงผล:**
   - รายการ: field state ใช้เป็น column, ตัวกรอง และ `badge` ได้เหมือน select
-  - mini diagram ของ states ใน sidebar (ไฮไลต์ state ปัจจุบัน) เป็นส่วนเสริมท้ายงาน ส่วน diagram เต็มอยู่ใน Studio (แสดงผลอย่างเดียว)
+  - mini diagram ของ states ใน sidebar ยังไม่ทำในรอบแรก (เป็นส่วนเสริม) diagram เต็มอยู่ใน Studio (#515) ซึ่งควรใช้โค้ดวาดชุดเดียวกัน
+  - field ที่ล็อกมาจาก `locked` ใน `admin/ui/access/<collection>/<id>` และหน้า admin โหลดสิทธิ์ใหม่หลังบันทึก (guard อาจผ่านแล้ว)
+- **drafts:** สถานะเป็นของเอกสารที่ live ฉบับร่างไม่เก็บ (อ่านฉบับร่างได้สถานะของ live และการบันทึกฉบับร่างคงสถานะเดิม)
   - Kanban ของ ADR-0065 ใช้ state machine ได้: คอลัมน์ = states และการลากการ์ด = `cms.transition()`
     (ไม่มี transition ก็วางไม่ได้) แยกเป็นงานของ Kanban
 
@@ -94,4 +102,4 @@
 - ✅ ทุกทางเข้า (admin, REST, GraphQL, MCP, Local API) ผ่านกฎชุดเดียวกัน
 - ⚠️ เพิ่ม `stateMachine` ให้ collection ที่มีข้อมูลแล้วต้อง migrate ค่าเริ่มต้นของ field state (`migrate:create` ใส่ `initial` ให้แถวเดิม)
 - ⚠️ เปลี่ยนชื่อหรือลบ state ที่มีเอกสารอยู่: boot จะเตือนและต้องเขียน data migration เอง
-- ⚠️ `effect` ที่ไม่เปิด outbox อาจหายถ้า process ตายหลัง commit เอกสารต้องแนะนำ `outbox: true` สำหรับงานที่มีเงิน
+- ⚠️ `effect` รันแบบ at-least-once: ถ้า process ตายหลังเรียกบริการภายนอกแต่ก่อนบันทึกว่า `done` จะรันซ้ำ เอกสารต้องสอนให้ทำ idempotent
