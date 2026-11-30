@@ -64,6 +64,10 @@ it('moves documents through state machine transitions (ADR-0076)', async () => {
     expect(update.errors?.[0]?.message).toMatch(/state/)
   } finally {
     await cms.destroy()
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    } catch {
+      // Windows may still hold the SQLite file; the OS cleans temp.
+    }
   }
 })

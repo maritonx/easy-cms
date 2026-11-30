@@ -60,6 +60,10 @@ it('offers a transition tool for a state machine, with its rules (ADR-0076)', as
     })
   } finally {
     await cms.destroy()
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    } catch {
+      // Windows may still hold the SQLite file; the OS cleans temp.
+    }
   }
 })
