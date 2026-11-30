@@ -19,6 +19,8 @@ export interface TaskArgs<P = unknown> {
   readonly attempt: number
   /** The task's id. */
   readonly id: ID
+  /** The moment the jobs run for (`runJobs(now)`), the current time otherwise. */
+  readonly now: Date
 }
 
 /** One kind of task (`tasks` in the config), made with `defineTask`. */
@@ -84,6 +86,9 @@ export interface EnqueueOptions {
    */
   readonly idempotencyKey?: string
 }
+
+/** Easy CMS's own tasks, left out of `list` and `counts` (Settings → Jobs) unless named. */
+const INTERNAL_TASKS = ['easy-cms:workflow']
 
 /** The largest payload, as JSON: store bigger data in a file and pass its id. */
 export const MAX_PAYLOAD = 256 * 1024
@@ -213,7 +218,8 @@ export class TaskQueue {
     options: { name?: string; status?: TaskStatus | readonly TaskStatus[]; limit?: number } = {},
   ): Promise<TaskRecord[]> {
     const where = [
-      ...(options.name ? [{ name: { equals: options.name } }] : []),
+      // Easy CMS's own tasks (`easy-cms:…`, e.g. advancing workflows) only when asked by name.
+      options.name ? { name: { equals: options.name } } : { name: { not_in: INTERNAL_TASKS } },
       ...(options.status ? [{ status: { in: [options.status].flat() } }] : []),
     ]
     const { docs } = await this.db.find({
@@ -262,7 +268,10 @@ export class TaskQueue {
   /** How many are waiting, running and failed, for Settings → Jobs. */
   async counts(): Promise<{ waiting: number; running: number; failed: number }> {
     const count = (status: TaskStatus) =>
-      this.db.count({ collection: TASK_QUEUE, where: { status: { equals: status } } })
+      this.db.count({
+        collection: TASK_QUEUE,
+        where: { and: [{ status: { equals: status } }, { name: { not_in: INTERNAL_TASKS } }] },
+      })
     return {
       waiting: await count('pending'),
       running: await count('running'),
@@ -375,6 +384,7 @@ export class TaskQueue {
         cms: this.cms(),
         attempt: attempts + 1,
         id: row.id,
+        now,
       })
       await finish({
         status: 'done',

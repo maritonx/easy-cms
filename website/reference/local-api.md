@@ -124,6 +124,10 @@ to apply them, as the REST API does.
 | `jobs.get(id)`, `jobs.list({ name?, status?, limit? })` | `TaskRecord`, `TaskRecord[]` | Tasks with their status, attempts and error. |
 | `jobs.cancel(id)`, `jobs.retry(id)` | `boolean` | Cancels a waiting or failed task; puts a failed or cancelled one back in line. |
 | `jobs.idle()` | — | Waits for tasks this process started; call before a serverless function returns. |
+| `workflows.start(name, input?, { id? })` | run | Starts a [workflow](/guide/workflows) run, or returns the one with that id. |
+| `workflows.sendEvent(event, payload?)` | `number` | Sends an event to waiting runs; returns how many it woke. |
+| `workflows.get(id)`, `workflows.list({ name?, status?, limit? })` | run with steps, runs | Runs with their status, and a run's steps. |
+| `workflows.cancel(id)`, `workflows.retry(id)` | `boolean` | Stops a run that hasn't finished; runs a failed one (or one that needs attention) again from where it stopped. |
 | `on(event, handler)` | `() => void` (stops listening) | Runs `handler({ event, data, about? })` after an event on this server: content changes, `cms.emit()` events and Easy CMS's failure events. Errors are logged. [Webhooks](/guide/webhooks#listening-on-the-server) |
 | `emit(event, data, about?)` | — | Sends an event of the config's `events` (e.g. `order.paid`) to the webhooks that list it; `about`: `{ collection, id }`. [Webhooks](/guide/webhooks#your-own-events) |
 | `runScheduled(now?)` | `{ ran, failed }` | Only the due scheduled jobs. |

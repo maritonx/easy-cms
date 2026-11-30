@@ -52,7 +52,9 @@ import { adminEmail, adminEmailLog, sendTestEmail, verifyEmail } from './admin-e
 import {
   adminJobs,
   changeTask,
+  changeWorkflow,
   hasJobsPage,
+  retryFailed,
   retryOutbox,
   retryScheduled,
   updateJob,
@@ -1355,6 +1357,21 @@ async function route(
       await cms.audit.record({ action: 'jobs.outbox.retry', target: 'jobs', detail: { id } })
       return { body: await adminJobs(cms, ctx.user) }
     }
+    // /admin/jobs/tasks|workflows/retry-failed: every failed one back in line (ADR-0077).
+    if (
+      (third === 'tasks' || third === 'workflows') &&
+      segments.length === 4 &&
+      segments[3] === 'retry-failed'
+    ) {
+      if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+      const count = await retryFailed(cms, ctx.user, third)
+      await cms.audit.record({
+        action: `jobs.${third}.retry-failed`,
+        target: 'jobs',
+        detail: { count },
+      })
+      return { body: { ...(await adminJobs(cms, ctx.user)), retried: count } }
+    }
     // /admin/jobs/tasks/:id/retry|cancel (ADR-0077, admins of the whole system).
     if (third === 'tasks' && segments.length === 5) {
       if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
@@ -1363,6 +1380,16 @@ async function route(
       if (action !== 'retry' && action !== 'cancel') throw new HttpError('Not found', 404)
       await changeTask(cms, ctx.user, id, action)
       await cms.audit.record({ action: `jobs.task.${action}`, target: 'jobs', detail: { id } })
+      return { body: await adminJobs(cms, ctx.user) }
+    }
+    // /admin/jobs/workflows/:id/retry|cancel (ADR-0077, admins of the whole system).
+    if (third === 'workflows' && segments.length === 5) {
+      if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+      const id = decodeURIComponent(segments[3] as string)
+      const action = segments[4]
+      if (action !== 'retry' && action !== 'cancel') throw new HttpError('Not found', 404)
+      await changeWorkflow(cms, ctx.user, id, action)
+      await cms.audit.record({ action: `jobs.workflow.${action}`, target: 'jobs', detail: { id } })
       return { body: await adminJobs(cms, ctx.user) }
     }
     // /admin/jobs/scheduled/:id: retry a failed scheduled publish (admins of the whole system).

@@ -27,6 +27,9 @@ import {
   withCreatedBy,
   withMedia,
   withUsers,
+  workflowEventsCollection,
+  workflowRunsCollection,
+  workflowStepsCollection,
 } from './builtins.js'
 import { type Config, PLUGIN_API_VERSION, type ResolvedConfig } from './config.js'
 import { hasEmail } from './email-providers.js'
@@ -36,8 +39,10 @@ import type { Field } from './fields.js'
 import { rolesCollection } from './roles.js'
 import { trimSlashes } from './slashes.js'
 import { withStateMachine } from './state-machine.js'
+import type { TaskConfig } from './task-queue.js'
 import { validateConfig } from './validate-config.js'
 import { SYSTEM_EVENTS } from './webhooks.js'
+import { workflowTask } from './workflows.js'
 
 export const DEFAULT_ADMIN_PATH = '/admin'
 export const DEFAULT_API_PATH = '/api/cms'
@@ -172,7 +177,12 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       ...(hasEmail(config) ? [emailSuppressionsCollection] : []),
       ...((config.jobs?.length ?? 0) > 0 ? [jobRunsCollection] : []),
       ...(config.outbox ? [outboxCollection] : []),
-      ...((config.tasks?.length ?? 0) > 0 ? [taskQueueCollection] : []),
+      ...((config.tasks?.length ?? 0) > 0 || (config.workflows?.length ?? 0) > 0
+        ? [taskQueueCollection]
+        : []),
+      ...((config.workflows?.length ?? 0) > 0
+        ? [workflowRunsCollection, workflowStepsCollection, workflowEventsCollection]
+        : []),
       ...((config.collections ?? []).some((c) => c.stateMachine)
         ? [stateTransitionsCollection]
         : []),
@@ -202,7 +212,12 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
     // Easy CMS's own events (#356), for webhooks and `cms.on`.
     events: [...new Set([...(config.events ?? []), ...SYSTEM_EVENTS])],
     jobs: config.jobs ?? [],
-    tasks: config.tasks ?? [],
+    // Workflows advance as tasks of the queue (ADR-0077).
+    tasks: [
+      ...(config.tasks ?? []),
+      ...((config.workflows?.length ?? 0) > 0 ? [workflowTask as TaskConfig<never>] : []),
+    ],
+    workflows: config.workflows ?? [],
     warnings,
     installedPlugins: (plugins ?? []).map((plugin) =>
       typeof plugin === 'function' && plugin.info ? { ...plugin.info } : {},

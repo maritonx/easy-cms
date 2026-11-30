@@ -122,6 +122,10 @@ Local API เชื่อผู้เรียกและข้ามกฎส�
 | `jobs.get(id)`, `jobs.list({ name?, status?, limit? })` | `TaskRecord`, `TaskRecord[]` | task พร้อมสถานะ จำนวนครั้งที่ลอง และ error |
 | `jobs.cancel(id)`, `jobs.retry(id)` | `boolean` | ยกเลิก task ที่รอหรือไม่สำเร็จ หรือใส่ task ที่ไม่สำเร็จหรือยกเลิกกลับเข้าคิว |
 | `jobs.idle()` | — | รอ task ที่ process นี้เริ่มไว้ เรียกก่อน serverless function จะ return |
+| `workflows.start(name, input?, { id? })` | การรัน | เริ่มการรัน [workflow](/th/guide/workflows) หรือคืนการรันที่มี id นั้น |
+| `workflows.sendEvent(event, payload?)` | `number` | ส่ง event ให้การรันที่รออยู่ คืนจำนวนที่ถูกปลุก |
+| `workflows.get(id)`, `workflows.list({ name?, status?, limit? })` | การรันพร้อม step, การรัน | การรันพร้อมสถานะ และ step ของการรัน |
+| `workflows.cancel(id)`, `workflows.retry(id)` | `boolean` | หยุดการรันที่ยังไม่จบ หรือรันการรันที่ไม่สำเร็จ (หรือต้องดูแล) ต่อจากจุดที่หยุด |
 | `on(event, handler)` | `() => void` (เลิกฟัง) | รัน `handler({ event, data, about? })` หลังเกิด event บนเซิร์ฟเวอร์นี้ ทั้งการเปลี่ยนเนื้อหา event จาก `cms.emit()` และ event ข้อผิดพลาดของ Easy CMS ข้อผิดพลาดจะถูกบันทึกใน log [Webhooks](/th/guide/webhooks#listening-on-the-server) |
 | `emit(event, data, about?)` | — | ส่ง event ใน `events` ของ config (เช่น `order.paid`) ไปยัง webhook ที่ระบุไว้ `about` คือ `{ collection, id }` [Webhooks](/th/guide/webhooks#your-own-events) |
 | `runScheduled(now?)` | `{ ran, failed }` | เฉพาะงานตั้งเวลาที่ถึงกำหนด |

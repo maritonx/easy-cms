@@ -24,6 +24,7 @@ import type { StorageAdapter } from './storage.js'
 import type { TaskConfig } from './task-queue.js'
 import type { TelemetryConfig } from './telemetry.js'
 import type { WebhookConfig } from './webhooks.js'
+import type { WorkflowConfig } from './workflows.js'
 
 type Data = Record<string, unknown>
 type MaybePromise<T> = T | Promise<T>
@@ -1137,7 +1138,12 @@ export interface Config {
    * after a delay, retried until it succeeds (ADR-0077). Made with `defineTask`.
    */
   readonly tasks?: readonly TaskConfig<never>[]
-  /** Days finished tasks are kept (done, failed, cancelled). Default 30. */
+  /**
+   * Durable workflows (ADR-0077): functions that run over minutes or days, step by step, kept in
+   * the database. `cms.workflows.start('order-checkout', { orderId })`. Made with `defineWorkflow`.
+   */
+  readonly workflows?: readonly WorkflowConfig<never>[]
+  /** Days finished tasks and workflow runs are kept (done, failed, cancelled). Default 30. */
   readonly taskRetentionDays?: number
   /**
    * Run after events on this server (#356), as `cms.on` does: plugins use this, e.g. to send a
@@ -1322,6 +1328,7 @@ export interface ResolvedConfig
   readonly events: readonly string[]
   readonly jobs: readonly JobConfig[]
   readonly tasks: readonly TaskConfig<never>[]
+  readonly workflows: readonly WorkflowConfig<never>[]
   readonly fieldTypes: readonly FieldTypeDefinition[]
   /** The config's plugins in order, with their `info` where they give one. */
   readonly installedPlugins: readonly Partial<PluginInfo>[]

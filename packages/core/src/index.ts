@@ -272,6 +272,8 @@ export type {
   AdminScheduledJob,
   AdminTask,
   AdminTasks,
+  AdminWorkflowRun,
+  AdminWorkflows,
   BuiltInJob,
 } from './rest/admin-jobs.js'
 export type {
@@ -361,3 +363,15 @@ export {
   type WebhookEvent,
   type WebhookPayload,
 } from './webhooks.js'
+export {
+  defineWorkflow,
+  StepFailedError,
+  type WorkflowArgs,
+  type WorkflowConfig,
+  type WorkflowInputOf,
+  type WorkflowNameOf,
+  type WorkflowRunRecord,
+  type WorkflowStatus,
+  type WorkflowStep,
+  type WorkflowStepRecord,
+} from './workflows.js'

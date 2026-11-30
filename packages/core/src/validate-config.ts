@@ -119,6 +119,7 @@ export function validateConfig(config: Config): ConfigIssue[] {
   validateCommands(config, add)
   validateJobs(config, add)
   validateTasks(config, add)
+  validateWorkflows(config, add)
   validateIntegrations(config, add)
   validateListeners(config, add)
   validateAi(config, add)
@@ -2091,6 +2092,37 @@ function validateTimeZone(config: Config, add: Add) {
   if (zone === undefined) return
   if (typeof zone !== 'string' || !isTimeZone(zone))
     add('timeZone', 'must be an IANA time zone', "e.g. 'Asia/Bangkok' or 'UTC'")
+}
+
+/** `workflows` (ADR-0077): a name and `run`, and each name and version once. */
+function validateWorkflows(config: Config, add: Add) {
+  const workflows: unknown = config.workflows
+  if (workflows === undefined) return
+  if (!Array.isArray(workflows)) {
+    add(
+      'workflows',
+      'must be a list of workflows',
+      "e.g. workflows: [defineWorkflow({ name: 'checkout', run })]",
+    )
+    return
+  }
+  const seen = new Set<string>()
+  for (const [i, raw] of workflows.entries()) {
+    const workflow = (raw ?? {}) as Record<string, unknown>
+    const name = workflow.name
+    const at = `workflows.${typeof name === 'string' && name ? name : `[${i}]`}`
+    const version = workflow.version ?? 1
+    if (typeof name !== 'string' || !/^[a-z][a-z0-9:._-]{0,63}$/.test(name))
+      add(`${at}.name`, 'must be lowercase letters, digits and - _ . :, starting with a letter')
+    if (!(Number.isInteger(version) && (version as number) >= 1))
+      add(`${at}.version`, 'must be a whole number, 1 or more')
+    else if (typeof name === 'string') {
+      const key = `${name}@${version}`
+      if (seen.has(key)) add(`${at}.version`, `version ${version} of "${name}" is there twice`)
+      seen.add(key)
+    }
+    if (typeof workflow.run !== 'function') add(`${at}.run`, 'must be a function')
+  }
 }
 
 /** `tasks` (ADR-0077): unique names, a `run`, and sensible retries, backoff and concurrency. */

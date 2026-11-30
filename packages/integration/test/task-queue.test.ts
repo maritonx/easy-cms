@@ -233,7 +233,15 @@ describe('the task queue (ADR-0077, #513)', () => {
     expect((await call('POST', `/tasks/${later}/cancel`)).status).toBe(409)
     expect((await call('POST', `/tasks/${broken}/retry`)).status).toBe(200)
     await cms.jobs.idle()
-    expect((await cms.jobs.get(broken))?.attempts).toBe(2)
+    // Every failed one at once.
+    const all = (await (await call('POST', '/tasks/retry-failed')).json()) as AdminJobs & {
+      retried: number
+    }
+    expect(all.retried).toBe(1)
+    expect(all.tasks?.entries.find((e) => e.id === broken)?.payload).toBeNull()
+    await cms.jobs.idle()
+    // Retried twice: on its own, then with the others.
+    expect((await cms.jobs.get(broken))?.attempts).toBe(3)
     await cms.destroy()
   })
 

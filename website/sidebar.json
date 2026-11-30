@@ -411,6 +411,13 @@
           }
         },
         {
+          "path": "guide/workflows",
+          "title": {
+            "en": "Workflows",
+            "th": "Workflows"
+          }
+        },
+        {
           "path": "guide/backups",
           "title": {
             "en": "Backups & upgrades",

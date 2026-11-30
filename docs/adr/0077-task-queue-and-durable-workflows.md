@@ -116,3 +116,16 @@
 - ⚠️ step เป็นแบบ at-least-once: เอกสารต้องสอนเรื่อง idempotency ให้ชัด
 - ⚠️ กติกา deterministic ผิดได้ง่าย: replay ที่ชื่อ step ไม่ตรงจะเป็น `needs_attention` แทนที่จะพังเงียบ และ dev mode เตือนเมื่อเรียก `Date.now()` ใน `run`
 - ⚠️ ตาราง `workflow-steps` โตเร็วถ้า run เยอะ ต้องมี retention และ index ตาม `runId`
+
+## สิ่งที่ทำใน #514 และที่ยังไม่ทำ
+
+- **ทำแล้ว:** `defineWorkflow` (+ `version`), `cms.workflows.start/sendEvent/get/list/cancel/retry`, `step.run/sleep/waitForEvent/now/random`,
+  ตาราง `workflow-runs`, `workflow-steps`, `workflow-events` การรันเดินหน้าด้วย task ภายใน `easy-cms:workflow` ของ task queue
+  (#513) จึงได้ lease, การรับต่อเมื่อ process หยุด และเวลาที่จะรันมาเลย การรันมี lease ของตัวเองด้วย (CAS) จึงไม่เดินซ้อนกัน
+- step จับคู่ด้วยลำดับและชื่อ ถ้าไม่ตรง → `needs_attention` และ `retry` ลบ step ตั้งแต่จุดที่เปลี่ยนแล้วรันต่อด้วยโค้ดปัจจุบัน
+  (แทน "ข้าม step" ที่วางไว้) ส่วน `retry` ของการรันที่ไม่สำเร็จจะลบ step ที่ล้มแล้วรันต่อ
+- step ที่ล้มจนหมดจำนวนลองหรือเป็น `NonRetryableError` จะ throw `StepFailedError` เข้าไปใน workflow ให้ดักเพื่อย้อนกลับเองได้
+- แท็บ Workflows ใน Settings → Jobs: 50 การรันล่าสุดพร้อม step, retry และ cancel ส่วน task ภายในของ workflow ไม่แสดงในแท็บ Tasks
+- การทดสอบใช้ `cms.runJobs(new Date(...))` เพื่อเลื่อนเวลา และ `cms.jobs.idle()` (TaskArgs มี `now` ของรอบนั้นแล้ว)
+- **ยังไม่ทำ (แยกเป็นงานถัดไปได้):** `createTestCms()` พร้อมนาฬิกาจำลอง, การหยุดตามเวลาจำกัดของ serverless invocation,
+  การเตือน `Date.now()` ใน dev mode, ปุ่มส่ง event ด้วยมือในหน้า admin และ smoke test บน Cloudflare Workers
