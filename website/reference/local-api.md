@@ -119,7 +119,11 @@ to apply them, as the REST API does.
 
 | Method | Returns | |
 |---|---|---|
-| `runJobs(now?)` | `{ scheduled, webhooks, emails, jobs, outbox }` | Due scheduled jobs, webhook and email retries, the config's `jobs`, and outbox entries that are due (what cron and the timer call). |
+| `runJobs(now?)` | `{ scheduled, webhooks, emails, jobs, outbox, tasks, effects, bulk }` | Due scheduled jobs, webhook and email retries, the config's `jobs`, outbox entries, tasks and transition effects that are due (what cron and the timer call). |
+| `jobs.enqueue(name, payload?, { delay?, runAt?, idempotencyKey? })` | task id | Adds a [task](/guide/jobs#tasks) to run once; inside `cms.transaction`, once it commits. |
+| `jobs.get(id)`, `jobs.list({ name?, status?, limit? })` | `TaskRecord`, `TaskRecord[]` | Tasks with their status, attempts and error. |
+| `jobs.cancel(id)`, `jobs.retry(id)` | `boolean` | Cancels a waiting or failed task; puts a failed or cancelled one back in line. |
+| `jobs.idle()` | — | Waits for tasks this process started; call before a serverless function returns. |
 | `on(event, handler)` | `() => void` (stops listening) | Runs `handler({ event, data, about? })` after an event on this server: content changes, `cms.emit()` events and Easy CMS's failure events. Errors are logged. [Webhooks](/guide/webhooks#listening-on-the-server) |
 | `emit(event, data, about?)` | — | Sends an event of the config's `events` (e.g. `order.paid`) to the webhooks that list it; `about`: `{ collection, id }`. [Webhooks](/guide/webhooks#your-own-events) |
 | `runScheduled(now?)` | `{ ran, failed }` | Only the due scheduled jobs. |

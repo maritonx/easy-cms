@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import type { AdminJob, AdminJobs, AdminOutboxEntry, AdminScheduledJob } from '@easy-cms/core'
+import type {
+  AdminJob,
+  AdminJobs,
+  AdminOutboxEntry,
+  AdminScheduledJob,
+  AdminTask,
+} from '@easy-cms/core'
 import {
   CalendarClock,
   ChevronRight,
@@ -69,17 +75,19 @@ async function runNow() {
       emails: { sent: number; failed: number }
       jobs: { ran: number; failed: number }
       outbox: { ran: number; failed: number }
+      tasks: { ran: number; failed: number }
     }>('POST', '/admin/jobs/run')
     const failed =
       result.scheduled.failed +
       result.jobs.failed +
       result.webhooks.failed +
       result.emails.failed +
-      result.outbox.failed
+      result.outbox.failed +
+      result.tasks.failed
     notify(
       failed ? 'error' : 'success',
       t('jobs.ran', {
-        jobs: result.jobs.ran,
+        jobs: result.jobs.ran + result.tasks.ran,
         scheduled: result.scheduled.ran,
         sent: result.webhooks.sent + result.emails.sent,
         failed,
@@ -109,6 +117,7 @@ const cronDocs = computed(
 function builtInLink(id: string): string | null {
   if (id === 'scheduled') return '/jobs?tab=scheduled'
   if (id === 'outbox') return '/jobs?tab=outbox'
+  if (id === 'tasks') return '/jobs?tab=tasks'
   if ((id === 'webhooks' || id === 'emails') && views?.deliveries)
     return `/deliveries?kind=${id === 'webhooks' ? 'webhook' : 'email'}`
   if (id === 'backups' && views?.backups) return '/backups'
@@ -143,7 +152,7 @@ const togglePause = (job: AdminJob) =>
 
 // Tabs: Jobs, Scheduled publishing and Outbox, kept in the address (`?tab=scheduled`) so links
 // (e.g. from the dashboard) open the right one. With only one of them there are no tabs.
-type Tab = 'jobs' | 'scheduled' | 'outbox'
+type Tab = 'jobs' | 'scheduled' | 'outbox' | 'tasks'
 const route = useRoute()
 const router = useRouter()
 const tabs = computed<Tab[]>(() => {
@@ -151,11 +160,14 @@ const tabs = computed<Tab[]>(() => {
   const list: Tab[] = ['jobs']
   if (data.value.scheduled) list.push('scheduled')
   if (data.value.outbox) list.push('outbox')
+  if (data.value.tasks) list.push('tasks')
   return list
 })
 const tab = computed<Tab>(() => {
   const wanted: Tab =
-    route.query.tab === 'scheduled' || route.query.tab === 'outbox' ? route.query.tab : 'jobs'
+    route.query.tab === 'scheduled' || route.query.tab === 'outbox' || route.query.tab === 'tasks'
+      ? route.query.tab
+      : 'jobs'
   return tabs.value.includes(wanted) ? wanted : (tabs.value[0] ?? 'jobs')
 })
 const setTab = (next: Tab) =>
@@ -225,6 +237,18 @@ async function retryEntry(entry: AdminOutboxEntry) {
   try {
     data.value = await api<AdminJobs>('POST', `/admin/jobs/outbox/${entry.id}`)
     notify('success', t('jobs.outbox.retried'))
+  } catch (e) {
+    notify('error', e instanceof ApiError ? e.message : String(e))
+  } finally {
+    retrying.value = null
+  }
+}
+// Tasks (ADR-0077): a failed or cancelled one back in line, a waiting one cancelled.
+async function changeTask(task: AdminTask, action: 'retry' | 'cancel') {
+  retrying.value = `task:${task.id}`
+  try {
+    data.value = await api<AdminJobs>('POST', `/admin/jobs/tasks/${task.id}/${action}`)
+    notify('success', t(action === 'retry' ? 'jobs.tasks.retried' : 'jobs.tasks.cancelled'))
   } catch (e) {
     notify('error', e instanceof ApiError ? e.message : String(e))
   } finally {
@@ -315,6 +339,11 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
           {{ t('jobs.outbox') }}
           <span class="count">{{ data.outbox.waiting }}</span>
           <span v-if="data.outbox.failed" class="failed-count">{{ t('jobs.failedCount', { count: data.outbox.failed }) }}</span>
+        </button>
+        <button v-if="data.tasks" type="button" :aria-pressed="tab === 'tasks'" @click="setTab('tasks')">
+          {{ t('jobs.tasks') }}
+          <span class="count">{{ data.tasks.waiting }}</span>
+          <span v-if="data.tasks.failed" class="failed-count">{{ t('jobs.failedCount', { count: data.tasks.failed }) }}</span>
         </button>
       </div>
 
@@ -543,11 +572,77 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
         </div>
       </section>
 
+      <section v-if="tab === 'tasks' && data.tasks" class="card panel" aria-labelledby="tasks-heading">
+        <h2 id="tasks-heading">{{ t('jobs.tasks') }}</h2>
+        <p class="muted small-lead panel-lead">
+          {{ t('jobs.tasks.lead', { waiting: data.tasks.waiting, running: data.tasks.running, failed: data.tasks.failed }) }}
+        </p>
+        <p v-if="data.tasks.entries.length === 0" class="empty muted">{{ t('jobs.tasks.none') }}</p>
+        <div v-else class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>{{ t('jobs.tasks.name') }}</th>
+                <th>{{ t('jobs.tasks.added') }}</th>
+                <th>{{ t('jobs.outbox.attempts') }}</th>
+                <th>{{ t('jobs.state') }}</th>
+                <th><span class="visually-hidden">{{ t('jobs.outbox.retry') }}</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <template v-for="task in data.tasks.entries" :key="String(task.id)">
+                <tr :data-task="task.id">
+                  <td><code>{{ task.name }}</code> <span class="muted">#{{ task.id }}</span></td>
+                  <td>{{ ago(task.createdAt) }}</td>
+                  <td>{{ task.attempts }}</td>
+                  <td>
+                    <span :class="['status', task.status]">{{ t(`jobs.tasks.status.${task.status}`) }}</span>
+                    <span v-if="task.status === 'pending'" class="muted kind">
+                      {{ t(task.attempts ? 'jobs.outbox.next' : 'jobs.tasks.at', { at: ago(task.runAt) }) }}
+                    </span>
+                  </td>
+                  <td class="task-actions">
+                    <template v-if="data.canChange">
+                      <button
+                        v-if="task.status === 'failed' || task.status === 'cancelled'"
+                        type="button"
+                        class="btn btn-sm"
+                        :disabled="retrying !== null"
+                        @click="changeTask(task, 'retry')"
+                      >
+                        {{ t('jobs.outbox.retry') }}
+                      </button>
+                      <button
+                        v-if="task.status === 'pending' || task.status === 'failed'"
+                        type="button"
+                        class="btn btn-sm btn-ghost"
+                        :disabled="retrying !== null"
+                        @click="changeTask(task, 'cancel')"
+                      >
+                        {{ t('common.cancel') }}
+                      </button>
+                    </template>
+                  </td>
+                </tr>
+                <tr v-if="task.error" class="error-row">
+                  <td colspan="5"><code>{{ task.error }}</code></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
     </template>
   </template>
 </template>
 
 <style scoped>
+.task-actions {
+  display: flex;
+  gap: 0.35rem;
+  justify-content: flex-end;
+}
 .crumbs {
   display: flex;
   align-items: center;
@@ -860,7 +955,8 @@ td .when {
   border-radius: 50%;
   background: var(--faint);
 }
-.status.ok::before {
+.status.ok::before,
+.status.done::before {
   background: var(--ok);
 }
 .status.failed {

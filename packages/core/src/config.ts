@@ -21,6 +21,7 @@ import type { LogsConfig } from './logger.js'
 import type { CollectionSearch, SearchAdapter } from './search.js'
 import type { StateMachineConfig } from './state-machine.js'
 import type { StorageAdapter } from './storage.js'
+import type { TaskConfig } from './task-queue.js'
 import type { TelemetryConfig } from './telemetry.js'
 import type { WebhookConfig } from './webhooks.js'
 
@@ -1132,6 +1133,13 @@ export interface Config {
   /** Work run with the scheduled jobs, e.g. a plugin's clean-up. */
   readonly jobs?: readonly JobConfig[]
   /**
+   * One-off work to run in the background: `cms.jobs.enqueue('send-receipt', { orderId })`, now or
+   * after a delay, retried until it succeeds (ADR-0077). Made with `defineTask`.
+   */
+  readonly tasks?: readonly TaskConfig<never>[]
+  /** Days finished tasks are kept (done, failed, cancelled). Default 30. */
+  readonly taskRetentionDays?: number
+  /**
    * Run after events on this server (#356), as `cms.on` does: plugins use this, e.g. to send a
    * notification. `events`: names, or `'*'` for every event.
    */
@@ -1313,6 +1321,7 @@ export interface ResolvedConfig
   readonly cliCommands: readonly CliCommand[]
   readonly events: readonly string[]
   readonly jobs: readonly JobConfig[]
+  readonly tasks: readonly TaskConfig<never>[]
   readonly fieldTypes: readonly FieldTypeDefinition[]
   /** The config's plugins in order, with their `info` where they give one. */
   readonly installedPlugins: readonly Partial<PluginInfo>[]

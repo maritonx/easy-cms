@@ -270,6 +270,8 @@ export type {
   AdminOutbox,
   AdminOutboxEntry,
   AdminScheduledJob,
+  AdminTask,
+  AdminTasks,
   BuiltInJob,
 } from './rest/admin-jobs.js'
 export type {
@@ -331,6 +333,17 @@ export {
   type StorageAdapter,
   type StoredFile,
 } from './storage.js'
+export {
+  defineTask,
+  type EnqueueOptions,
+  NonRetryableError,
+  type TaskArgs,
+  type TaskConfig,
+  type TaskNameOf,
+  type TaskPayloadOf,
+  type TaskRecord,
+  type TaskStatus,
+} from './task-queue.js'
 export type { TelemetryConfig } from './telemetry.js'
 export { VERSION } from './version.js'
 export type {

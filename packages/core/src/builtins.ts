@@ -27,6 +27,7 @@ export const EMAIL_LOG = 'email-log'
 export const EMAIL_SUPPRESSIONS = 'email-suppressions'
 export const ADMIN_SETTINGS = 'admin-settings'
 export const STATE_TRANSITIONS = 'state-transitions'
+export const TASK_QUEUE = 'task-queue'
 
 /** Collections Easy CMS uses internally. Not exposed over REST or in the admin UI. */
 export const INTERNAL_COLLECTIONS: ReadonlySet<string> = new Set([
@@ -52,6 +53,7 @@ export const INTERNAL_COLLECTIONS: ReadonlySet<string> = new Set([
   EMAIL_SUPPRESSIONS,
   ADMIN_SETTINGS,
   STATE_TRANSITIONS,
+  TASK_QUEUE,
 ])
 
 export const DEFAULT_ROLES = ['admin', 'editor'] as const
@@ -777,6 +779,28 @@ export const stateTransitionsCollection: CollectionConfig = {
     { name: 'attempts', type: 'number', required: true },
     { name: 'nextAttemptAt', type: 'text', index: true },
     { name: 'error', type: 'text' },
+  ],
+}
+
+/**
+ * One-off tasks (`tasks` in the config, ADR-0077): waiting, running (claimed until `runAt`, its
+ * lease), done, failed or cancelled; finished ones are removed after `taskRetentionDays`.
+ */
+export const taskQueueCollection: CollectionConfig = {
+  slug: TASK_QUEUE,
+  access: { read: nobody, create: nobody, update: nobody, delete: nobody },
+  fields: [
+    { name: 'name', type: 'text', required: true, index: true },
+    // JSON, at most 256 KB.
+    { name: 'payload', type: 'textarea' },
+    // pending | running | done | failed | cancelled
+    { name: 'status', type: 'text', required: true, index: true },
+    { name: 'attempts', type: 'number', required: true },
+    // When it runs (next); while running, when its lease ends.
+    { name: 'runAt', type: 'text', required: true, index: true },
+    { name: 'idempotencyKey', type: 'text', index: true },
+    { name: 'error', type: 'text' },
+    { name: 'finishedAt', type: 'text', index: true },
   ],
 }
 

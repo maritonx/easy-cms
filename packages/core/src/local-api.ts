@@ -167,6 +167,7 @@ import {
   transitionBlocked,
 } from './state-machine.js'
 import { type DirectUpload, diskStorage, type StorageAdapter } from './storage.js'
+import { TaskQueue, type TaskQueueOf } from './task-queue.js'
 import { Telemetry } from './telemetry.js'
 import { dueAt } from './time-of-day.js'
 import {
@@ -519,6 +520,11 @@ export class EasyCMS<C extends Config = Config> {
   private readonly mailer: Mailer
   /** With `outbox: true`: runs after hooks and events from rows saves write. */
   private readonly outbox: Outbox | undefined
+  /**
+   * The task queue (`tasks` in the config, ADR-0077): `cms.jobs.enqueue(name, payload, options)`,
+   * `get`, `list`, `cancel`, `retry`. Without `tasks`, enqueuing is an error.
+   */
+  readonly jobs: TaskQueueOf<C>
   /** @internal With collections that have `realtime: true`: their subscribers (ADR-0070). */
   readonly realtime: Realtime | undefined
   /** @internal Requests per client (`rateLimit`), for the REST API. */
@@ -591,6 +597,14 @@ export class EasyCMS<C extends Config = Config> {
       this.systemEvent('delivery.failed', { kind: 'webhook', url, event, error, attempts })
     this.mailer.onGiveUp = ({ to, error, attempts }) =>
       this.systemEvent('delivery.failed', { kind: 'email', to, error, attempts })
+    this.jobs = new TaskQueue(
+      db,
+      config.tasks,
+      logger,
+      () => this as unknown as EasyCMS,
+      (fn) => this.afterCommit(fn),
+      config.taskRetentionDays,
+    )
     this.outbox = config.collections.some((c) => c.slug === OUTBOX)
       ? new Outbox(db, logger, (entry, done, mark) =>
           this.telemetry
@@ -3048,6 +3062,8 @@ export class EasyCMS<C extends Config = Config> {
     jobs: { ran: number; failed: number }
     /** Outbox entries (`outbox: true`) run, and those that failed (to be retried). */
     outbox: { ran: number; failed: number }
+    /** Tasks (`tasks`, ADR-0077) run, and those that failed (to be retried or given up on). */
+    tasks: { ran: number; failed: number }
     /** Effects of state machine transitions (ADR-0076) run again, and those that failed. */
     effects: { ran: number; failed: number }
     /** Steps of bulk actions on a list's matches (100 documents each). */
@@ -3095,12 +3111,22 @@ export class EasyCMS<C extends Config = Config> {
       await this.realtime
         ?.prune(now)
         .catch((error) => this.logger.error(`Realtime: ${(error as Error).message}`, { error }))
+      if (this.config.tasks.length)
+        await this.jobs
+          .prune(now)
+          .catch((error) => this.logger.error(`Tasks: ${(error as Error).message}`, { error }))
       const result = {
         scheduled,
         webhooks: await this.retryWebhooks(now),
         emails: await this.mailer.retry(now),
         jobs: await this.runConfigJobs(now),
         outbox: (await this.outbox?.run(now)) ?? { ran: 0, failed: 0 },
+        tasks: this.config.tasks.length
+          ? await this.jobs.run(now).catch((error) => {
+              this.logger.error(`Tasks: ${(error as Error).message}`, { error })
+              return { ran: 0, failed: 0 }
+            })
+          : { ran: 0, failed: 0 },
         effects: await this.retryEffects(now).catch((error) => {
           this.logger.error(`Transition effects: ${(error as Error).message}`, { error })
           return { ran: 0, failed: 0 }

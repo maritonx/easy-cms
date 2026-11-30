@@ -118,6 +118,7 @@ export function validateConfig(config: Config): ConfigIssue[] {
   validateEndpoints(config, collectionSlugs, add)
   validateCommands(config, add)
   validateJobs(config, add)
+  validateTasks(config, add)
   validateIntegrations(config, add)
   validateListeners(config, add)
   validateAi(config, add)
@@ -2090,6 +2091,52 @@ function validateTimeZone(config: Config, add: Add) {
   if (zone === undefined) return
   if (typeof zone !== 'string' || !isTimeZone(zone))
     add('timeZone', 'must be an IANA time zone', "e.g. 'Asia/Bangkok' or 'UTC'")
+}
+
+/** `tasks` (ADR-0077): unique names, a `run`, and sensible retries, backoff and concurrency. */
+function validateTasks(config: Config, add: Add) {
+  const tasks: unknown = config.tasks
+  if (tasks !== undefined && !Array.isArray(tasks)) {
+    add(
+      'tasks',
+      'must be a list of tasks',
+      "e.g. tasks: [defineTask({ name: 'send-receipt', run })]",
+    )
+    return
+  }
+  const seen = new Set<string>()
+  for (const [i, raw] of ((tasks as unknown[] | undefined) ?? []).entries()) {
+    const task = (raw ?? {}) as Record<string, unknown>
+    const name = task.name
+    const at = `tasks.${typeof name === 'string' && name ? name : `[${i}]`}`
+    if (typeof name !== 'string' || !/^[a-z][a-z0-9:._-]{0,63}$/.test(name))
+      add(`${at}.name`, 'must be lowercase letters, digits and - _ . :, starting with a letter')
+    else if (seen.has(name)) add(`${at}.name`, `"${name}" is used by another task`)
+    else seen.add(name)
+    if (typeof task.run !== 'function') add(`${at}.run`, 'must be a function')
+    if (
+      task.retries !== undefined &&
+      !(Number.isInteger(task.retries) && (task.retries as number) >= 0)
+    )
+      add(`${at}.retries`, 'must be a whole number, 0 or more')
+    if (
+      task.concurrency !== undefined &&
+      !(Number.isInteger(task.concurrency) && (task.concurrency as number) >= 1)
+    )
+      add(`${at}.concurrency`, 'must be a whole number, 1 or more')
+    if (
+      task.backoff !== undefined &&
+      !(
+        Array.isArray(task.backoff) &&
+        task.backoff.length > 0 &&
+        task.backoff.every((ms) => typeof ms === 'number' && ms >= 0)
+      )
+    )
+      add(`${at}.backoff`, 'must be a list of milliseconds, e.g. [60_000, 600_000]')
+  }
+  const days: unknown = config.taskRetentionDays
+  if (days !== undefined && !(typeof days === 'number' && days > 0))
+    add('taskRetentionDays', 'must be a number of days, more than 0')
 }
 
 function validateJobs(config: Config, add: Add) {

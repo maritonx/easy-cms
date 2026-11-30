@@ -20,6 +20,7 @@ import {
   savedViewsCollection,
   scheduledJobsCollection,
   stateTransitionsCollection,
+  taskQueueCollection,
   userIdentitiesCollection,
   versionsCollection,
   webhookDeliveriesCollection,
@@ -171,6 +172,7 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       ...(hasEmail(config) ? [emailSuppressionsCollection] : []),
       ...((config.jobs?.length ?? 0) > 0 ? [jobRunsCollection] : []),
       ...(config.outbox ? [outboxCollection] : []),
+      ...((config.tasks?.length ?? 0) > 0 ? [taskQueueCollection] : []),
       ...((config.collections ?? []).some((c) => c.stateMachine)
         ? [stateTransitionsCollection]
         : []),
@@ -200,6 +202,7 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
     // Easy CMS's own events (#356), for webhooks and `cms.on`.
     events: [...new Set([...(config.events ?? []), ...SYSTEM_EVENTS])],
     jobs: config.jobs ?? [],
+    tasks: config.tasks ?? [],
     warnings,
     installedPlugins: (plugins ?? []).map((plugin) =>
       typeof plugin === 'function' && plugin.info ? { ...plugin.info } : {},
