@@ -96,17 +96,35 @@ export async function availableActions(
   user: AuthUser,
   context?: RequestContext,
 ): Promise<string[]> {
+  return (await documentActions(cms, collection, id, user, context)).actions
+}
+
+/**
+ * The actions the user may press on a document, and why some of them can't run now (`disabled`,
+ * shown greyed out with the reason): for its edit page and row menu.
+ */
+export async function documentActions(
+  cms: EasyCMS,
+  collection: string,
+  id: ID,
+  user: AuthUser,
+  context?: RequestContext,
+): Promise<{ actions: string[]; disabled: Record<string, string> }> {
   const actions = cms.config.collections.find((c) => c.slug === collection)?.actions ?? []
-  if (actions.length === 0) return []
+  const disabled: Record<string, string> = {}
+  if (actions.length === 0) return { actions: [], disabled }
   const doc = await load(cms, collection, id, user, context)
-  if (!doc) return []
+  if (!doc) return { actions: [], disabled }
   const names: string[] = []
   for (const action of actions) {
     const places = placesOf(action)
     if (!places.includes('document') && !places.includes('row')) continue
     try {
-      if (!(await refusal(cms, action, { doc, user, cms, collection }, context)))
-        names.push(action.name)
+      const args = { doc, user, cms, collection }
+      if (await refusal(cms, action, args, context)) continue
+      names.push(action.name)
+      const why = action.disabled ? await action.disabled(args) : null
+      if (typeof why === 'string' && why) disabled[action.name] = why
     } catch (error) {
       // A failing `when` or `access` hides the button.
       cms.logger.error(`Action ${collection}.${action.name}: ${(error as Error).message}`, {
@@ -114,7 +132,7 @@ export async function availableActions(
       })
     }
   }
-  return names
+  return { actions: names, disabled }
 }
 
 /** Checks a form's values against the action's `fields`; the clean values. */
@@ -174,6 +192,8 @@ export async function runOn(
   const why = await refusal(cms, action, args, context)
   if (why === 'forbidden') throw new ForbiddenError('You may not do this')
   if (why === 'not-applicable') throw new NotApplicableError()
+  const blocked = action.disabled ? await action.disabled(args) : null
+  if (typeof blocked === 'string' && blocked) throw new ActionError(blocked)
   let result: ActionResult | undefined
   try {
     result = (await action.run({ ...args, input })) ?? undefined

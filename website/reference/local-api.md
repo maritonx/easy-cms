@@ -95,6 +95,14 @@ to apply them, as the REST API does.
 | `createPreviewToken(target, { expiresIn? })` | `string` | A token that opens one draft without a login (default one hour). |
 | `verifyPreviewToken(token)` | target \| `null` | What a token opens, or `null` when invalid or expired. |
 
+### State machines
+
+| Method | Returns | |
+|---|---|---|
+| `transition(collection, id, name, { input?, user?, overrideAccess? })` | document | Moves it to another state: checks the state it starts from, `access`, `requires` and `guard`, writes with compare and set (a 409 for the loser of a race), records its history; `effect` runs after commit. [State machines](/guide/state-machines) |
+| `transitionHistory(collection, id, options?)` | `StateTransitionRecord[]` | Its transitions, newest first; needs read access. |
+| `lockedFields(collection, id)` | `true \| string[]` | The fields its state locks. |
+
 ### Scheduling
 
 | Method | Returns | |

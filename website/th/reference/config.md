@@ -290,7 +290,8 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `access` | `{ read?, create?, update?, delete? }` | ต้อง login | [การควบคุมสิทธิ์](/th/guide/access-control) |
 | `hooks` | `CollectionHooks` | — | ดู [hooks](#hooks) |
 | `admin` | `CollectionAdmin` | — | ดู [admin components](#admin-components) |
-| `actions` | `CollectionAction[]` | — | ปุ่มที่รันโค้ดของคุณกับเอกสาร: `{ name, label, on?, when?, access?, default?, fields?, confirm?, primary?, run }` [Actions](/th/guide/actions) |
+| `actions` | `CollectionAction[]` | — | ปุ่มที่รันโค้ดของคุณกับเอกสาร: `{ name, label, on?, when?, access?, disabled?, default?, fields?, confirm?, primary?, run }` [Actions](/th/guide/actions) |
+| `stateMachine` | `StateMachineConfig` | — | สถานะและ transition ระหว่างสถานะ: `{ field?, initial, states, transitions }` เพิ่ม field สถานะและ action หนึ่งตัวต่อ transition [State machines](/th/guide/state-machines) |
 
 <!-- api: VersionsConfig -->
 ### versions {#versions}

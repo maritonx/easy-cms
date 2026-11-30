@@ -80,6 +80,9 @@ export function buildTools(
     const target = { collection: slug }
     const name = label(slug, c.labels?.plural)
     const drafts = c.drafts === true
+    // The state of a state machine changes only through `transition_<slug>` (ADR-0076).
+    const stateField = c.stateMachine ? (c.stateMachine.field ?? 'state') : undefined
+    const writable = stateField ? c.fields.filter((f) => f.name !== stateField) : c.fields
 
     if (may(target, 'read')) {
       tools.push({
@@ -128,7 +131,7 @@ export function buildTools(
       tools.push({
         name: `create_${slug}`,
         description: `Create a ${name} document.${drafts ? ` It is saved as a draft; call publish_${slug} to put it live.` : ''}`,
-        inputSchema: obj({ data: objectSchema(c.fields, !drafts), ...locale }, ['data']),
+        inputSchema: obj({ data: objectSchema(writable, !drafts), ...locale }, ['data']),
         run: async (args) =>
           cms.create(slug, asDraft(c, prepareInput(c.fields, (args.data ?? {}) as Data)), {
             ...access,
@@ -142,7 +145,7 @@ export function buildTools(
       tools.push({
         name: `update_${slug}`,
         description: `Change fields of a ${name} document; fields left out stay as they are.${drafts ? (c.versions ? ` Changes are saved as a draft and the live version stays; call publish_${slug} to put them live.` : ` Changes are saved as a draft: a published document goes off the site until you call publish_${slug}.`) : ''}`,
-        inputSchema: obj({ id, data: objectSchema(c.fields, false), ...locale }, ['id', 'data']),
+        inputSchema: obj({ id, data: objectSchema(writable, false), ...locale }, ['id', 'data']),
         run: async (args) =>
           cms.update(
             slug,
@@ -150,6 +153,44 @@ export function buildTools(
             asDraft(c, prepareInput(c.fields, (args.data ?? {}) as Data)),
             { ...access, depth: 0, ...pickLocale(args) },
           ),
+      })
+    }
+
+    // A state machine (ADR-0076): its transitions, with the same rules as the admin's buttons.
+    if (c.stateMachine && may(target, 'update')) {
+      const transitions = c.stateMachine.transitions
+      const field = c.stateMachine.field ?? 'state'
+      tools.push({
+        name: `transition_${slug}`,
+        description: `Move a ${name} document to another state (its \`${field}\` field changes only this way). Transitions: ${Object.entries(
+          transitions,
+        )
+          .map(([t, def]) => {
+            const from = typeof def.from === 'string' ? def.from : def.from.join(' or ')
+            const asks = def.fields?.length
+              ? ` (input: ${def.fields.map((f) => f.name).join(', ')})`
+              : ''
+            return `${t}: ${from} → ${def.to}${asks}`
+          })
+          .join('; ')}.`,
+        inputSchema: obj(
+          {
+            id,
+            transition: { type: 'string', enum: Object.keys(transitions) },
+            input: {
+              type: 'object',
+              description: "Values of the transition's form, if it has one.",
+            },
+          },
+          ['id', 'transition'],
+        ),
+        run: async (args) =>
+          cms.transition(slug, args.id as ID, String(args.transition), {
+            user,
+            context,
+            overrideAccess: false,
+            ...(args.input && typeof args.input === 'object' ? { input: args.input as Data } : {}),
+          }),
       })
     }
 

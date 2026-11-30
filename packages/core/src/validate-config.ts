@@ -146,6 +146,8 @@ export function validateConfig(config: Config): ConfigIssue[] {
     )
       add(`${path}.admin.permissions`, "must be a list of operations: 'publish'")
     validateActions(collection.actions, `${path}.actions`, collectionSlugs, add)
+    if (collection.stateMachine !== undefined)
+      validateStateMachine(collection, `${path}.stateMachine`, add)
   })
 
   globals.forEach((global, i) => {
@@ -2403,6 +2405,80 @@ function validateAi(config: Config, add: Add) {
 }
 
 const ACTION_NAME = /^[a-z][a-z0-9-]{0,47}$/
+
+/** `stateMachine` (ADR-0076): states, transitions between them, and what they name. */
+function validateStateMachine(collection: CollectionConfig, path: string, add: Add) {
+  const machine = collection.stateMachine as unknown
+  const example =
+    "e.g. stateMachine: { initial: 'draft', states: { draft: {}, done: {} }, transitions: { finish: { from: 'draft', to: 'done' } } }"
+  if (typeof machine !== 'object' || machine === null) {
+    add(path, 'must be an object', example)
+    return
+  }
+  const { field, initial, states, transitions } = machine as Record<string, unknown>
+  const fieldNames = new Set(collection.fields.map((f) => f?.name))
+  const stateField = field ?? 'state'
+  if (typeof stateField !== 'string' || !FIELD_NAME_PATTERN.test(stateField))
+    add(`${path}.field`, 'must be a field name')
+  else if (fieldNames.has(stateField))
+    add(
+      `${path}.field`,
+      `"${stateField}" is already a field`,
+      'Easy CMS adds the state field: remove yours, or name the state field with `field`',
+    )
+  else if (SYSTEM_FIELD_NAMES.has(stateField) || (collection.drafts && stateField === 'status'))
+    add(`${path}.field`, `"${stateField}" is reserved`)
+  if (typeof states !== 'object' || states === null || Object.keys(states).length === 0) {
+    add(`${path}.states`, 'must name at least one state', example)
+    return
+  }
+  const names = new Set(Object.keys(states))
+  if (typeof initial !== 'string' || !names.has(initial))
+    add(`${path}.initial`, `must be one of the states: ${[...names].join(', ')}`)
+  const final = new Set<string>()
+  for (const [name, raw] of Object.entries(states as Record<string, unknown>)) {
+    const state = (raw ?? {}) as Record<string, unknown>
+    if (state.final === true) final.add(name)
+    const lock = state.lock
+    if (lock === undefined || lock === true) continue
+    if (!Array.isArray(lock)) add(`${path}.states.${name}.lock`, 'must be true or a list of fields')
+    else
+      for (const f of lock)
+        if (!fieldNames.has(f)) add(`${path}.states.${name}.lock`, `no field named "${String(f)}"`)
+  }
+  if (typeof transitions !== 'object' || transitions === null) {
+    add(`${path}.transitions`, 'must be an object of transitions', example)
+    return
+  }
+  const actions = new Set((collection.actions ?? []).map((a) => a?.name))
+  for (const [name, raw] of Object.entries(transitions as Record<string, unknown>)) {
+    const at = `${path}.transitions.${name}`
+    const transition = (raw ?? {}) as Record<string, unknown>
+    if (!ACTION_NAME.test(name))
+      add(at, 'a transition name must be lowercase letters, digits and "-", starting with a letter')
+    else if (actions.has(name)) add(at, `"${name}" is also an action's name`)
+    const from = typeof transition.from === 'string' ? [transition.from] : transition.from
+    if (!Array.isArray(from) || from.length === 0)
+      add(`${at}.from`, 'must be a state or a list of states')
+    else
+      for (const state of from) {
+        if (!names.has(state)) add(`${at}.from`, `no state named "${String(state)}"`)
+        else if (final.has(state)) add(`${at}.from`, `"${state}" is final: no transition leaves it`)
+      }
+    if (typeof transition.to !== 'string' || !names.has(transition.to))
+      add(`${at}.to`, `must be one of the states: ${[...names].join(', ')}`)
+    for (const key of ['access', 'guard', 'before', 'effect'])
+      if (transition[key] !== undefined && typeof transition[key] !== 'function')
+        add(`${at}.${key}`, 'must be a function')
+    const requires = transition.requires
+    if (requires !== undefined) {
+      if (!Array.isArray(requires)) add(`${at}.requires`, 'must be a list of fields')
+      else
+        for (const f of requires)
+          if (!fieldNames.has(f)) add(`${at}.requires`, `no field named "${String(f)}"`)
+    }
+  }
+}
 const ACTION_PLACES = new Set(['document', 'row', 'bulk'])
 const ACTION_FIELD_TYPES = new Set([
   'text',
@@ -2437,7 +2513,7 @@ function validateActions(
     else seen.add(name)
     if (action?.label === undefined) add(`${at}.label`, 'is required')
     if (typeof action?.run !== 'function') add(`${at}.run`, 'must be a function')
-    for (const key of ['when', 'access'] as const)
+    for (const key of ['when', 'access', 'disabled'] as const)
       if (action?.[key] !== undefined && typeof action[key] !== 'function')
         add(`${at}.${key}`, 'must be a function')
     const on = action?.on

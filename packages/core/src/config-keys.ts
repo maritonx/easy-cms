@@ -32,8 +32,8 @@ const RATE_LIMIT = keys('window anonymous users apiKeys')
 const REALTIME = keys('retentionHours pollMs heartbeatMs maxPerUser maxConnections')
 const LOGS = keys('format requests')
 const COLLECTION = keys(`slug labels fields useAsTitle drafts versions schedule preview access hooks
-  admin httpCache search actions realtime`)
-const ACTION = keys('name label on when access default fields confirm primary run')
+  admin httpCache search actions realtime stateMachine`)
+const ACTION = keys('name label on when access disabled default fields confirm primary run')
 const GLOBAL = keys(
   'slug label fields drafts versions schedule preview access hooks scope admin httpCache',
 )

@@ -32,6 +32,7 @@ import {
   OUTBOX,
   REALTIME_EVENTS,
   SCHEDULED_JOBS,
+  STATE_TRANSITIONS,
   USERS,
   WEBHOOK_DELIVERIES,
 } from './builtins.js'
@@ -87,6 +88,7 @@ import {
 } from './email.js'
 import { EmailProviders, hasEmail } from './email-providers.js'
 import {
+  ActionError,
   ConfigError,
   EasyCMSError,
   errorText,
@@ -108,6 +110,7 @@ import type {
   GlobalInput,
   GlobalSlug,
   MediaDocument,
+  TransitionNameOf,
   UpdateInput,
 } from './infer.js'
 import { Integrations } from './integrations.js'
@@ -152,6 +155,17 @@ import { createContext } from './runtime/context.js'
 import { hash, hmac, randomBytes, randomUUID } from './runtime/crypto.js'
 import { fetchRemoteFile, RemoteFileError } from './runtime/node/remote-file.js'
 import { SearchIndex } from './search.js'
+import {
+  fromStates,
+  lockedIn,
+  type StateMachineConfig,
+  type StateTransitionRecord,
+  sameValue,
+  stateFieldOf,
+  type TransitionConfig,
+  type TransitionOptions,
+  transitionBlocked,
+} from './state-machine.js'
 import { type DirectUpload, diskStorage, type StorageAdapter } from './storage.js'
 import { Telemetry } from './telemetry.js'
 import { dueAt } from './time-of-day.js'
@@ -198,6 +212,9 @@ type GDoc<C extends Config, S, L = undefined> =
   string extends GlobalSlug<C> ? Data : GlobalDocument<C, S & GlobalSlug<C>, AllLocales<C, L>>
 type GInput<C extends Config, S> =
   string extends GlobalSlug<C> ? Data : GlobalInput<C, S & GlobalSlug<C>>
+
+type TransitionName<C extends Config, S> =
+  string extends CollectionSlug<C> ? string : TransitionNameOf<C, S>
 
 /** A collection slug of the config `C` (any string when the config isn't a literal). */
 export type SlugOf<C extends Config> = Slug<C>
@@ -1581,6 +1598,307 @@ export class EasyCMS<C extends Config = Config> {
   }
 
   /**
+   * Moves a document of a collection with `stateMachine` (ADR-0076) to another state: checks
+   * that its state is one the transition starts from, `access` (with a `user`, unless
+   * `overrideAccess`), `requires` and `guard`, runs `before`, then writes the new state only if
+   * the stored one is still the same (compare and set: of two concurrent calls one wins, the
+   * other gets a 409), with a row of its history, in one transaction. `effect` runs after it
+   * commits, and is retried until it succeeds. Returns the document.
+   */
+  async transition<S extends Slug<C>>(
+    collection: S,
+    id: ID,
+    name: TransitionName<C, S>,
+    options: TransitionOptions = {},
+  ): Promise<Doc<C, S>> {
+    const config = this.collection(collection)
+    const machine = config.stateMachine
+    if (!machine) throw new QueryError(`"${collection}" has no stateMachine`)
+    const transition = Object.hasOwn(machine.transitions, name)
+      ? machine.transitions[name as string]
+      : undefined
+    if (!transition) throw new EasyCMSError(`"${collection}" has no transition "${name}"`, 404)
+    const parsed = parseId(id)
+    if (parsed === undefined) throw new NotFoundError(collection, id)
+    const field = stateFieldOf(machine)
+    const user = options.user ?? null
+    const enforce = options.overrideAccess === undefined ? user !== null : !options.overrideAccess
+    const context = options.context ?? NO_CONTEXT
+    const input = await this.transitionInput(collection, transition, options.input)
+    const cms = this as unknown as EasyCMS
+    const write = async () => {
+      const doc = (await this.findById(collection, parsed, {
+        depth: 0,
+        draft: true,
+        overrideAccess: true,
+      })) as (Data & { id: ID }) | null
+      if (!doc) throw new NotFoundError(collection, id)
+      const from = doc[field] ?? machine.initial
+      if (typeof from !== 'string' || !fromStates(transition).includes(from))
+        throw new EasyCMSError(
+          `"${name}" doesn't start from "${String(from)}" (it starts from ${fromStates(transition).join(', ')})`,
+          409,
+        )
+      const args = { doc, user, input, cms, collection }
+      if (enforce) {
+        const allowed = transition.access
+          ? await transition.access(args)
+          : (await this.documentPermissions(collection, parsed, user, context)).update
+        if (!allowed) throw deny(user)
+      }
+      const blocked = await transitionBlocked(transition, args)
+      if (blocked) throw new ActionError(blocked)
+      const extra = (await transition.before?.(args)) ?? {}
+      const updated = await this.update(
+        collection,
+        parsed,
+        { ...extra, [field]: transition.to } as never,
+        {
+          // Saved before the state machine was added: no state yet, which counts as `initial`.
+          where:
+            from === machine.initial
+              ? { or: [{ [field]: { equals: from } }, { [field]: { exists: false } }] }
+              : { [field]: { equals: from } },
+          overrideAccess: true,
+          live: true,
+          ...(user ? { user } : {}),
+          context,
+        },
+      )
+      if (!updated)
+        throw new EasyCMSError('Its state changed meanwhile: reload it and try again', 409)
+      const row = await this.db.create({
+        collection: STATE_TRANSITIONS,
+        data: {
+          collection,
+          docId: String(parsed),
+          transition: name,
+          from,
+          to: transition.to,
+          user: user ? String(user.id) : null,
+          userName: user ? ((user as { name?: string }).name ?? user.email) : null,
+          input: Object.keys(input).length ? JSON.stringify(input) : null,
+          effect: transition.effect ? 'pending' : 'none',
+          attempts: 0,
+          nextAttemptAt: transition.effect ? new Date().toISOString() : null,
+          error: null,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        },
+      })
+      return { updated, row }
+    }
+    const { updated, row } = this.db.transaction ? await this.transaction(write) : await write()
+    if (transition.effect) await this.runEffect(row, new Date(), user)
+    return updated as Doc<C, S>
+  }
+
+  /**
+   * The state history of a document of a collection with `stateMachine`, newest first (up to
+   * `limit`, default 100). Needs the access to read the document.
+   */
+  async transitionHistory<S extends Slug<C>>(
+    collection: S,
+    id: ID,
+    options: AccessOptions & { limit?: number } = {},
+  ): Promise<StateTransitionRecord[]> {
+    const config = this.collection(collection)
+    if (!config.stateMachine) throw new QueryError(`"${collection}" has no stateMachine`)
+    const { limit, ...access } = options
+    const doc = await this.findById(collection, id, { ...access, depth: 0, draft: true })
+    if (!doc) throw new NotFoundError(collection, id)
+    const found = await this.db.find({
+      collection: STATE_TRANSITIONS,
+      where: { and: [{ collection: { equals: collection } }, { docId: { equals: String(id) } }] },
+      sort: ['-id'],
+      limit: Math.max(1, Math.min(500, Math.trunc(limit ?? 100))),
+      page: 1,
+    })
+    return found.docs.map((row) => ({
+      id: row.id,
+      collection: String(row.collection),
+      docId: String(row.docId),
+      transition: String(row.transition),
+      from: String(row.from),
+      to: String(row.to),
+      user: (row.user as string | null) ?? null,
+      userName: (row.userName as string | null) ?? null,
+      input: typeof row.input === 'string' ? (JSON.parse(row.input) as Data) : null,
+      createdAt: String(row.createdAt),
+    }))
+  }
+
+  /** The fields a document's state locks (ADR-0076), for its edit page: none, some, or all. */
+  async lockedFields(collection: string, id: ID): Promise<true | readonly string[]> {
+    const config = this.collection(collection)
+    if (!config.stateMachine) return []
+    const parsed = parseId(id)
+    const doc = parsed === undefined ? null : await this.db.findById({ collection, id: parsed })
+    const state = doc?.[stateFieldOf(config.stateMachine)] ?? config.stateMachine.initial
+    return doc ? lockedIn(config.stateMachine, state) : []
+  }
+
+  private async transitionInput(
+    collection: string,
+    transition: TransitionConfig,
+    input: unknown,
+  ): Promise<Data> {
+    if (!transition.fields?.length) return {}
+    const raw =
+      typeof input === 'object' && input !== null && !Array.isArray(input) ? (input as Data) : {}
+    const { data, errors } = await validateFields(transition.fields, raw, {
+      operation: 'create',
+      root: raw,
+    })
+    if (errors.length > 0) throw new ValidationError(collection, errors)
+    return data
+  }
+
+  /**
+   * Runs the `effect` of one transition from its history row, claimed by compare and set so one
+   * process runs it; a failure is retried later (1m, 5m, 30m, 2h, 12h), then marked failed.
+   */
+  private async runEffect(row: RawDocument, now: Date, knownUser?: AuthUser | null) {
+    const config = this.config.collections.find((c) => c.slug === row.collection)
+    const transition = config?.stateMachine?.transitions[String(row.transition)]
+    const attempts = Number(row.attempts ?? 0)
+    const claimed = await this.db.update({
+      collection: STATE_TRANSITIONS,
+      id: row.id,
+      data: {
+        ...row,
+        effect: 'running',
+        nextAttemptAt: new Date(now.getTime() + EFFECT_LEASE).toISOString(),
+        updatedAt: now.toISOString(),
+      },
+      where: {
+        and: [{ effect: { in: ['pending', 'running'] } }, { attempts: { equals: attempts } }],
+      },
+    })
+    if (!claimed) return 'skipped' as const
+    const finish = (data: Data) =>
+      this.db.update({
+        collection: STATE_TRANSITIONS,
+        id: row.id,
+        data: { ...claimed, ...data, updatedAt: new Date().toISOString() },
+      })
+    try {
+      if (!config || !transition?.effect) throw new Error('its transition is gone from the config')
+      const doc = (await this.findById(config.slug as Slug<C>, row.docId as ID, {
+        depth: 0,
+        draft: true,
+        overrideAccess: true,
+      })) as (Data & { id: ID }) | null
+      if (!doc) {
+        await finish({ effect: 'done', error: 'the document was deleted' })
+        return 'done' as const
+      }
+      const user =
+        knownUser !== undefined ? knownUser : await this.userOf(row.user as string | null)
+      await transition.effect({
+        doc,
+        user,
+        input: typeof row.input === 'string' ? (JSON.parse(row.input) as Data) : {},
+        cms: this as unknown as EasyCMS,
+        collection: config.slug,
+        previousState: String(row.from),
+        state: String(row.to),
+      })
+      await finish({ effect: 'done', attempts: attempts + 1, error: null, nextAttemptAt: null })
+      return 'done' as const
+    } catch (error) {
+      const message = (error as Error)?.message ?? String(error)
+      this.logger.error(
+        `Effect of ${String(row.collection)}.${String(row.transition)} on ${String(row.docId)}: ${message}`,
+        { error },
+      )
+      const delay = EFFECT_DELAYS[attempts]
+      await finish({
+        effect: delay === undefined ? 'failed' : 'pending',
+        attempts: attempts + 1,
+        error: message.slice(0, 1000),
+        nextAttemptAt: delay === undefined ? null : new Date(now.getTime() + delay).toISOString(),
+      })
+      return 'failed' as const
+    }
+  }
+
+  /** The user who made a transition, as `effect` gets it on a retry. */
+  private async userOf(id: string | null): Promise<AuthUser | null> {
+    const parsed = id === null ? undefined : parseId(id)
+    if (parsed === undefined) return null
+    const doc = await this.db.findById({ collection: USERS, id: parsed })
+    if (!doc) return null
+    const { passwordHash: _, ...user } = doc
+    return user as unknown as AuthUser
+  }
+
+  /** Effects of transitions due to run again (`runJobs`). */
+  private async retryEffects(now: Date): Promise<{ ran: number; failed: number }> {
+    if (!this.config.collections.some((c) => c.slug === STATE_TRANSITIONS))
+      return { ran: 0, failed: 0 }
+    const due = await this.db.find({
+      collection: STATE_TRANSITIONS,
+      where: {
+        and: [
+          { effect: { in: ['pending', 'running'] } },
+          { nextAttemptAt: { lte: now.toISOString() } },
+        ],
+      },
+      sort: ['nextAttemptAt'],
+      limit: 50,
+      page: 1,
+    })
+    let ran = 0
+    let failed = 0
+    for (const row of due.docs) {
+      const result = await this.runEffect(row, now)
+      if (result === 'done') ran++
+      else if (result === 'failed') failed++
+    }
+    return { ran, failed }
+  }
+
+  /**
+   * A save of a document with a state machine: the state changes only through a transition and
+   * the fields its state locks don't change (unless `overrideAccess`), and a draft doesn't hold
+   * the state: the live document's stays.
+   */
+  private guardState(
+    config: CollectionConfig,
+    machine: StateMachineConfig,
+    guard: Guard,
+    existing: Data,
+    current: Data,
+    input: Data,
+    merged: Data,
+  ) {
+    const field = stateFieldOf(machine)
+    if (guard.enforce) {
+      if (Object.hasOwn(input, field) && !sameValue(input[field], existing[field]))
+        throw new ValidationError(config.slug, [
+          { field, message: 'changes only through a transition' },
+        ])
+      const state = existing[field] ?? machine.initial
+      const lock = lockedIn(machine, state)
+      const names =
+        lock === true
+          ? config.fields.map((f) => f.name).filter((n) => n !== field && n !== 'status')
+          : lock
+      const changed = names.filter(
+        (n) => Object.hasOwn(input, n) && !sameValue(merged[n], current[n]),
+      )
+      if (changed.length > 0)
+        throw new ValidationError(
+          config.slug,
+          changed.map((n) => ({ field: n, message: `can't change while "${String(state)}"` })),
+        )
+    }
+    if (guard.enforce || !Object.hasOwn(input, field))
+      merged[field] = existing[field] ?? machine.initial
+  }
+
+  /**
    * Computed fields (ADR-0075): the document as it would be read if `data` were saved on top of
    * its current state (or as a new document when `id` is `null`), with every computed value
    * worked out. Nothing is written. Needs the access to update (or create) it. The admin calls
@@ -1816,6 +2134,8 @@ export class EasyCMS<C extends Config = Config> {
     let merged = mergeForUpdate(config.fields, current, localized)
     if (config.drafts)
       merged.status = Object.hasOwn(filtered, 'status') ? filtered.status : current.status
+    if (config.stateMachine)
+      this.guardState(config, config.stateMachine, guard, existing, current, filtered, merged)
     const base = this.hookArgs(config, guard)
     merged = await this.transform(
       config.hooks?.beforeValidate,
@@ -2728,6 +3048,8 @@ export class EasyCMS<C extends Config = Config> {
     jobs: { ran: number; failed: number }
     /** Outbox entries (`outbox: true`) run, and those that failed (to be retried). */
     outbox: { ran: number; failed: number }
+    /** Effects of state machine transitions (ADR-0076) run again, and those that failed. */
+    effects: { ran: number; failed: number }
     /** Steps of bulk actions on a list's matches (100 documents each). */
     bulk: { steps: number }
   }> {
@@ -2779,6 +3101,10 @@ export class EasyCMS<C extends Config = Config> {
         emails: await this.mailer.retry(now),
         jobs: await this.runConfigJobs(now),
         outbox: (await this.outbox?.run(now)) ?? { ran: 0, failed: 0 },
+        effects: await this.retryEffects(now).catch((error) => {
+          this.logger.error(`Transition effects: ${(error as Error).message}`, { error })
+          return { ran: 0, failed: 0 }
+        }),
         bulk: await runBulkOperations(this as unknown as EasyCMS, now).catch((error) => {
           this.logger.error(`Bulk actions: ${(error as Error).message}`, { error })
           return { steps: 0 }
@@ -3739,6 +4065,14 @@ export class EasyCMS<C extends Config = Config> {
     )
   }
 
+  /** A document saved before its collection had a state machine reads as in `initial` (ADR-0076). */
+  private withState<T extends Data>(config: CollectionConfig | GlobalConfig, doc: T): T {
+    const machine = 'stateMachine' in config ? config.stateMachine : undefined
+    if (!machine) return doc
+    const field = stateFieldOf(machine)
+    return doc[field] == null ? { ...doc, [field]: machine.initial } : doc
+  }
+
   /** Works out computed fields (ADR-0075): `stored` ones when saving, `virtual` ones when read. */
   private async computeFields<T extends Data>(
     config: CollectionConfig | GlobalConfig,
@@ -3845,7 +4179,7 @@ export class EasyCMS<C extends Config = Config> {
             target,
             await this.computeFields(
               target,
-              this.pick(target, d, options) as RawDocument,
+              this.withState(target, this.pick(target, d, options) as RawDocument),
               'virtual',
               guard,
               undefined,
@@ -3861,7 +4195,7 @@ export class EasyCMS<C extends Config = Config> {
         (d) =>
           this.computeFields(
             config,
-            this.pick(config, d, options) as RawDocument,
+            this.withState(config, this.pick(config, d, options) as RawDocument),
             'virtual',
             guard,
             undefined,
@@ -3919,6 +4253,16 @@ export class EasyCMS<C extends Config = Config> {
       await this.fieldChecker('create', guard, undefined, input),
     )
     this.roles.fillOwner(collection, filtered, guard.user ?? hookGuard?.user ?? null)
+    if (config.stateMachine && guard.enforce) {
+      const field = stateFieldOf(config.stateMachine)
+      if (Object.hasOwn(filtered, field) && filtered[field] !== config.stateMachine.initial)
+        throw new ValidationError(collection, [
+          {
+            field,
+            message: `starts as "${config.stateMachine.initial}"; change it with a transition`,
+          },
+        ])
+    }
     const base = this.hookArgs(config, hookGuard ?? guard)
     let data = applyDefaults(
       config.fields,
@@ -4051,11 +4395,16 @@ export class EasyCMS<C extends Config = Config> {
     if (!this.separateDrafts(config)) return docs
     const published = docs.filter((d) => d.status === 'published').map((d) => d.id)
     const latest = await this.versions.latest(collectionParent(config.slug), published)
+    // The state of a state machine (ADR-0076) is the live document's: drafts don't hold it.
+    const field =
+      'stateMachine' in config && config.stateMachine
+        ? stateFieldOf(config.stateMachine)
+        : undefined
     return docs.map((doc) => {
       const version = latest.get(String(doc.id))
-      return version && doc.status === 'published' && version.status === 'draft'
-        ? draftOf(doc, version)
-        : doc
+      if (!(version && doc.status === 'published' && version.status === 'draft')) return doc
+      const draft = draftOf(doc, version)
+      return field ? ({ ...draft, [field]: doc[field] } as RawDocument) : draft
     })
   }
 
@@ -4956,6 +5305,10 @@ function checkVirtualQuery(config: CollectionConfig, paths: readonly string[]) {
 }
 
 const NO_CONTEXT: RequestContext = Object.freeze({})
+
+/** Transition effects: retried after these delays, then failed; a claimed one is left alone this long. */
+const EFFECT_DELAYS = [60_000, 5 * 60_000, 30 * 60_000, 2 * 3_600_000, 12 * 3_600_000]
+const EFFECT_LEASE = 5 * 60_000
 
 /** Operations that run on the database's connections for writes (`Database.writing`). */
 const WRITES = new Set(['create', 'update', 'delete', 'updateGlobal'])

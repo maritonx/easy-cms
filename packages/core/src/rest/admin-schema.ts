@@ -42,6 +42,7 @@ import {
 } from '../nav.js'
 import { adminFieldsOf } from '../resolve-config.js'
 import type { RoleOperation } from '../roles.js'
+import { stateFieldOf } from '../state-machine.js'
 import { hasCalendarPage, hasJobsPage } from './admin-jobs.js'
 import { adminModuleUrls } from './admin-modules.js'
 
@@ -167,6 +168,11 @@ export interface AdminField {
 
 export interface AdminCollection {
   slug: string
+  /**
+   * The state field of a state machine (ADR-0076): read-only, changed by its transitions'
+   * buttons; the edit page shows the document's state history.
+   */
+  stateField?: string
   labels?: { singular?: Label; plural?: Label }
   icon?: string
   useAsTitle?: string
@@ -518,6 +524,11 @@ async function collection(
     folderIds(cms, user, context),
     { user, context },
   )
+  const stateField = config.stateMachine ? stateFieldOf(config.stateMachine) : undefined
+  if (stateField) {
+    const field = fields.find((f) => f.name === stateField)
+    if (field) field.readOnly = true
+  }
   // With roles from the admin, a user's role is one of Settings → Roles.
   if (config.slug === USERS && cms.roles.enabled) {
     const role = fields.find((f) => f.name === 'role')
@@ -528,6 +539,7 @@ async function collection(
   }
   const result: AdminCollection = {
     slug: config.slug,
+    ...(stateField ? { stateField } : {}),
     drafts: config.drafts === true,
     versions: Boolean(config.versions),
     preview: typeof config.preview === 'function',

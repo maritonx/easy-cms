@@ -93,6 +93,14 @@ Local API เชื่อผู้เรียกและข้ามกฎส�
 | `createPreviewToken(target, { expiresIn? })` | `string` | token ที่เปิดฉบับร่างหนึ่งรายการได้โดยไม่ต้อง login (ค่าเริ่มต้น 1 ชั่วโมง) |
 | `verifyPreviewToken(token)` | เป้าหมาย \| `null` | token เปิดอะไร หรือ `null` ถ้าไม่ถูกต้องหรือหมดอายุ |
 
+### State machines {#state-machines}
+
+| Method | คืนค่า | |
+|---|---|---|
+| `transition(collection, id, name, { input?, user?, overrideAccess? })` | เอกสาร | ย้ายไปอีกสถานะ: ตรวจสถานะต้นทาง, `access`, `requires` และ `guard` เขียนแบบ compare and set (ฝั่งที่แพ้ได้ 409) และบันทึกประวัติ ส่วน `effect` รันหลัง commit [State machines](/th/guide/state-machines) |
+| `transitionHistory(collection, id, options?)` | `StateTransitionRecord[]` | transition ของเอกสาร ใหม่สุดก่อน ต้องมีสิทธิ์อ่าน |
+| `lockedFields(collection, id)` | `true \| string[]` | field ที่สถานะปัจจุบันล็อกไว้ |
+
 ### การตั้งเวลา {#scheduling}
 
 | Method | คืนค่า | |

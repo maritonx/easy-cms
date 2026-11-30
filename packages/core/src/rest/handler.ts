@@ -5,7 +5,7 @@ import {
   type RequestContext,
   type Where,
 } from '../access.js'
-import { availableActions, bulkActionName, runAction } from '../actions.js'
+import { bulkActionName, documentActions, runAction } from '../actions.js'
 import { API_KEYS, type ApiKeyPermissions } from '../api-keys.js'
 import { auditContext } from '../audit.js'
 import { type Session, SIGNUP_HONEYPOT } from '../auth/auth.js'
@@ -1488,13 +1488,16 @@ async function route(
         body: {
           ...(await cms.documentPermissions(collection, id, ctx.user, ctx.context)),
           // The actions the user may press on it (#386), for its edit page and row menu.
+          // …and why some of them can't run now (`disabled`), shown greyed out with the reason.
           ...(hasActions
-            ? {
-                actions:
-                  parsed === undefined
-                    ? []
-                    : await availableActions(cms, collection, parsed, ctx.user, ctx.context),
-              }
+            ? parsed === undefined
+              ? { actions: [], disabled: {} }
+              : await documentActions(cms, collection, parsed, ctx.user, ctx.context)
+            : {}),
+          // Fields its state locks (ADR-0076): read-only on its edit page.
+          ...(parsed !== undefined &&
+          cms.config.collections.find((c) => c.slug === collection)?.stateMachine
+            ? { locked: await cms.lockedFields(collection, parsed) }
             : {}),
         },
       }
@@ -1803,6 +1806,26 @@ async function documentAction(
   } as const
   const depth = parseDepth(ctx.url)
   const [action, versionId, extra] = path
+  // State machines (ADR-0076): GET /:collection/:id/transitions → its history, newest first;
+  // POST /:collection/:id/transitions/:name { input? } → the document in its new state.
+  if (action === 'transitions' && extra === undefined) {
+    if (versionId === undefined) {
+      if (method !== 'GET') throw methodNotAllowed(ctx, 'GET')
+      return { body: { docs: await cms.transitionHistory(collection, id, access) } }
+    }
+    if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+    if (!ctx.user) throw new UnauthorizedError()
+    const body = await readJson(ctx.request).catch(() => ({}) as Record<string, unknown>)
+    const input = (body as Record<string, unknown>).input
+    return {
+      body: await cms.transition(collection, id, versionId, {
+        user: ctx.user,
+        context: ctx.context,
+        overrideAccess: false,
+        ...(input && typeof input === 'object' ? { input: input as Record<string, unknown> } : {}),
+      }),
+    }
+  }
   // A collection's own action on this document (#386): POST /:collection/:id/actions/:name { input? }
   if (action === 'actions' && versionId !== undefined && extra === undefined) {
     if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')

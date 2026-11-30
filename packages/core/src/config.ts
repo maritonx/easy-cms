@@ -19,6 +19,7 @@ import type { IntegrationConfig } from './integrations.js'
 import type { EasyCMS, EventMessage } from './local-api.js'
 import type { LogsConfig } from './logger.js'
 import type { CollectionSearch, SearchAdapter } from './search.js'
+import type { StateMachineConfig } from './state-machine.js'
 import type { StorageAdapter } from './storage.js'
 import type { TelemetryConfig } from './telemetry.js'
 import type { WebhookConfig } from './webhooks.js'
@@ -286,6 +287,12 @@ export interface CollectionConfig {
    * documents (#386). Also `POST <api>/<collection>/<id>/actions/<name>` and `cms.runAction()`.
    */
   readonly actions?: readonly CollectionAction[]
+  /**
+   * States and the transitions between them, e.g. draft → pending → approved (ADR-0076). Adds the
+   * state field and one action per transition; the state changes only through
+   * `cms.transition()`, and a state may lock fields. See `StateMachineConfig`.
+   */
+  readonly stateMachine?: StateMachineConfig
 }
 
 /** Where an action's button is: the edit page, a list row's menu, the bar of selected documents. */
@@ -329,6 +336,13 @@ export interface CollectionAction {
   readonly when?: (args: ActionArgs) => boolean | Promise<boolean>
   /** Who may press it. Default: whoever may update the document. */
   readonly access?: (args: ActionArgs) => boolean | Promise<boolean>
+  /**
+   * Why it can't run on this document now, or `false`/`null` when it can: the button shows,
+   * greyed out with the reason, and pressing it is refused with it.
+   */
+  readonly disabled?: (
+    args: ActionArgs,
+  ) => string | false | null | undefined | Promise<string | false | null | undefined>
   /**
    * With `auth.rbac`: `admins` (default) makes it a right of its own in Settings → Roles, which
    * only admins have until it is given; `editors` lets every role that may update the
