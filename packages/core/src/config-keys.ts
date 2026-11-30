@@ -62,7 +62,7 @@ const FIELD_ADMIN = keys(
   'description width condition component after cell column allowCreate initialValue position filter',
 )
 const BASE_FIELD = `type name label required unique uniqueWithin index defaultValue validate access
-  hidden localized admin customType`
+  hidden localized admin customType computed`
 const FIELD: Record<string, Set<string>> = {
   text: keys(`${BASE_FIELD} minLength maxLength`),
   textarea: keys(`${BASE_FIELD} minLength maxLength`),

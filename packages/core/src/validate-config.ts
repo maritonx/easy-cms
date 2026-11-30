@@ -1,4 +1,6 @@
+import type { Where } from './access.js'
 import { CREATED_BY_FIELD } from './builtins.js'
+import { COMPUTED_TYPES, virtualAlong, virtualQueryMessage, wherePaths } from './computed.js'
 import { conditionIssues } from './conditions.js'
 import {
   ADMIN_ICONS,
@@ -1413,6 +1415,7 @@ function validateContainer(
       const calendar: unknown = (admin as { calendar?: unknown }).calendar
       if (collection && calendar !== undefined)
         validateCalendar(calendar, container, `${path}.admin.calendar`, add)
+      if (collection) validateVirtualQueries(admin, container.fields, `${path}.admin`, add)
       const owner: unknown = (admin as { ownerField?: unknown }).ownerField
       if (owner !== undefined) {
         const field = container.fields.find((f) => f.name === owner)
@@ -1500,6 +1503,113 @@ function validateFields(
     }
     validateField(field, fieldPath, byName, collectionSlugs, add)
   }
+  validateComputed(fields, path, byName, add)
+}
+
+/**
+ * The admin's own queries (views, the list's sort, the badge) can't filter or sort by a virtual
+ * computed field (ADR-0075): it has no column.
+ */
+function validateVirtualQueries(admin: object, fields: readonly Field[], path: string, add: Add) {
+  const check = (at: string, paths: readonly string[]) => {
+    for (const p of paths) {
+      const field = virtualAlong(fields, p)
+      if (field) add(at, virtualQueryMessage(p, field))
+    }
+  }
+  const sortPath = (sort: unknown) => (typeof sort === 'string' ? [sort.replace(/^-/, '')] : [])
+  const whereOf = (where: unknown) =>
+    typeof where === 'object' && where !== null && !Array.isArray(where)
+      ? wherePaths(where as Where)
+      : []
+  const { views, badge, list } = admin as { views?: unknown; badge?: unknown; list?: unknown }
+  if (Array.isArray(views))
+    views.forEach((view, i) => {
+      const v = (view ?? {}) as { where?: unknown; sort?: unknown }
+      check(`${path}.views[${i}]`, [...whereOf(v.where), ...sortPath(v.sort)])
+    })
+  if (badge && typeof badge === 'object')
+    check(`${path}.badge.where`, whereOf((badge as { where?: unknown }).where))
+  if (list && typeof list === 'object')
+    check(`${path}.list.sort`, sortPath((list as { sort?: unknown }).sort))
+}
+
+/** `computed` options (ADR-0075), and cycles among the computed fields of one list. */
+function validateComputed(
+  fields: readonly Field[],
+  path: string,
+  siblings: ReadonlyMap<string, Field>,
+  add: Add,
+) {
+  const deps = new Map<string, readonly string[]>()
+  for (const field of fields) {
+    const computed: unknown = (field as { computed?: unknown })?.computed
+    if (computed === undefined || typeof field?.name !== 'string') continue
+    const at = `${path}.${field.name}.computed`
+    const example =
+      "e.g. computed: { mode: 'stored', deps: ['price', 'qty'], compute: ({ siblingData }) => … }"
+    if (typeof computed !== 'object' || computed === null) {
+      add(at, 'must be an object', example)
+      continue
+    }
+    const { mode, deps: list, compute } = computed as Record<string, unknown>
+    if (mode !== 'stored' && mode !== 'virtual')
+      add(`${at}.mode`, `must be 'stored' or 'virtual' (got ${JSON.stringify(mode)})`)
+    if (typeof compute !== 'function') add(`${at}.compute`, 'must be a function', example)
+    if (!Array.isArray(list) || list.some((d) => typeof d !== 'string')) {
+      add(`${at}.deps`, 'must be a list of field names beside it', example)
+    } else {
+      for (const dep of list as string[]) {
+        if (dep === field.name) add(`${at}.deps`, "a field can't depend on itself")
+        else if (!siblings.has(dep))
+          add(
+            `${at}.deps`,
+            `no field named "${dep}" beside it`,
+            'deps name fields in the same list (the document, the group, or the row)',
+          )
+      }
+      deps.set(field.name, list as string[])
+    }
+    if (!COMPUTED_TYPES.has(field.type) || ('hasMany' in field && field.hasMany))
+      add(
+        at,
+        `a ${field.type}${'hasMany' in field && field.hasMany ? ' hasMany' : ''} field can't be computed`,
+        'use text, textarea, number, boolean, date, email, json or a single select',
+      )
+    const options = field as unknown as Record<string, unknown>
+    const isSet = (key: string) => options[key] !== undefined && options[key] !== false
+    for (const key of ['required', 'defaultValue', 'localized', 'hidden'])
+      if (isSet(key))
+        add(
+          `${path}.${field.name}.${key}`,
+          `can't be set on a computed field: it is always worked out`,
+        )
+    if (mode === 'virtual')
+      for (const key of ['unique', 'uniqueWithin', 'index'])
+        if (isSet(key))
+          add(
+            `${path}.${field.name}.${key}`,
+            'a virtual computed field has no column',
+            "use computed: { mode: 'stored' } to index it",
+          )
+  }
+  // A cycle (a → b → a) has no order to work the values out in.
+  const state = new Map<string, 'visiting' | 'done'>()
+  const visit = (name: string, trail: string[]): void => {
+    if (state.get(name) === 'done') return
+    if (state.get(name) === 'visiting') {
+      const cycle = [...trail.slice(trail.indexOf(name)), name]
+      add(
+        `${path}.${name}.computed.deps`,
+        `computed fields depend on each other: ${cycle.join(' → ')}`,
+      )
+      return
+    }
+    state.set(name, 'visiting')
+    for (const dep of deps.get(name) ?? []) if (deps.has(dep)) visit(dep, [...trail, name])
+    state.set(name, 'done')
+  }
+  for (const name of deps.keys()) visit(name, [])
 }
 
 function validateCalendar(

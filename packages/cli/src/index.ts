@@ -11,6 +11,7 @@ import {
   createEasyCMS,
   type EasyCMS,
   EasyCMSError,
+  type Field,
   jsonLogger,
   type Logger,
   loadConfig,
@@ -79,6 +80,7 @@ Commands:
   build:admin [files…]    Build admin components written in Vue, React or Svelte
   jobs:run                Run due scheduled publishes, jobs, webhook and email retries (also: run-scheduled)
   search:reindex [slug]   Build the search index again from the database
+  recompute <collection>  Work out stored computed fields again (after changing a formula)
   audit:resign            After a new secret: sign the audit log with it
   secrets:rotate          After a new secret: encrypt the Integrations' connections with it
   reset-sign-in           Sign-in back to the config's providers, for admins locked out
@@ -167,6 +169,15 @@ for a cron job where no server process keeps running. Servers do this every minu
 Builds the search index (\`search\` in the config) again from the published documents of every
 collection with \`search\`, or of one: after adding \`search\` to a collection or changing its
 fields, or when indexing failed. An in-memory index (memorySearch) is built when the server starts.
+`,
+  recompute: `Usage: easy-cms recompute <collection> [--after <id>] [options]
+
+Works out the stored computed fields (\`computed: { mode: 'stored' }\`) of every document of a
+collection again and writes those that changed: after adding a stored field to a collection with
+documents, or changing a formula. Runs in batches by id, without hooks, versions or webhooks, and
+leaves \`updatedAt\` as it was. If it stops, run it again with --after <the last id it printed>.
+
+  --after <id>   Start after this id
 `,
   'audit:resign': `Usage: easy-cms audit:resign [options]
 
@@ -482,6 +493,26 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
             io.out(`Indexed ${done.documents} document(s) of ${done.collection}.`)
           return 0
         }
+        case 'recompute': {
+          const slug = rest.join(' ').trim()
+          if (!slug) {
+            io.err('Missing collection.\n')
+            io.err(COMMAND_HELP.recompute as string)
+            return 1
+          }
+          const after = values.after === undefined ? undefined : parseAfter(values.after)
+          if (after === null) {
+            io.err(`--after must be an id (got ${values.after}).`)
+            return 1
+          }
+          const done = await cms.recompute(slug, {
+            ...(after !== undefined ? { after } : {}),
+            onBatch: ({ scanned, updated, last }) =>
+              io.out(`${scanned} checked, ${updated} updated (last id ${last})`),
+          })
+          io.out(`Done: ${done.scanned} document(s) of ${slug} checked, ${done.updated} updated.`)
+          return 0
+        }
         case 'migrate': {
           const applied = await cms.db.migrate()
           io.out(
@@ -509,6 +540,11 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
             io.out(`Created ${created.file} (${created.statements.length} statements).`)
             if (created.dataFile) io.out(`Created ${created.dataFile}: write its data step.`)
             io.out('Review it, commit it, then run `easy-cms migrate` where you deploy.')
+            // Stored computed fields are worked out in TypeScript, which SQL can't run.
+            for (const [slug, fields] of newComputedColumns(cms.config, created.statements))
+              io.out(
+                `New stored computed field(s) ${fields.join(', ')} of ${slug}: after \`easy-cms migrate\`, run \`easy-cms recompute ${slug}\` to fill them in existing documents.`,
+              )
           }
           return 0
         }
@@ -655,6 +691,47 @@ const RENAMED_COMMANDS: Readonly<Record<string, string>> = {
   'run-scheduled': 'jobs:run',
 }
 
+const snakeCase = (name: string) =>
+  name
+    .replace(/([a-z0-9])([A-Z])/g, '$1_$2')
+    .replace(/[^A-Za-z0-9]+/g, '_')
+    .toLowerCase()
+
+/**
+ * Collections whose new migration adds the column of a stored computed field (ADR-0075), with
+ * those fields: their existing rows get the value from `easy-cms recompute`.
+ */
+function newComputedColumns(
+  config: { collections: readonly { slug: string; fields: readonly Field[] }[] },
+  statements: readonly string[],
+): Map<string, string[]> {
+  const added = statements.filter((s) => /\balter\s+table\b[\s\S]*\badd\b/i.test(s))
+  const found = new Map<string, string[]>()
+  for (const collection of config.collections) {
+    const table = snakeCase(collection.slug)
+    const walk = (fields: readonly Field[], path: string[], column: string[]) => {
+      for (const field of fields) {
+        const at = [...path, field.name]
+        if (field.computed?.mode === 'stored') {
+          const name = [...column, field.name].map(snakeCase).join('_')
+          if (added.some((s) => s.includes(table) && new RegExp(`["\`]${name}["\`]`).test(s)))
+            found.set(collection.slug, [...(found.get(collection.slug) ?? []), at.join('.')])
+        } else if (field.type === 'group') walk(field.fields, at, [...column, field.name])
+        else if (field.type === 'array') walk(field.fields, at, [])
+      }
+    }
+    walk(collection.fields, [], [])
+  }
+  return found
+}
+
+/** `--after`: an integer id, or a text id; `null` when empty. */
+function parseAfter(value: string): number | string | null {
+  const trimmed = value.trim()
+  if (!trimmed) return null
+  return /^[1-9]\d*$/.test(trimmed) ? Number(trimmed) : trimmed
+}
+
 const OPTIONS = {
   config: { type: 'string' },
   cwd: { type: 'string' },
@@ -671,6 +748,7 @@ const OPTIONS = {
   empty: { type: 'boolean' },
   data: { type: 'boolean' },
   file: { type: 'string' },
+  after: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 } as const
 

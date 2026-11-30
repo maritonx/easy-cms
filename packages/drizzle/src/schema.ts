@@ -1,6 +1,6 @@
 import type { CollectionConfig, Field, ResolvedConfig } from '@easy-cms/core'
 import { ConfigError } from '@easy-cms/core'
-import { isHasMany, isPolymorphic } from '@easy-cms/core/internal'
+import { isHasMany, isPolymorphic, isVirtual } from '@easy-cms/core/internal'
 import type { AnyColumn, AnyTable, ColumnBuilder, Dialect } from './dialect.js'
 import { sha256Hex } from './runtime.js'
 
@@ -322,6 +322,8 @@ function buildTable(
 
   const walk = (list: readonly Field[], path: string[], topLevel: boolean) => {
     for (const field of list) {
+      // A virtual computed field (ADR-0075) is worked out when read: no column.
+      if (isVirtual(field)) continue
       const fieldPath = [...path, field.name]
       const base = fieldPath.map(snake).join('_')
 

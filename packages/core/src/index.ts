@@ -79,6 +79,7 @@ export type {
   AdminBackups,
   BackupState,
 } from './backups.js'
+export type { ComputeArgs, FieldComputed } from './computed.js'
 export { type FieldCondition, matchesCondition } from './conditions.js'
 export type {
   ActionArgs,

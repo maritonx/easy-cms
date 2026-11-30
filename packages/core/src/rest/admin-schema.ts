@@ -136,8 +136,13 @@ export interface AdminField {
      */
     summary?: string
   }[]
-  /** The current user may not change this field. */
+  /** The current user may not change this field (always for computed fields). */
   readOnly?: boolean
+  /**
+   * A computed field (ADR-0075): read-only; the admin asks the server (`…/compute`) for its value
+   * again when one of `deps` (fields beside it) changes. `virtual`: not in filters or sorting.
+   */
+  computed?: { mode: 'stored' | 'virtual'; deps: string[] }
   /** One value per content locale. */
   localized?: boolean
   /** Shown in the edit page's side panel. */
@@ -365,6 +370,11 @@ async function serializeFields(
     if (field.admin?.allowCreate === false) f.noCreate = true
     if (field.admin?.filter === false) f.noFilter = true
     if (!(await update.allows(field))) f.readOnly = true
+    if (field.computed) {
+      f.readOnly = true
+      f.computed = { mode: field.computed.mode, deps: [...field.computed.deps] }
+      if (field.computed.mode === 'virtual') f.noFilter = true
+    }
     if (field.localized && localized) f.localized = true
     if (field.admin?.position === 'sidebar') f.position = 'sidebar'
     if (field.admin?.component || field.admin?.after?.length || field.admin?.cell) {

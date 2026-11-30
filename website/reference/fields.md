@@ -22,6 +22,7 @@ look in the admin and how they are stored, see [Fields](/guide/fields).
 | `localized` | `boolean` | One value per locale (needs `localization`). |
 | `admin` | `FieldAdmin` | Admin components; see [below](#admin). |
 | `customType` | `string` | Set by Easy CMS for fields of an [added type](/guide/field-types) (e.g. `color`); don't set it yourself. |
+| `computed` | `{ mode, deps, compute }` | A value worked out from the fields beside it; read-only. `mode: 'stored'` saves it in a column, `'virtual'` works it out when read. [Computed fields](/guide/computed-fields) |
 
 <!-- api: FieldAdmin -->
 ### admin

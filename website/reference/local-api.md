@@ -89,6 +89,9 @@ to apply them, as the REST API does.
 |---|---|---|
 | `preview(collection, id \| null, data, options?)` | `{ doc, url }` | The document as if `data` were saved; nothing is written. |
 | `previewGlobal(slug, data, options?)` | `{ doc, url }` | The same for a global. |
+| `compute(collection, id \| null, data, options?)` | document | [Computed fields](/guide/computed-fields) worked out for unsaved `data`; nothing is written. |
+| `computeGlobal(slug, data, options?)` | global | The same for a global. |
+| `recompute(collection, { after?, batch?, onBatch? })` | `{ scanned, updated, last }` | Works out stored computed fields of every document again and writes those that changed; no hooks, `updatedAt` kept. |
 | `createPreviewToken(target, { expiresIn? })` | `string` | A token that opens one draft without a login (default one hour). |
 | `verifyPreviewToken(token)` | target \| `null` | What a token opens, or `null` when invalid or expired. |
 

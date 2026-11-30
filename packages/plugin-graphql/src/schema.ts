@@ -673,7 +673,9 @@ class Builder {
           if (drafts) out.status = { type: this.filters.status }
         }
         for (const field of fields) {
-          if (field.hidden || !isValidName(field.name)) continue
+          // A virtual computed field (ADR-0075) has no column to filter by.
+          if (field.hidden || field.computed?.mode === 'virtual' || !isValidName(field.name))
+            continue
           const filter = this.filterOf(field, name)
           if (filter) out[field.name] = { type: filter }
         }
@@ -741,6 +743,7 @@ class Builder {
     const sortable = c.fields.filter(
       (f) =>
         !f.hidden &&
+        f.computed?.mode !== 'virtual' &&
         isValidName(f.name) &&
         !hasMany(f) &&
         ['text', 'textarea', 'email', 'slug', 'number', 'date', 'boolean', 'select'].includes(
@@ -985,7 +988,8 @@ class Builder {
   ): GraphQLInputFieldConfigMap {
     const out: GraphQLInputFieldConfigMap = {}
     for (const field of fields) {
-      if (field.hidden || !isValidName(field.name)) continue
+      // Computed fields (ADR-0075) are worked out, never given.
+      if (field.hidden || field.computed || !isValidName(field.name)) continue
       const type = this.inputOf(field, path, strict)
       const required = strict && isRequiredInput(field)
       out[field.name] = {

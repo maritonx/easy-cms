@@ -233,6 +233,40 @@ describe('easy-cms CLI (FR-INS-06..08)', () => {
     })
   })
 
+  it('says to recompute a new stored computed field, and recomputes (ADR-0075)', async () => {
+    const dir = project("[{ name: 'price', type: 'number' }]")
+    await cli('migrate:create', 'init', '--cwd', dir)
+    await cli('migrate', '--cwd', dir)
+    writeFileSync(
+      join(dir, 'easy-cms/seed.ts'),
+      "export default async (cms) => { for (const price of [1, 2, 3]) await cms.create('posts', { price }) }\n",
+    )
+    expect((await cli('seed', '--cwd', dir)).code).toBe(0)
+    writeConfig(
+      dir,
+      `[{ name: 'price', type: 'number' },
+        { name: 'withTax', type: 'number',
+          computed: { mode: 'stored', deps: ['price'], compute: ({ data }) => data.price * 2 } }]`,
+    )
+    const created = await cli('migrate:create', 'with-tax', '--cwd', dir)
+    expect(created.out).toContain(
+      'New stored computed field(s) withTax of posts: after `easy-cms migrate`, run `easy-cms recompute posts`',
+    )
+    await cli('migrate', '--cwd', dir)
+    expect(await cli('recompute', 'posts', '--cwd', dir)).toMatchObject({
+      code: 0,
+      out: expect.stringContaining('Done: 3 document(s) of posts checked, 3 updated.'),
+    })
+    expect(await cli('recompute', 'posts', '--after', '2', '--cwd', dir)).toMatchObject({
+      code: 0,
+      out: expect.stringContaining('Done: 1 document(s) of posts checked, 0 updated.'),
+    })
+    expect(await cli('recompute', '--cwd', dir)).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('Missing collection'),
+    })
+  })
+
   it('runs easy-cms/seed.ts, or --file, on every call (#441)', async () => {
     const dir = project()
     expect(await cli('seed', '--cwd', dir)).toMatchObject({

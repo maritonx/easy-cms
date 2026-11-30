@@ -103,7 +103,7 @@ export async function stripFields(
 }
 
 /**
- * Removes input the caller may not set: hidden fields always,
+ * Removes input the caller may not set: hidden and computed fields always,
  * fields whose `access.update` denies when a checker is given.
  */
 export async function filterInput(
@@ -114,7 +114,7 @@ export async function filterInput(
   const result: Data = { ...data }
   for (const field of fields) {
     if (!(field.name in result)) continue
-    if (field.hidden || (update && !(await update.allows(field)))) {
+    if (field.hidden || field.computed || (update && !(await update.allows(field)))) {
       delete result[field.name]
       continue
     }

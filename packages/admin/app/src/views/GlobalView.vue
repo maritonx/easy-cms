@@ -14,6 +14,7 @@ import VersionHistory from '../components/VersionHistory.vue'
 import FieldLayout from '../fields/FieldLayout.vue'
 import FieldList from '../fields/FieldList.vue'
 import { ApiError, api } from '../lib/api'
+import { useComputedFields } from '../lib/computed'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
 import { snapshot, toFormValues } from '../lib/fields'
 import { formatDate, label, t } from '../lib/i18n'
@@ -94,8 +95,17 @@ const side = computed(() =>
   readOnly.value ? null : previewing.value ? 'preview' : global?.versions ? 'history' : null,
 )
 
+// Computed fields (ADR-0075): worked out again on the server while the editor types.
+const computedFields = useComputedFields(
+  () => global?.fields ?? [],
+  form,
+  () => `/globals/${slug}`,
+  () => !readOnly.value,
+)
+
 function reset(data: Data) {
   if (!global) return
+  computedFields.reset()
   form.value = toFormValues(global.fields, data)
   meta.value = { updatedAt: data.updatedAt, status: data.status }
   baseline.value = snapshot(form.value)
