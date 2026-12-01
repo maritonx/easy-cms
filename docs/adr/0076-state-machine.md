@@ -84,7 +84,9 @@
   - ลบเอกสารแล้วประวัติยังอยู่ (audit) จนกว่าจะลบเอง
 - **แสดงผล:**
   - รายการ: field state ใช้เป็น column, ตัวกรอง และ `badge` ได้เหมือน select
-  - mini diagram ของ states ใน sidebar ยังไม่ทำในรอบแรก (เป็นส่วนเสริม) diagram เต็มอยู่ใน Studio (#515) ซึ่งควรใช้โค้ดวาดชุดเดียวกัน
+  - mini diagram ของ states ใน sidebar ของหน้า Edit: สถานะปัจจุบัน transition ที่ผู้ใช้ทำได้ตอนนี้ และที่ยังทำไม่ได้พร้อมเหตุผล
+    วาดจาก `stateGraph` ใน admin schema ด้วย `layoutStateGraph` ของ `@easy-cms/core/state-diagram` แบบบนลงล่าง
+    ชุดเดียวกับ diagram เต็มของ Studio (#515) ที่วาดซ้ายไปขวา
   - field ที่ล็อกมาจาก `locked` ใน `admin/ui/access/<collection>/<id>` และหน้า admin โหลดสิทธิ์ใหม่หลังบันทึก (guard อาจผ่านแล้ว)
 - **drafts:** สถานะเป็นของเอกสารที่ live ฉบับร่างไม่เก็บ (อ่านฉบับร่างได้สถานะของ live และการบันทึกฉบับร่างคงสถานะเดิม)
   - Kanban ของ ADR-0065 ใช้ state machine ได้: คอลัมน์ = states และการลากการ์ด = `cms.transition()`

@@ -27,6 +27,7 @@ import LocaleSwitcher from '../components/LocaleSwitcher.vue'
 import MediaPreview from '../components/MediaPreview.vue'
 import PluginElement from '../components/PluginElement.vue'
 import ScheduleControl from '../components/ScheduleControl.vue'
+import StateDiagram from '../components/StateDiagram.vue'
 import StateHistory from '../components/StateHistory.vue'
 import StatusBadges from '../components/StatusBadges.vue'
 import TransferDialog from '../components/TransferDialog.vue'
@@ -981,6 +982,19 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
           :reload-key="historyKey"
           :query="localeQuery({ editing: true })"
           @restored="(d) => show(d as Doc, t('history.restored'))"
+        />
+        <!-- Where its state machine is, and where it can go (ADR-0076). -->
+        <StateDiagram
+          v-if="collection.stateGraph && collection.stateField"
+          :graph="collection.stateGraph"
+          :state="String(doc?.[collection.stateField] ?? collection.stateGraph.initial)"
+          :field="collection.fields.find((f) => f.name === collection?.stateField)"
+          :label-of="(name: string) => {
+            const action = collection?.actions?.find((a) => a.name === name)
+            return action ? actionLabel(action) : (collection?.stateGraph?.transitions.find((tr) => tr.name === name)?.label ?? name)
+          }"
+          :available="id ? docActions.map((a) => a.name) : []"
+          :blocked="(id && docPermissions?.disabled) || {}"
         />
         <!-- Its state history (ADR-0076). -->
         <StateHistory

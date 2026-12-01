@@ -238,6 +238,33 @@ describe('state machines (ADR-0076)', () => {
       await call(editorToken, 'GET', `/expenses/${doc.id}/transitions`)
     ).json()) as { docs: { transition: string }[] }
     expect(history.docs.map((h) => h.transition)).toEqual(['send-back', 'submit'])
+
+    // The edit page's diagram: the whole machine, for every role, with no code in it.
+    type Schema = {
+      collections: {
+        slug: string
+        stateGraph?: {
+          initial: string
+          states: { name: string }[]
+          transitions: { name: string; access: boolean; guard: boolean }[]
+        }
+      }[]
+    }
+    const schema = (await (await call(editorToken, 'GET', '/admin/ui/schema')).json()) as Schema
+    const graph = schema.collections.find((c) => c.slug === 'expenses')?.stateGraph
+    expect(graph?.initial).toBe('draft')
+    expect(graph?.states.map((s) => s.name)).toEqual([
+      'draft',
+      'pending',
+      'approved',
+      'paid',
+      'refunded',
+    ])
+    expect(graph?.transitions.find((t) => t.name === 'approve')).toMatchObject({
+      access: true,
+      guard: true,
+    })
+    expect(schema.collections.find((c) => c.slug === 'users')?.stateGraph).toBeUndefined()
     await cms.destroy()
   })
 

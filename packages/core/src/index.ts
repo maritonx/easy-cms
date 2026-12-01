@@ -320,6 +320,13 @@ export {
   type SearchQuery,
   type SearchSetting,
 } from './search.js'
+export {
+  type DiagramState,
+  type DiagramTransition,
+  type DiagramWarning,
+  type StateGraph,
+  stateGraph,
+} from './state-diagram.js'
 export type {
   StateConfig,
   StateMachineConfig,

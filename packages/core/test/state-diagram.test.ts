@@ -136,6 +136,33 @@ describe('layoutStateGraph (#515)', () => {
   })
 })
 
+describe("layoutStateGraph going down (the admin's side panel)", () => {
+  const layout = layoutStateGraph(stateGraph(expense), { direction: 'down' })
+  const node = (state: string) => layout.nodes.find((n) => n.state === state) as DiagramNode
+
+  it('puts a row per step, narrow enough for a side panel', () => {
+    expect(node('draft').y).toBeLessThan(node('pending').y)
+    expect(node('pending').y).toBeLessThan(node('approved').y)
+    expect(node('approved').y).toBe(node('rejected').y)
+    expect(node('approved').x).not.toBe(node('rejected').x)
+    expect(node('draft').height).toBe(36)
+    expect(layout.width).toBeLessThan(360)
+    for (const n of layout.nodes) {
+      expect(n.x + n.width).toBeLessThanOrEqual(layout.width)
+      expect(n.y + n.height).toBeLessThanOrEqual(layout.height)
+    }
+  })
+
+  it('draws back arcs on the right of the boxes, and the start dot above the initial state', () => {
+    const right = Math.max(...layout.nodes.map((n) => n.x + n.width))
+    const back = layout.edges.filter((e) => e.kind === 'back')
+    expect(back).toHaveLength(2)
+    for (const edge of back) expect(edge.labelX).toBeGreaterThan(right)
+    expect(layout.start?.y).toBeLessThan(node('draft').y)
+    expect(layout.start?.x).toBe(node('draft').x + node('draft').width / 2)
+  })
+})
+
 describe('@easy-cms/core/state-diagram', () => {
   it('imports nothing of Node.js', () => {
     const code = readFileSync(join(import.meta.dirname, '../dist/browser/state-diagram.js'), 'utf8')
