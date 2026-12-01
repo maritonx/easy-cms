@@ -171,7 +171,7 @@ describe('roles from the admin', () => {
       integrations: false,
     })
     expect(schema.pages).toEqual([])
-    expect(schema.dashboard).toEqual([])
+    expect(schema.dashboard).toEqual({ items: [], layout: false })
     // A user's role is one of the roles, by name.
     const roleField = schema.collections
       .find((c) => c.slug === 'users')

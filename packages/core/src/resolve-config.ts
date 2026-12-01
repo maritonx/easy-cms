@@ -129,6 +129,7 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       modules: config.admin?.modules ?? [],
       pages: config.admin?.pages ?? [],
       dashboard: config.admin?.dashboard ?? [],
+      home: config.admin?.home ?? '',
       switcher: config.admin?.switcher ?? false,
       nav: config.admin?.nav ?? [],
       commands: config.admin?.commands ?? [],

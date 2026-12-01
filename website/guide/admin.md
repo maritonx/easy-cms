@@ -396,6 +396,41 @@ export default defineConfig({
   release, outside semver, like the admin's UI endpoints. A key the admin doesn't have is left
   out, with a warning in the browser's console.
 
+## The dashboard {#dashboard}
+
+Without `admin.dashboard`, the dashboard greets, says what is wrong (to admins), counts each
+collection under its menu group, and lists drafts, recent edits and what is scheduled. A config
+makes its own from numbers and lists of its collections:
+
+```ts
+admin: {
+  dashboard: [
+    { type: 'stat', label: 'My open deals', collection: 'deals',
+      where: { owner: { equals: '$me' }, stage: { not_in: ['won', 'lost'] } } },
+    { type: 'stat', label: 'Pipeline', collection: 'deals', sum: 'value', roles: ['manager'] },
+    { type: 'list', label: 'Closing from today', collection: 'deals',
+      where: { closeDate: { gte: '$today' } }, sort: 'closeDate', fields: ['company', 'closeDate'] },
+    { panel: 'recent', roles: ['manager'] },
+    'collections',
+  ],
+  home: ({ user }) => (user.role === 'sales' ? '/collections/deals?board=1' : undefined),
+}
+```
+
+- **`stat`** counts the documents matching `where`, or adds up (`sum`) or averages (`avg`) a
+  top-level number field, in the database. Stats stand side by side; a click opens the list,
+  filtered alike (or `href`).
+- **`list`** shows a few documents by title (`limit`, 1–20), with `fields` beside each.
+- Numbers and lists count only what the user may read: a salesperson who reads only their own
+  deals sees their own total. `'$me'` and `'$today'` work as [anywhere in a where](./local-api#where-values).
+- **The built-in panels by name:** `attention`, `collections`, `drafts`, `recent`, `scheduled` and
+  `system`. Name any of them and the list is the whole page, in its order; widgets alone come
+  after the page as it always was. `attention` shows to admins wherever it is.
+- **Per role:** `roles` on any entry (`{ panel: 'recent', roles: ['manager'] }` for a built-in one)
+  and `access` on widgets, so each role sees a page of its own.
+- **`admin.home`** opens the admin on another page after login, for everyone or per user; the
+  menu's Home still opens the dashboard.
+
 ## Time zone
 
 With `timeZone` in the config (see [Configuration](../reference/config)), the admin shows every date

@@ -1,7 +1,7 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import { createRouter, createWebHistory, START_LOCATION } from 'vue-router'
 import { setUnauthorizedHandler } from './lib/api'
 import { navigating } from './lib/loading'
-import { loadSession, loggingOut, logout, session } from './lib/session'
+import { homePath, loadSession, loggingOut, logout, session } from './lib/session'
 import { settings } from './lib/settings'
 
 const PUBLIC = new Set(['login', 'setup', 'forgot-password'])
@@ -105,7 +105,7 @@ router.onError(() => {
   navigating.value = false
 })
 
-router.beforeEach(async (to) => {
+router.beforeEach(async (to, from) => {
   if (!session.loaded) await loadSession()
   const name = String(to.name ?? '')
   // The Log out button (logOutAndLeave). Leave guards ran first, so a page with unsaved changes
@@ -120,7 +120,10 @@ router.beforeEach(async (to) => {
     if (name === 'login' || name === 'forgot-password') return true
     return { name: 'login', query: to.fullPath !== '/' ? { redirect: to.fullPath } : {} }
   }
-  if (PUBLIC.has(name)) return { name: 'dashboard' }
+  if (PUBLIC.has(name)) return homePath()
+  // Opening the admin: the page the config starts people on (`admin.home`, ADR-0078). The Home
+  // item of the menu, from inside the admin, still opens the dashboard.
+  if (from === START_LOCATION && to.path === '/' && session.schema?.home) return session.schema.home
   return true
 })
 

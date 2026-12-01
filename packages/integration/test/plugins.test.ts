@@ -269,14 +269,23 @@ describe('admin components', () => {
     }
     expect(groupOf('stats')).toBe('content')
     expect(groupOf('stats-admin')).toBe('settings.site')
-    expect(admin.dashboard).toEqual([
-      { component: { tag: 'ecms-stats-widget', props: { days: 7 } }, width: 'half' },
-      { component: { tag: 'ecms-stats-big' }, width: 'full' },
-    ])
+    expect(admin.dashboard).toEqual({
+      items: [
+        {
+          kind: 'component',
+          component: { tag: 'ecms-stats-widget', props: { days: 7 } },
+          width: 'half',
+        },
+        { kind: 'component', component: { tag: 'ecms-stats-big' }, width: 'full' },
+      ],
+      layout: false,
+    })
     await cms.create('users', { email: 'editor@x.co', password: PASSWORD, role: 'editor' })
     const editor = await schemaFor('editor@x.co')
     expect(editor.pages.map((p) => p.path)).toEqual(['stats'])
-    expect(editor.dashboard.map((w) => w.component.tag)).toEqual(['ecms-stats-widget'])
+    expect(
+      editor.dashboard.items.map((w) => (w.kind === 'component' ? w.component.tag : w.kind)),
+    ).toEqual(['ecms-stats-widget'])
   })
 
   it('serves module code to logged-in users, with an ETag', async () => {

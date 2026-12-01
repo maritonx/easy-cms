@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import type { AdminAttention, AdminCollection, AdminStatus } from '@easy-cms/core'
+import type {
+  AdminAttention,
+  AdminCollection,
+  AdminDashboardItem,
+  AdminStatus,
+  AdminWidgetData,
+} from '@easy-cms/core'
 import { ArrowUpRight, CalendarClock, Plus, TriangleAlert } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import LoadingStatus from '../components/LoadingStatus.vue'
@@ -9,13 +15,14 @@ import StatusBadges from '../components/StatusBadges.vue'
 import ZoneNote from '../components/ZoneNote.vue'
 import { api, type Doc, type Paginated, toQuery } from '../lib/api'
 import { counts, countText, more, refreshCounts } from '../lib/counts'
+import { createReusableTemplate, dashboardBlocks, fieldText, statText } from '../lib/dashboard'
 import { titleOf } from '../lib/fields'
 import { formatDate, label, locale, singularize, t } from '../lib/i18n'
 import { collectionIcon } from '../lib/icons'
 import { useDelayedLoading } from '../lib/loading'
 import { listed, menuOrder, tileSections } from '../lib/menu'
 import { inSettings } from '../lib/nav'
-import { session } from '../lib/session'
+import { findCollection, session } from '../lib/session'
 import { settings } from '../lib/settings'
 import { liveIdsOf, loadSchedules, type ShownStatus, shownStatus } from '../lib/status'
 import { inStudio } from '../lib/studio'
@@ -29,10 +36,50 @@ const collections = menuOrder(
 const tiles = collections.filter((c) => !inSettings(`/collections/${c.slug}`))
 /** Under the menu's own groups: "Sales", "Bookings"… as the config names them (ADR-0078). */
 const sections = tileSections(tiles, session.schema?.nav)
-/** Panels from `admin.dashboard`, e.g. a plugin's numbers: half width in the side column. */
-const widgets = session.schema?.dashboard ?? []
-const sideWidgets = widgets.filter((w) => w.width !== 'full')
-const fullWidgets = widgets.filter((w) => w.width === 'full')
+/**
+ * `admin.dashboard` (ADR-0078). `layout`: the items are the page, in order. Otherwise the page
+ * as it always was, with component panels in their columns and stats and lists after it.
+ */
+const dashboard = session.schema?.dashboard ?? { items: [], layout: false }
+type ComponentItem = Extract<AdminDashboardItem, { kind: 'component' }>
+const components = dashboard.items.filter((i): i is ComponentItem => i.kind === 'component')
+const sideWidgets = components.filter((w) => w.width !== 'full')
+const fullWidgets = components.filter((w) => w.width === 'full')
+const queryItems = dashboard.items.filter((i) => i.kind === 'stat' || i.kind === 'list')
+/** Built-in panels on this page: all of them, or those the config names. */
+const panels = new Set(
+  dashboard.layout
+    ? dashboard.items.flatMap((i) => (i.kind === 'panel' ? [i.panel] : []))
+    : ['attention', 'collections', 'drafts', 'recent', 'scheduled', 'system'],
+)
+/** Numbers and documents of the stat and list widgets, by id. */
+const widgetData = ref<Record<string, AdminWidgetData> | null>(null)
+async function loadWidgets() {
+  widgetData.value = await api<Record<string, AdminWidgetData>>('GET', '/admin/ui/dashboard').catch(
+    () => ({}),
+  )
+}
+const dataOf = (id: string): AdminWidgetData | undefined => widgetData.value?.[id]
+const statValue = (id: string) => {
+  const data = dataOf(id)
+  return data && 'value' in data ? data.value : undefined
+}
+const docsOf = (id: string) => {
+  const data = dataOf(id)
+  return data && 'docs' in data ? data : undefined
+}
+const errorOf = (id: string) => {
+  const data = dataOf(id)
+  return data && 'error' in data ? data.error : undefined
+}
+const fieldOf = (slug: string, name: string) =>
+  findCollection(slug)?.fields.find((f) => f.name === name)
+const fieldLabel = (slug: string, name: string) => {
+  const field = fieldOf(slug, name)
+  return label(field?.label, name)
+}
+/** Built-in panels written once, drawn where the page puts them. */
+const { Define: DefinePanel, Reuse: Panel } = createReusableTemplate()
 const hour = new Date().getHours()
 const greeting = t(
   hour < 12 ? 'dashboard.morning' : hour < 18 ? 'dashboard.afternoon' : 'dashboard.evening',
@@ -290,30 +337,37 @@ const system = computed(() => {
 
 onMounted(() => {
   if (views?.status) void loadStatus()
+  if (queryItems.length) void loadWidgets()
   void refreshCounts({ force: true }).finally(() => {
     countsPending.value = false
   })
-  void Promise.all(content.map((c) => latest(c))).then((lists) => {
-    recent.value = lists
-      .flatMap((l) => l.entries)
-      .sort(byUpdated)
-      .slice(0, 6)
-  })
-  const withDrafts = content.filter((c) => c.drafts)
-  void Promise.all(withDrafts.map((c) => latest(c, { status: { equals: 'draft' } }))).then(
-    (lists) => {
-      drafts.value = lists
+  if (!panels.has('recent')) recent.value = []
+  if (!panels.has('drafts')) drafts.value = []
+  if (!panels.has('scheduled')) scheduled.value = []
+  if (panels.has('recent'))
+    void Promise.all(content.map((c) => latest(c))).then((lists) => {
+      recent.value = lists
         .flatMap((l) => l.entries)
         .sort(byUpdated)
-        .slice(0, 5)
-      draftTotal.value = lists.reduce((sum, l) => sum + l.total, 0)
-      const most = lists.reduce<Latest | undefined>(
-        (a, b) => (!a || b.total > a.total ? b : a),
-        undefined,
-      )
-      draftsLink.value = most?.total ? `/collections/${most.collection.slug}?status=draft` : ''
-    },
-  )
+        .slice(0, 6)
+    })
+  const withDrafts = panels.has('drafts') ? content.filter((c) => c.drafts) : []
+  if (withDrafts.length)
+    void Promise.all(withDrafts.map((c) => latest(c, { status: { equals: 'draft' } }))).then(
+      (lists) => {
+        drafts.value = lists
+          .flatMap((l) => l.entries)
+          .sort(byUpdated)
+          .slice(0, 5)
+        draftTotal.value = lists.reduce((sum, l) => sum + l.total, 0)
+        const most = lists.reduce<Latest | undefined>(
+          (a, b) => (!a || b.total > a.total ? b : a),
+          undefined,
+        )
+        draftsLink.value = most?.total ? `/collections/${most.collection.slug}?status=draft` : ''
+      },
+    )
+  if (!panels.has('scheduled')) return
   if (collections.some((c) => c.schedule) || session.schema?.globals.some((g) => g.schedule))
     void loadScheduled()
   else scheduled.value = []
@@ -329,6 +383,19 @@ const listsLoading = computed(() => draftsLoading.value || recentLoading.value)
 const showScheduled = computed(() => scheduled.value !== null && scheduled.value.length > 0)
 /** Without scheduled jobs or plugin panels, the main column takes the whole width. */
 const sideEmpty = computed(() => !showScheduled.value && sideWidgets.length === 0 && !system.value)
+/** The page from the config, block by block; panels with nothing to show are left out. */
+const blocks = computed(() =>
+  dashboardBlocks(dashboard.items, (item) => {
+    if (item.kind !== 'panel') return false
+    if (item.panel === 'drafts') return !content.some((c) => c.drafts)
+    if (item.panel === 'scheduled') return !showScheduled.value
+    if (item.panel === 'system') return !system.value
+    if (item.panel === 'attention') return attention.value.length === 0
+    return false
+  }),
+)
+/** Without a layout: the stats and lists, after the page as it always was. */
+const extraBlocks = computed(() => dashboardBlocks(queryItems))
 const day = (value: string) =>
   new Intl.DateTimeFormat(locale.value === 'th' ? 'th-TH' : 'en-GB', {
     day: 'numeric',
@@ -347,80 +414,62 @@ const time = (value: string) =>
 </script>
 
 <template>
-  <header class="page-header">
-    <div>
-      <h1>{{ greeting }}<template v-if="name">, {{ name }}</template></h1>
-      <p class="muted">{{ t('dashboard.subtitle') }}</p>
-    </div>
-    <div class="header-actions">
-      <a v-if="settings.siteURL" :href="settings.siteURL" class="btn" target="_blank" rel="noopener">
-        <ArrowUpRight :size="16" aria-hidden="true" />
-        {{ t('dashboard.viewSite') }}
-      </a>
-      <RouterLink v-if="creatable" :to="`/collections/${creatable.slug}/new`" class="btn btn-primary">
-        <Plus :size="16" aria-hidden="true" />
-        {{ t('edit.create', { label: label(creatable.labels?.singular, singularize(creatable.slug)) }) }}
-      </RouterLink>
-    </div>
-  </header>
-
-  <!-- Content only, in menu order: the whole tile opens the list, + creates. -->
-  <!-- Admins only, and only when something is wrong. -->
-  <section v-if="attention.length" class="attention" aria-labelledby="attention-heading">
-    <h2 id="attention-heading">
-      <TriangleAlert :size="18" aria-hidden="true" />
-      {{ t('status.attention') }}
-    </h2>
-    <ul>
-      <li v-for="item in attention" :key="item.href">
-        <strong>{{ item.title }}</strong>
-        <span class="attention-detail">{{ item.detail }}</span>
-        <RouterLink v-if="item.to" :to="item.to">{{ t('status.review') }}</RouterLink>
-        <a v-else :href="item.href" target="_blank" rel="noopener">{{ t('status.howToFix') }}</a>
-      </li>
-    </ul>
-  </section>
-
-  <section
-    v-for="section in sections"
-    :key="section.id"
-    class="tiles-section"
-    :aria-labelledby="section.label ? `tiles-${section.id}` : undefined"
-    :aria-label="section.label ? undefined : t('dashboard.tiles')"
-  >
-    <h2 v-if="section.label" :id="`tiles-${section.id}`" class="section-label">
-      {{ label(section.label, section.id) }}
-    </h2>
-    <div class="tiles">
-      <div v-for="c in section.tiles" :key="c.slug" class="card tile">
-        <RouterLink :to="`/collections/${c.slug}`" class="tile-link">
-          <span class="tile-label">
-            <component :is="collectionIcon(c.icon)" :size="16" aria-hidden="true" />
-            {{ label(c.labels?.plural, c.slug) }}
-          </span>
-          <span class="tile-count" aria-hidden="true">
-            <Skeleton v-if="counts[c.slug] === undefined && countsLoading" width="2ch" height="1.4rem" />
-            <template v-else>{{ countText(counts[c.slug], more[c.slug]) }}</template>
-          </span>
-          <span class="visually-hidden">{{ t('dashboard.documents', { count: countText(counts[c.slug] ?? 0, more[c.slug]) }) }}</span>
-        </RouterLink>
-        <!-- Media is created by uploading, in its list. -->
-        <RouterLink
-          v-if="c.permissions.create && c.slug !== 'media'"
-          :to="`/collections/${c.slug}/new`"
-          class="tile-add btn btn-ghost btn-icon btn-sm"
-          :aria-label="t('edit.create', { label: label(c.labels?.singular, singularize(c.slug)) })"
-        >
-          <Plus :size="16" aria-hidden="true" />
-        </RouterLink>
-      </div>
-    </div>
-  </section>
-
-  <!-- Left: what needs doing, then what changed. Right: schedule and plugin panels. -->
-  <div :class="['panels', { single: sideEmpty }]">
-    <div class="main-col" :aria-busy="listsLoading">
-      <LoadingStatus v-if="listsLoading" />
+  <!-- The built-in panels, written once: the page draws them where it puts them (ADR-0078). -->
+  <DefinePanel v-slot="{ panel }">
+    <template v-if="panel === 'attention'">
+      <section v-if="attention.length" class="attention" aria-labelledby="attention-heading">
+        <h2 id="attention-heading">
+          <TriangleAlert :size="18" aria-hidden="true" />
+          {{ t('status.attention') }}
+        </h2>
+        <ul>
+          <li v-for="item in attention" :key="item.href">
+            <strong>{{ item.title }}</strong>
+            <span class="attention-detail">{{ item.detail }}</span>
+            <RouterLink v-if="item.to" :to="item.to">{{ t('status.review') }}</RouterLink>
+            <a v-else :href="item.href" target="_blank" rel="noopener">{{ t('status.howToFix') }}</a>
+          </li>
+        </ul>
+      </section>
+    </template>
+    <template v-else-if="panel === 'collections'">
+      <section
+        v-for="section in sections"
+        :key="section.id"
+        class="tiles-section"
+        :aria-labelledby="section.label ? `tiles-${section.id}` : undefined"
+        :aria-label="section.label ? undefined : t('dashboard.tiles')"
+      >
+        <h2 v-if="section.label" :id="`tiles-${section.id}`" class="section-label">
+          {{ label(section.label, section.id) }}
+        </h2>
+        <div class="tiles">
+          <div v-for="c in section.tiles" :key="c.slug" class="card tile">
+            <RouterLink :to="`/collections/${c.slug}`" class="tile-link">
+              <span class="tile-label">
+                <component :is="collectionIcon(c.icon)" :size="16" aria-hidden="true" />
+                {{ label(c.labels?.plural, c.slug) }}
+              </span>
+              <span class="tile-count" aria-hidden="true">
+                <Skeleton v-if="counts[c.slug] === undefined && countsLoading" width="2ch" height="1.4rem" />
+                <template v-else>{{ countText(counts[c.slug], more[c.slug]) }}</template>
+              </span>
+              <span class="visually-hidden">{{ t('dashboard.documents', { count: countText(counts[c.slug] ?? 0, more[c.slug]) }) }}</span>
+            </RouterLink>
+            <!-- Media is created by uploading, in its list. -->
+            <RouterLink
+              v-if="c.permissions.create && c.slug !== 'media'"
+              :to="`/collections/${c.slug}/new`"
+              class="tile-add btn btn-ghost btn-icon btn-sm"
+              :aria-label="t('edit.create', { label: label(c.labels?.singular, singularize(c.slug)) })"
+            >
+              <Plus :size="16" aria-hidden="true" />
+            </RouterLink>
+          </div>
+        </div>
+      </section>
+    </template>
+    <template v-else-if="panel === 'drafts'">
       <section v-if="content.some((c) => c.drafts)" class="card panel">
         <h2>
           {{ t('dashboard.drafts') }}
@@ -451,8 +500,8 @@ const time = (value: string) =>
           {{ t('dashboard.viewAllCount', { count: draftTotal }) }}
         </RouterLink>
       </section>
-
-
+    </template>
+    <template v-else-if="panel === 'recent'">
       <section class="card panel">
         <h2>{{ t('dashboard.recent') }}</h2>
         <ul v-if="recentLoading" class="entries">
@@ -482,9 +531,8 @@ const time = (value: string) =>
           </li>
         </ul>
       </section>
-    </div>
-
-    <div v-if="!sideEmpty" class="side">
+    </template>
+    <template v-else-if="panel === 'scheduled'">
       <section v-if="showScheduled" class="card panel">
         <h2>
           {{ t('dashboard.scheduled') }}
@@ -506,16 +554,8 @@ const time = (value: string) =>
           </li>
         </ul>
       </section>
-
-      <section
-        v-for="(widget, i) in sideWidgets"
-        :key="`${i}-${widget.component.tag}`"
-        class="card widget"
-      >
-        <PluginElement :component="widget.component" />
-      </section>
-
-      <!-- Admins only. -->
+    </template>
+    <template v-else-if="panel === 'system'">
       <section v-if="system" class="card panel system" aria-labelledby="system-heading">
         <h2 id="system-heading">{{ t('status.system') }}</h2>
         <dl>
@@ -550,18 +590,126 @@ const time = (value: string) =>
           {{ t('status.fieldTypes') }}: <code v-for="name in system.fieldTypes" :key="name">{{ name }}</code>
         </p>
       </section>
-    </div>
-  </div>
+    </template>
+  </DefinePanel>
 
-  <div v-if="fullWidgets.length" class="widgets">
-    <section
-      v-for="(widget, i) in fullWidgets"
-      :key="`${i}-${widget.component.tag}`"
-      class="card widget"
-    >
-      <PluginElement :component="widget.component" />
+  <header class="page-header">
+    <div>
+      <h1>{{ greeting }}<template v-if="name">, {{ name }}</template></h1>
+      <p class="muted">{{ t('dashboard.subtitle') }}</p>
+    </div>
+    <div class="header-actions">
+      <a v-if="settings.siteURL" :href="settings.siteURL" class="btn" target="_blank" rel="noopener">
+        <ArrowUpRight :size="16" aria-hidden="true" />
+        {{ t('dashboard.viewSite') }}
+      </a>
+      <RouterLink v-if="creatable" :to="`/collections/${creatable.slug}/new`" class="btn btn-primary">
+        <Plus :size="16" aria-hidden="true" />
+        {{ t('edit.create', { label: label(creatable.labels?.singular, singularize(creatable.slug)) }) }}
+      </RouterLink>
+    </div>
+  </header>
+
+  <!-- Without a layout in the config: the page as it always was. -->
+  <template v-if="!dashboard.layout">
+    <Panel panel="attention" />
+    <Panel panel="collections" />
+
+    <!-- Left: what needs doing, then what changed. Right: schedule and plugin panels. -->
+    <div :class="['panels', { single: sideEmpty }]">
+      <div class="main-col" :aria-busy="listsLoading">
+        <LoadingStatus v-if="listsLoading" />
+        <Panel panel="drafts" />
+        <Panel panel="recent" />
+      </div>
+
+      <div v-if="!sideEmpty" class="side">
+        <Panel panel="scheduled" />
+        <section
+          v-for="(widget, i) in sideWidgets"
+          :key="`${i}-${widget.component.tag}`"
+          class="card widget"
+        >
+          <PluginElement :component="widget.component" />
+        </section>
+        <!-- Admins only. -->
+        <Panel panel="system" />
+      </div>
+    </div>
+
+    <div v-if="fullWidgets.length" class="widgets">
+      <section
+        v-for="(widget, i) in fullWidgets"
+        :key="`${i}-${widget.component.tag}`"
+        class="card widget"
+      >
+        <PluginElement :component="widget.component" />
+      </section>
+    </div>
+  </template>
+
+  <!-- The config's layout, block by block; else its stats and lists, after the page. -->
+  <template v-for="(block, b) in dashboard.layout ? blocks : extraBlocks" :key="b">
+    <Panel v-if="block.kind === 'panel'" :panel="block.panel" />
+    <section v-else-if="block.kind === 'stats'" class="stats" :aria-label="t('dashboard.stats')">
+      <RouterLink v-for="stat in block.items" :key="stat.id" :to="stat.href" class="card stat">
+        <span class="stat-label">{{ label(stat.label, stat.id) }}</span>
+        <span class="stat-value" :title="errorOf(stat.id)">
+          <Skeleton v-if="widgetData === null" width="3ch" height="1.6rem" />
+          <template v-else-if="errorOf(stat.id) !== undefined">–</template>
+          <template v-else>{{ statText(statValue(stat.id) ?? null, locale) }}</template>
+        </span>
+      </RouterLink>
     </section>
-  </div>
+    <div v-else class="cards">
+      <div v-for="({ item, full }, i) in block.items" :key="i" :class="['cell', { full }]">
+        <Panel v-if="item.kind === 'panel'" :panel="item.panel" />
+        <section v-else-if="item.kind === 'component'" class="card widget">
+          <PluginElement :component="item.component" />
+        </section>
+        <section v-else-if="item.kind === 'list'" class="card panel list-widget">
+          <h2>
+            {{ label(item.label, item.id) }}
+            <span v-if="docsOf(item.id)?.total" class="count-badge">{{ docsOf(item.id)?.total }}</span>
+          </h2>
+          <ul v-if="widgetData === null" class="entries compact">
+            <li v-for="n in 3" :key="n" class="row">
+              <span class="entry-text skeleton-lines">
+                <Skeleton width="55%" />
+                <Skeleton width="30%" height="0.7em" />
+              </span>
+            </li>
+          </ul>
+          <p v-else-if="errorOf(item.id) !== undefined" class="empty muted" :title="errorOf(item.id)">
+            {{ t('dashboard.widgetFailed') }}
+          </p>
+          <p v-else-if="!docsOf(item.id)?.docs.length" class="empty muted">{{ t('dashboard.nothing') }}</p>
+          <ul v-else class="entries compact">
+            <li v-for="doc in docsOf(item.id)?.docs ?? []" :key="String(doc.id)" class="row">
+              <RouterLink :to="`/collections/${item.collection}/${doc.id}`" class="entry-text plain">
+                <span class="entry-title">{{ titleOf(findCollection(item.collection), doc) }}</span>
+                <span v-if="item.fields.length" class="entry-meta">
+                  {{
+                    item.fields
+                      .map((f) => fieldText(fieldOf(item.collection, f), doc[f], findCollection))
+                      .filter(Boolean)
+                      .join(' · ')
+                  }}
+                </span>
+              </RouterLink>
+            </li>
+          </ul>
+          <RouterLink
+            v-if="(docsOf(item.id)?.total ?? 0) > (docsOf(item.id)?.docs.length ?? 0)"
+            :to="item.href"
+            class="panel-more"
+          >
+            {{ t('dashboard.viewAllCount', { count: docsOf(item.id)?.total ?? 0 }) }}
+          </RouterLink>
+        </section>
+      </div>
+    </div>
+  </template>
 </template>
 
 <style scoped>
@@ -646,6 +794,57 @@ const time = (value: string) =>
   font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.2;
+}
+/* The config's stats (ADR-0078): numbers side by side; the whole card opens the list. */
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 0.9rem 1rem;
+  color: inherit;
+  text-decoration: none;
+}
+.stat:hover {
+  border-color: var(--border-strong);
+}
+.stat:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.stat-label {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.stat-value {
+  font-size: 1.6rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+/* The config's cards: two to a row, a full one across. */
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  align-items: start;
+  margin-bottom: 1.25rem;
+}
+.cell.full {
+  grid-column: 1 / -1;
+}
+.cell > :deep(*) {
+  margin: 0;
+}
+@media (max-width: 760px) {
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .panels {
   display: grid;

@@ -153,6 +153,16 @@ export interface Database {
     where?: Where | undefined
     max?: number | undefined
   }): Promise<number>
+  /**
+   * The sum or average of a top-level number field over the documents matching `where`;
+   * `null` when none has a value. Optional: without it, `cms.aggregate` says the adapter can't.
+   */
+  aggregate?(args: {
+    collection: string
+    where?: Where | undefined
+    field: string
+    fn: 'sum' | 'avg'
+  }): Promise<number | null>
   /** `data` holds every field, `createdAt` and `updatedAt`. Runs in one transaction. */
   create(args: {
     collection: string

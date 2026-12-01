@@ -61,6 +61,9 @@ export const session = reactive<SessionState>({
   schema: null,
 })
 
+/** Where the admin opens for this user: `admin.home`, else the dashboard. */
+export const homePath = (): string => session.schema?.home ?? '/'
+
 /** Loads the current user and, when logged in, the admin schema. */
 export async function loadSession(): Promise<void> {
   const me = await api<{ user: (User & { member?: boolean }) | null; password?: boolean }>(

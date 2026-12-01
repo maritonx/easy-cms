@@ -552,7 +552,7 @@ export interface AdminPage {
   readonly access?: AdminViewAccess
 }
 
-/** A panel on the admin's dashboard, after the built-in ones. */
+/** A panel on the admin's dashboard: a Web Component of an admin module. */
 export interface DashboardWidget {
   /**
    * What roles are given in Settings → Roles (`widget:<id>`): keep it when the component's tag
@@ -567,7 +567,75 @@ export interface DashboardWidget {
   readonly label?: Label
   /** Who sees it. */
   readonly access?: AdminViewAccess
+  /** Only users with one of these roles see it. */
+  readonly roles?: readonly string[]
 }
+
+/**
+ * The dashboard's own panels, by name (ADR-0078): `attention` (what is wrong, admins only),
+ * `collections` (a number per collection, under the menu's groups), `drafts`, `recent`,
+ * `scheduled`, `system` (admins only).
+ */
+export type DashboardPanelName =
+  | 'attention'
+  | 'collections'
+  | 'drafts'
+  | 'recent'
+  | 'scheduled'
+  | 'system'
+
+/** A built-in panel for some roles only, e.g. `{ panel: 'recent', roles: ['editor'] }`. */
+export interface DashboardPanel {
+  readonly panel: DashboardPanelName
+  readonly roles?: readonly string[]
+}
+
+/** What a stat and a list widget have in common. */
+interface DashboardQuery {
+  /** Unique among the dashboard's widgets. Default: `<type>-<its place in the list>`. */
+  readonly id?: string
+  readonly label: Label
+  readonly collection: string
+  /** Which documents, as in `find`; `'$me'`, `'$today'`… work. Within the user's read access. */
+  readonly where?: Where
+  /** Where a click goes: a path in the admin. Default: the collection's list, filtered alike. */
+  readonly href?: string
+  readonly roles?: readonly string[]
+  readonly access?: AdminViewAccess
+}
+
+/** A number: how many documents, or the sum or average of a number field (ADR-0078). */
+export interface DashboardStat extends DashboardQuery {
+  readonly type: 'stat'
+  /** A top-level number field to add up instead of counting. */
+  readonly sum?: string
+  /** A top-level number field to average instead of counting. */
+  readonly avg?: string
+}
+
+/** A few documents, by title, e.g. today's bookings (ADR-0078). */
+export interface DashboardList extends DashboardQuery {
+  readonly type: 'list'
+  /** As in `find`. Default `-updatedAt`. */
+  readonly sort?: string
+  /** How many, 1 to 20. Default 5. */
+  readonly limit?: number
+  /** Top-level fields shown beside each title, e.g. `['start', 'staff']`. */
+  readonly fields?: readonly string[]
+  /** `half` (default) or `full`. */
+  readonly width?: 'half' | 'full'
+}
+
+/**
+ * One entry of `admin.dashboard`. Widgets alone (stats, lists, components) come after the
+ * built-in panels; name any built-in panel and the list is the whole page, in its order.
+ */
+export type DashboardItem =
+  | DashboardPanelName
+  | DashboardPanel
+  | DashboardStat
+  | DashboardList
+  | DashboardWidget
 
 export interface AdminConfig {
   /**
@@ -613,8 +681,27 @@ export interface AdminConfig {
   readonly modules?: readonly string[]
   /** Pages of their own, e.g. from plugins, at `<admin>/p/<path>`. */
   readonly pages?: readonly AdminPage[]
-  /** Panels on the dashboard, after the built-in ones. */
-  readonly dashboard?: readonly DashboardWidget[]
+  /**
+   * The dashboard (ADR-0078): stats and lists made from your collections, components, and the
+   * built-in panels by name. Widgets alone come after the built-in panels; naming any built-in
+   * panel makes the list the whole page. `attention` shows to admins whatever the list says.
+   *
+   * ```ts
+   * dashboard: [
+   *   { type: 'stat', label: 'My open deals', collection: 'deals', where: { owner: { equals: '$me' } } },
+   *   { type: 'stat', label: 'Pipeline', collection: 'deals', sum: 'value', roles: ['manager'] },
+   *   { type: 'list', label: 'Today', collection: 'bookings', where: { start: { gte: '$today' } }, sort: 'start' },
+   *   'recent',
+   * ]
+   * ```
+   */
+  readonly dashboard?: readonly DashboardItem[]
+  /**
+   * The page the admin opens on after login: a path in the admin, e.g.
+   * `'/collections/bookings?view=today'`, or one for each user. Default: the dashboard, which the
+   * Home item of the menu still opens.
+   */
+  readonly home?: string | ((args: { readonly user: AuthUser }) => string | undefined)
   /**
    * A choice at the top of the menu that applies to everything in the admin, e.g. the tenant
    * (usually set by a plugin). The choice is kept in a cookie, which every request of the admin

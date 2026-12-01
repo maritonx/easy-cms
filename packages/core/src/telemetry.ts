@@ -25,6 +25,7 @@ const DB_CALLS = new Set([
   'findById',
   'findByIds',
   'count',
+  'aggregate',
   'create',
   'update',
   'increment',

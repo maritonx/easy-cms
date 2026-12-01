@@ -35,6 +35,7 @@ to apply them, as the REST API does.
 | `find(collection, options?)` | a page of documents | List with `where`, `sort`, `limit`, `page`; `count: false` skips the totals (`null`); `cursor` pages by cursor (`nextCursor`). |
 | `findById(collection, id, options?)` | document \| `null` | One document. |
 | `count(collection, options?)` | `number` | How many match `where`. |
+| `aggregate(collection, { sum \| avg, where?, … })` | `number \| null` | The sum or average of a top-level number field over what matches `where`, by the database; `null` when none has a value. |
 | `create(collection, data, options?)` | document | Validates, runs hooks, saves. |
 | `update(collection, id, data, options?)` | document | Changes the given fields. With `where`, only while the stored document matches it (compare and set): `null` when it doesn't, so one of two concurrent calls wins. |
 | `increment(collection, id, field, by, { min?, max? })` | `number \| null` | Adds `by` to a top-level number field in one statement, safe with concurrent calls, e.g. stock. `null` when the result would pass `min` / `max`; `NotFoundError` when there is no such document. Skips hooks and access. |
