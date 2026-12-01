@@ -207,7 +207,8 @@ test.describe('logged in as admin', () => {
     await expect(page.getByRole('status')).toHaveText('Created')
 
     await page.goto('/admin/collections/posts')
-    await page.getByRole('link', { name: 'New Post' }).click()
+    // The list's button: the menu has a "+" with the same name.
+    await page.getByRole('main').getByRole('link', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'Create Post' })).toBeVisible()
 
     // Server-side validation errors appear on the field.
