@@ -788,12 +788,16 @@ describe('Templates made for their work (#528)', () => {
       if (want.home) {
         const [role, path] = want.home
         const opened = await openAs(page, role)
-        await expect
-          .poll(() => new URL(opened.url()).pathname + new URL(opened.url()).search, {
-            timeout: 30_000,
-            message: id,
-          })
-          .toBe(path)
+        // The page and its query; a view then adds its filters to the address.
+        const target = new URL(path, 'http://x')
+        const landed = () => {
+          const url = new URL(opened.url())
+          return (
+            url.pathname === target.pathname &&
+            [...target.searchParams].every(([k, v]) => url.searchParams.get(k) === v)
+          )
+        }
+        await expect.poll(landed, { timeout: 30_000, message: `${id}: ${opened.url()}` }).toBe(true)
       }
     }
     await page.context().close()
