@@ -92,7 +92,8 @@ collection ที่มี draft มี `status`
 
 `where` มี type ของแต่ละ collection ใช้ operator เดียวกับ [REST](./rest-api#collections): `equals`, `not_equals`, `in`,
 `not_in`, `like`, `exists` และ `gt`, `gte`, `lt`, `lte` สำหรับตัวเลขและวันที่ รวมเงื่อนไขด้วย `AND` และ `OR` field ใน group
-ซ้อนเข้าไปตามโครง
+ซ้อนเข้าไปตามโครง ID รับ `"$me"` และวันที่รับ `"$now"`, `"$today"`, `"$startOfWeek"` หรือ `"$startOfMonth"`
+([ฉัน ตอนนี้ และวันนี้](./local-api#where-values))
 
 ```graphql
 posts(where: {

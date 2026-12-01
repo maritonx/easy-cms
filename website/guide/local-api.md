@@ -120,6 +120,30 @@ Operators: `equals`, `not_equals`, `in`, `not_in`, `gt`, `gte`, `lt`, `lte`, `li
 plus `and` / `or`. `not_equals` and `not_in` include empty values. Querying inside a related
 document (`author.name`) is not supported.
 
+### Me, now and today {#where-values}
+
+A value can name who asks or a time instead, and Easy CMS puts it in before the query, so one
+`where` (a saved view, a dashboard widget, a link) shows each user their own documents on the day
+they look:
+
+| Value | |
+|---|---|
+| `'$me'` | The id of the user who asks (`user`, or who is logged in over REST and GraphQL). With no user, `equals` / `in` on it match nothing and `not_equals` / `not_in` leave it out. |
+| `'$now'` | Now. |
+| `'$today'`, `'$startOfWeek'`, `'$startOfMonth'` | Midnight that starts today, this week (Monday) or this month, in the config's `timeZone` (else the server's: often UTC on serverless). |
+
+```ts
+await cms.find('deals', {
+  where: { owner: { equals: '$me' }, closeDate: { gte: '$today', lt: '$startOfMonth' } },
+  user,
+  overrideAccess: false,
+})
+```
+
+They work wherever a `where` does: the Local API, REST, GraphQL, realtime, the admin's views and
+`read` access that returns a `where`. A value that is exactly one of these names can't be matched as
+text; use `like` for that.
+
 ## Transactions
 
 `cms.transaction()` runs several writes as one: they all happen, or none do.

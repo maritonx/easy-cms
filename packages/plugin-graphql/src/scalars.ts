@@ -41,14 +41,23 @@ function isoDate(value: unknown): string {
   throw new GraphQLError(`Not an ISO 8601 date: ${JSON.stringify(value)}`)
 }
 
+/**
+ * Times a filter may name instead of a date (ADR-0078): the server puts them in. Writing one
+ * to a document fails there as an invalid date.
+ */
+const TIME_NAMES = new Set(['$now', '$today', '$startOfWeek', '$startOfMonth'])
+const dateOrName = (value: unknown): string =>
+  typeof value === 'string' && TIME_NAMES.has(value) ? value : isoDate(value)
+
 /** A date and time as an ISO 8601 string, as Easy CMS stores them. */
 export const DateTimeScalar = new GraphQLScalarType({
   name: 'DateTime',
-  description: 'A date and time as an ISO 8601 string, e.g. 2026-10-08T09:30:00.000Z.',
+  description:
+    'A date and time as an ISO 8601 string, e.g. 2026-10-08T09:30:00.000Z. In a filter, also $now, $today, $startOfWeek (Monday) or $startOfMonth, in the time zone of the config.',
   serialize: (value) => (value instanceof Date ? value.toISOString() : value),
-  parseValue: isoDate,
+  parseValue: dateOrName,
   parseLiteral: (node) => {
     if (node.kind !== Kind.STRING) throw new GraphQLError('DateTime must be a string')
-    return isoDate(node.value)
+    return dateOrName(node.value)
   },
 })

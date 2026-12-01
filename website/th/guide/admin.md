@@ -246,10 +246,14 @@ filter, คำค้น, การเรียง, คอลัมน์, จำ
 admin: {
   views: [
     { id: 'to-review', label: 'รอตรวจ', where: { status: { equals: 'draft' } }, sort: '-updatedAt' },
-    { id: 'mine', label: 'ของฉัน', where: { author: { equals: 1 } }, columns: ['author', 'category'] },
+    { id: 'mine', label: 'ของฉัน', where: { author: { equals: '$me' } }, columns: ['author', 'category'] },
+    { id: 'this-week', label: 'สัปดาห์นี้', where: { createdAt: { gte: '$startOfWeek' } } },
   ],
 }
 ```
+
+`'$me'`, `'$today'` และ[ชื่ออื่น ๆ](./local-api#where-values) ทำให้ view เดียวแสดงเอกสารของแต่ละคน ณ วันนี้
+chip ของเงื่อนไขเหล่านี้อ่านว่า "Author เท่ากับ ฉัน" หรือ "Created ตั้งแต่ สัปดาห์นี้" และแผงตัวกรองจะเก็บไว้ตามเดิม
 
 มุมมองเก็บในตารางภายใน `saved-views` หลังอัปเกรดเป็นเวอร์ชันนี้ ให้รัน `easy-cms migrate:create` แล้ว deploy migration
 

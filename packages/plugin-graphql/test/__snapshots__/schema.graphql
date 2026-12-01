@@ -143,7 +143,9 @@ enum UserRole {
   editor
 }
 
-"""A date and time as an ISO 8601 string, e.g. 2026-10-08T09:30:00.000Z."""
+"""
+A date and time as an ISO 8601 string, e.g. 2026-10-08T09:30:00.000Z. In a filter, also $now, $today, $startOfWeek (Monday) or $startOfMonth, in the time zone of the config.
+"""
 scalar DateTime
 
 enum Locale {

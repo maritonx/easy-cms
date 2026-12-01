@@ -32,7 +32,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `workflows` | `WorkflowConfig[]` | `[]` | workflow ที่รันทีละ step เป็นนาทีหรือเป็นวัน: `defineWorkflow({ name, version?, run })` เริ่มด้วย `cms.workflows.start` [Workflows](/th/guide/workflows) |
 | `taskRetentionDays` | `number` | `30` | จำนวนวันที่เก็บ task และการรัน workflow ที่จบแล้ว |
 | `listeners` | `{ events: string[] \| '*', handler(message, { cms }) }[]` | `[]` | รันหลังเกิด event บนเซิร์ฟเวอร์นี้ แบบเดียวกับ `cms.on` plugin ใช้เช่นเพื่อส่งการแจ้งเตือน [Webhooks](/th/guide/webhooks#listening-on-the-server) |
-| `timeZone` | `string` | เขตเวลาของ server | เขตเวลา IANA ของเวลาของวันใน config (`jobs[].at`, `backups.at`) เช่น `Asia/Bangkok` หน้าแอดมินแสดงและรับวันเวลาทั้งหมดตามเขตนี้ ไม่ว่าเบราว์เซอร์จะอยู่เขตไหน [ระบบจัดการ](/th/guide/admin#time-zone) |
+| `timeZone` | `string` | เขตเวลาของ server | เขตเวลา IANA ของเวลาของวันใน config (`jobs[].at`, `backups.at`) เช่น `Asia/Bangkok` หน้าแอดมินแสดงและรับวันเวลาทั้งหมดตามเขตนี้ ไม่ว่าเบราว์เซอร์จะอยู่เขตไหน และ `$today` ใน `where` นับวันตามเขตนี้ [ระบบจัดการ](/th/guide/admin#time-zone) |
 | `localization` | `LocalizationConfig \| false` | — | ดู [localization](#localization) |
 | `routes` | `RoutesConfig` | | ดู [routes](#routes) |
 | `admin` | `AdminConfig` | | ดู [admin](#admin) |

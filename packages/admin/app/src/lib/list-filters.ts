@@ -1,4 +1,5 @@
 import type { AdminField } from '@easy-cms/core'
+import { type MessageKey, t } from './i18n'
 import { findCollection } from './session'
 import { dayOf, dayStart, nextDay } from './time-zone'
 
@@ -189,6 +190,48 @@ export function conditionOf(
   return { field, ops }
 }
 
+/** Values the server puts in (ADR-0078, #526): the user who looks, and times of the day. */
+export const WHERE_NAMES = ['$me', '$now', '$today', '$startOfWeek', '$startOfMonth'] as const
+export type WhereName = (typeof WHERE_NAMES)[number]
+export const isWhereName = (value: unknown): value is WhereName =>
+  typeof value === 'string' && (WHERE_NAMES as readonly string[]).includes(value)
+
+/**
+ * Whether a condition names one of them, e.g. a config view's "mine" (`$me`) or "from today"
+ * (`$today`): the panel can't edit it (no date stands for "today"), so it keeps it as it is.
+ */
+export const namesValues = (condition: Condition): boolean =>
+  Object.values(condition.ops).some(
+    (v) => isWhereName(v) || (Array.isArray(v) && v.some(isWhereName)),
+  )
+
+const NAMED_OPS: Record<string, MessageKey> = {
+  equals: 'filter.op.equals',
+  not_equals: 'filter.op.notEquals',
+  in: 'filter.op.anyOf',
+  not_in: 'filter.op.noneOf',
+  gt: 'filter.op.after',
+  gte: 'filter.op.from',
+  lt: 'filter.op.before',
+  lte: 'filter.op.until',
+}
+
+/** A condition with names in words, after its field's name: "is me", "from today". */
+export function namedText(condition: Condition): string {
+  const word = (v: unknown) =>
+    v === '$me'
+      ? t('filter.me')
+      : isWhereName(v)
+        ? t(`filter.when.${v as Exclude<WhereName, '$me'>}`)
+        : String(v)
+  return Object.entries(condition.ops)
+    .map(([op, v]) => {
+      const key = NAMED_OPS[op]
+      return `${key ? t(key) : op} ${Array.isArray(v) ? v.map(word).join(', ') : word(v)}`
+    })
+    .join(', ')
+}
+
 /** How the panel shows a condition again: its operator and values. */
 export function readCondition(
   condition: Condition,
@@ -196,6 +239,7 @@ export function readCondition(
   timeZone?: string,
 ): { op: FilterOp; values: string[] } | null {
   const { ops } = condition
+  if (namesValues(condition)) return null
   const keys = Object.keys(ops).sort().join(',')
   const text = (v: unknown) => String(v)
   const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : String(v).split(','))

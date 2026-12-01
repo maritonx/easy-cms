@@ -307,6 +307,23 @@ describe('reading', () => {
     expect(byCategory.data?.posts.totalDocs).toBe(6)
   })
 
+  it('takes $today, $startOfMonth and $now in date filters, as variables too (#526)', async () => {
+    const all = await cms.count('posts', { locale: 'en' })
+    const today = await gql('{ posts(where: { createdAt: { gte: "$today" } }) { totalDocs } }')
+    expect(today.errors).toBeUndefined()
+    expect(today.data?.posts.totalDocs).toBe(all)
+    const before = await gql(
+      'query ($d: DateTime) { posts(where: { createdAt: { lt: $d } }) { totalDocs } }',
+      { d: '$startOfMonth' },
+    )
+    expect(before.data?.posts.totalDocs).toBe(0)
+    // Compared as dates, not as the text "$now" (which every ISO date sorts after).
+    const sinceNow = await gql('{ posts(where: { createdAt: { lt: "$now" } }) { totalDocs } }')
+    expect(sinceNow.data?.posts.totalDocs).toBe(all)
+    const bad = await gql('{ posts(where: { createdAt: { gte: "$tomorrow" } }) { totalDocs } }')
+    expect(bad.errors?.[0]?.message).toMatch(/Not an ISO 8601 date/)
+  })
+
   it('loads relationships in one query per collection, however many documents', async () => {
     const calls: string[] = []
     const find = cms.db.find.bind(cms.db)
