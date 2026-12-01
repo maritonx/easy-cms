@@ -125,6 +125,9 @@ the side panel shows the state history: each transition, who made it and when.
 With `admin: { board: { groupBy: 'state' } }` the list gets a [board](./admin#board): a column per
 state, and dragging a card makes the transition to that column.
 
+To check a machine before you run it, paste the config into [Studio](./studio#state-machine): it
+draws the states and transitions, and warns about a state nothing leads to or nothing leaves.
+
 ## Effects
 
 `effect` runs once the transition has committed, never for one that rolled back. It is recorded

@@ -79,6 +79,13 @@ editor (index.html)                       sandbox (sandbox.html, its own origin 
   `<role>@studio.easycms.dev`) and signs each in; the bar's select picks whose session token the
   Service Worker's requests carry, and the admin reloads its session on the same page. A role the
   new config drops falls back to admin.
+- **State machines** (#515): the sandbox sends each collection's `stateMachine` as data
+  (`stateGraph` of `@easy-cms/core/state-diagram`, with its warnings: unreachable states, non-final
+  states with no way out) with every config that runs; the editor lays it out with the same
+  module's `layoutStateGraph` (shared with the admin, so both look alike) and draws it as SVG
+  under the code (`editor/diagram.ts`). Read only: a state or transition goes to its key in the
+  code (`editor/locate.ts`, after the collection's `slug`); a config that fails keeps the last
+  drawing, as it keeps the last admin.
 - **No environment variables:** `process.env` is empty; a config without a 32-character secret
   gets Studio's own.
 
@@ -93,7 +100,7 @@ site's Caddyfile imports. The workflow is skipped until `STUDIO_ORIGIN` is set.
 |---|---|
 | `STUDIO_ORIGIN` | `https://studio.easycms.dev`: the editor |
 | `SANDBOX_ORIGIN` | `https://sandbox.easycms.dev`: the only page the editor frames, framed by nothing else |
-| `UMAMI_SRC`, `UMAMI_WEBSITE_ID` | Umami (optional): `studio-edit`, `studio-share`, `studio-copy-command`, `studio-copy-config`, `studio-open-link`, `studio-expand`, `studio-template` (with the template, and `from`: dialog or link), `studio-reset`, `studio-view-as` (`role`: admin or other, never the role's name); `studio-share` says `from`: button or shortcut |
+| `UMAMI_SRC`, `UMAMI_WEBSITE_ID` | Umami (optional): `studio-edit`, `studio-share`, `studio-copy-command`, `studio-copy-config`, `studio-open-link`, `studio-expand`, `studio-template` (with the template, and `from`: dialog or link), `studio-reset`, `studio-view-as` (`role`: admin or other, never the role's name), `studio-diagram-go` (`kind`: state or transition); `studio-share` says `from`: button or shortcut |
 | `ANALYTICS_ORIGINS` | where Umami's script loads from and sends to, comma-separated, for the editor's CSP |
 
 Secrets: `DEPLOY_HOST`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`, as in the site's repository.

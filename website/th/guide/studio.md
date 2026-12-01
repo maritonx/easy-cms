@@ -21,7 +21,7 @@ Studio เปิดมาด้วย Blog ปุ่ม **Templates** ในแ�
 | Company website | หน้าเว็บที่จัดจาก block, global, plugin SEO | [`?template=company`](https://studio.easycms.dev/?template=company) |
 | Online shop | สินค้า ลูกค้า และคำสั่งซื้อพร้อมรายการ (array, relationship) | [`?template=shop`](https://studio.easycms.dev/?template=shop) |
 | Booking | บริการ พนักงาน และการจองที่ใครก็จองได้แต่เฉพาะพนักงานที่เห็น | [`?template=booking`](https://studio.easycms.dev/?template=booking) |
-| CRM | บริษัท ผู้ติดต่อ และดีลตามขั้นตอนการขาย | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
+| CRM | บริษัท ผู้ติดต่อ และดีลตามขั้นตอนการขาย ([state machine](./state-machines) บนบอร์ด) | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
 | Job board | ตำแหน่งงานและใบสมัคร พร้อมกฎสิทธิ์ | [`?template=jobs`](https://studio.easycms.dev/?template=jobs) |
 | Restaurant | เมนูภาษาไทยและอังกฤษ ([หลายภาษา](./localization)) | [`?template=restaurant`](https://studio.easycms.dev/?template=restaurant) |
 | Online courses | คอร์ส บทเรียน ผู้สอน และผู้เรียน (has many) | [`?template=courses`](https://studio.easycms.dev/?template=courses) |
@@ -45,6 +45,17 @@ editor รู้จัก type ทั้งหมดของ Easy CMS มีค
 ช่อง **View as** ในแถบด้านบนแสดงหน้า admin ในฐานะผู้ใช้ของแต่ละ role ใน config (`auth.roles` ค่าเริ่มต้นคือ Admin
 และ Editor บวก role ที่คุณเพิ่ม) สลับแล้วอยู่หน้าเดิม จึงเห็นผลของกฎสิทธิ์ในมุมของแต่ละ role ได้ทันที เช่น collection
 ที่ให้แค่ admin สร้าง จะไม่มีปุ่ม **Create new** เมื่อดูเป็น Editor ดู [กำหนดสิทธิ์](./access-control)
+
+## ดูแผนภาพ state machine {#state-machine}
+
+collection ที่มี [`stateMachine`](./state-machines) จะมีแผง **State machine** ใต้โค้ด วาดจาก config ที่รันอยู่และวาดใหม่ทุกครั้งที่แก้
+แสดงสถานะ (สถานะเริ่มต้นมีจุดชี้เข้า สถานะ final มีกรอบสองชั้น และมีรูปกุญแจที่สถานะซึ่งล็อก field) และเส้นของแต่ละ transition
+ที่มี `[access]` หรือ `[guard]` กำกับเมื่อโค้ดของ transition นั้นตัดสินว่าใครทำได้หรือทำได้เมื่อไหร่ ลองดูได้ที่ดีลของเทมเพลต CRM
+
+- **มีคำเตือน** สำหรับสถานะที่ไม่มี transition ไหนพาไปถึงจากสถานะเริ่มต้น และสถานะที่ไม่ใช่ `final` แต่ไม่มี transition ออก
+  คำเตือนแสดงในแผงพร้อมจำนวน
+- **อ่านอย่างเดียว:** คลิกสถานะหรือ transition (หรือกด Enter) เพื่อไปที่ key ของมันในโค้ด แล้วแก้ที่นั่น
+  ถ้ามีหลาย state machine เลือก collection ในแผงได้
 
 ## แชร์ และนำไปใช้ในโปรเจกต์ {#share}
 

@@ -24,7 +24,7 @@ sample data of its own:
 | Company website | Pages laid out from blocks, a global, the SEO plugin | [`?template=company`](https://studio.easycms.dev/?template=company) |
 | Online shop | Products, customers, orders with their lines (arrays, relationships) | [`?template=shop`](https://studio.easycms.dev/?template=shop) |
 | Booking | Services, staff, bookings anyone may make and only staff see | [`?template=booking`](https://studio.easycms.dev/?template=booking) |
-| CRM | Companies, contacts, deals through a pipeline | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
+| CRM | Companies, contacts, deals through a pipeline ([state machine](./state-machines) on a board) | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
 | Job board | Positions and applications, with access rules | [`?template=jobs`](https://studio.easycms.dev/?template=jobs) |
 | Restaurant | A menu in Thai and English ([localization](./localization)) | [`?template=restaurant`](https://studio.easycms.dev/?template=restaurant) |
 | Online courses | Courses, lessons, instructors, students (has many) | [`?template=courses`](https://studio.easycms.dev/?template=courses) |
@@ -52,6 +52,19 @@ The editor knows every Easy CMS type: completions, and errors under what's wrong
 Admin and Editor by default, and any you add). Switching keeps the page you're on, so an access
 rule shows as each role meets it: a collection only admins may create in has no **Create new**
 for an Editor. See [access control](./access-control).
+
+## See a state machine drawn {#state-machine}
+
+A collection with a [`stateMachine`](./state-machines) gets a **State machine** panel under the
+code, drawn from the config that runs and drawn again after each edit: its states (the initial one
+with the dot, final ones with a double border, a lock where a state locks fields) and a line for
+each transition, marked `[access]` or `[guard]` when its code decides who may make it or when.
+The CRM template's deals show it.
+
+- **It warns** about a state no transition leads to from the initial one, and a state no
+  transition leaves that isn't `final`; the warnings show in the panel, with a count.
+- **It is read only:** clicking a state or transition (or Enter on it) goes to its key in the
+  code, where you change it. With several state machines, pick the collection in the panel.
 
 ## Share it, and take it into a project {#share}
 

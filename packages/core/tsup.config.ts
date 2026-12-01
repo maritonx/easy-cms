@@ -8,6 +8,7 @@ const entry = [
   'src/index.ts',
   'src/live-preview.ts',
   'src/conditions.ts',
+  'src/state-diagram.ts',
   'src/plugin.ts',
   'src/internal.ts',
   'src/client.ts',

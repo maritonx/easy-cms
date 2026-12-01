@@ -4,12 +4,14 @@
  * a time: core's request context in browsers follows one request at a time.
  */
 import { type Config, createEasyCMS, createRestHandler } from '@easy-cms/core'
+import { stateGraph } from '@easy-cms/core/state-diagram'
 import { dropMemoryDatabase } from '@easy-cms/db-memory'
 import {
   ADMIN_PATH,
   type ApiRequest,
   type ApiResponse,
   type ConfigMessage,
+  type StudioMachine,
   studioOrigin,
   type ThemeMode,
   type ToEditor,
@@ -118,6 +120,7 @@ async function start({ code, template, fresh }: ConfigMessage) {
     const previous = current
     current = { cms, handle: createRestHandler(cms), tokens }
     tell({ type: 'studio:roles', roles: [...tokens.keys()], current: viewAs })
+    tell({ type: 'studio:machines', machines: machinesOf(cms) })
     await previous?.cms.destroy()
   } catch (error) {
     await cms.destroy().catch(() => {})
@@ -126,6 +129,23 @@ async function start({ code, template, fresh }: ConfigMessage) {
   }
   showAdmin()
   tell({ type: 'studio:status', state: 'ok' })
+}
+
+/** The collections with a state machine, as the editor's diagram draws them (#515). */
+function machinesOf(cms: Cms): StudioMachine[] {
+  return cms.config.collections.flatMap((collection) => {
+    if (!collection.stateMachine) return []
+    const label =
+      collection.labels?.plural ??
+      collection.slug.charAt(0).toUpperCase() + collection.slug.slice(1).replace(/[-_]/g, ' ')
+    return [
+      {
+        collection: collection.slug,
+        label: typeof label === 'string' ? label : (Object.values(label)[0] ?? collection.slug),
+        graph: stateGraph(collection.stateMachine),
+      },
+    ]
+  })
 }
 
 /** Views the admin as another role: the admin loads the session again, on the same page. */

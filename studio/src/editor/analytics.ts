@@ -13,6 +13,7 @@ type Event =
   | 'studio-template'
   | 'studio-reset'
   | 'studio-view-as'
+  | 'studio-diagram-go'
 
 const src = import.meta.env.VITE_UMAMI_SRC
 const websiteId = import.meta.env.VITE_UMAMI_WEBSITE_ID

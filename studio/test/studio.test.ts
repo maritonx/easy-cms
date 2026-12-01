@@ -588,3 +588,102 @@ export default defineConfig({
     await page.context().close()
   })
 })
+
+describe('State machine diagram (#515)', () => {
+  let page: Page
+  const machines = () => page.locator('#machines')
+  const edges = () => page.locator('#machines .edge')
+  const warnings = () => page.locator('#machines-warnings li')
+  const cursorLine = async () =>
+    Number(
+      (
+        await page.evaluate(() =>
+          (globalThis as unknown as { studio: { cursor(): string } }).studio.cursor(),
+        )
+      ).split(':')[0],
+    )
+  /** The line (from 1) of the first line of the code matching `pattern`. */
+  const lineOf = async (pattern: RegExp) =>
+    (await getCode(page)).split('\n').findIndex((line) => pattern.test(line)) + 1
+
+  it('draws the CRM template’s pipeline from its stateMachine', async () => {
+    page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+    await page.goto(`${base}/?template=crm`)
+    await expect.poll(() => status(page).textContent(), { timeout: 60_000 }).toBe('Up to date')
+    await expect.poll(() => machines().isVisible(), { timeout: 30_000 }).toBe(true)
+    expect(await page.locator('#machines-title').textContent()).toBe('State machine · Deals')
+    expect(
+      await page
+        .locator('#machines .state')
+        .evaluateAll((nodes) =>
+          nodes.map((n) => (n as unknown as { dataset: { state: string } }).dataset.state),
+        ),
+    ).toEqual(['lead', 'qualified', 'proposal', 'won', 'lost'])
+    expect(await page.locator('#machines .state[data-initial]').getAttribute('data-state')).toBe(
+      'lead',
+    )
+    expect(await page.locator('#machines .state[data-final]').getAttribute('data-state')).toBe(
+      'won',
+    )
+    // One edge per transition and state it leaves: `lose` leaves three.
+    expect(await edges().count()).toBe(7)
+    expect(
+      await page.locator('#machines .edge[data-transition="propose"]').textContent(),
+    ).toContain('Propose [guard]')
+    expect(await page.locator('#machines-count').isVisible()).toBe(false)
+    expect(await warnings().count()).toBe(0)
+  })
+
+  it('warns about a state added in the code that nothing leads to', async () => {
+    await setCode(
+      page,
+      (await getCode(page)).replace('lost: {},', 'lost: {},\n          archived: { final: true },'),
+    )
+    await expect.poll(() => warnings().count(), { timeout: 60_000 }).toBe(1)
+    expect(await warnings().textContent()).toContain(
+      'No transition leads to "archived" from "lead"',
+    )
+    expect(await page.locator('#machines-count').textContent()).toBe('1')
+    expect(
+      await page.locator('#machines .state[data-state="archived"]').getAttribute('data-warning'),
+    ).toBe('')
+    // The warning goes to the state in the code.
+    await warnings().locator('button').click()
+    expect(await cursorLine()).toBe(await lineOf(/^\s*archived:/))
+  })
+
+  it('adds an edge for a transition added in the code', async () => {
+    await setCode(
+      page,
+      (await getCode(page)).replace(
+        "reopen: { from: 'lost', to: 'lead' },",
+        "reopen: { from: 'lost', to: 'lead' },\n          archive: { from: 'lost', to: 'archived' },",
+      ),
+    )
+    await expect.poll(() => edges().count(), { timeout: 60_000 }).toBe(8)
+    expect(await warnings().count()).toBe(0)
+    expect(await page.locator('#machines .edge[data-transition="archive"]').count()).toBe(1)
+  })
+
+  it('goes to a transition’s and a state’s line in the code', async () => {
+    // By keyboard: a transition is a button.
+    await page.locator('#machines .edge[data-transition="win"]').focus()
+    await page.keyboard.press('Enter')
+    expect(await cursorLine()).toBe(await lineOf(/^\s*win:/))
+    await page.locator('#machines .state[data-state="proposal"]').click()
+    expect(await cursorLine()).toBe(await lineOf(/^\s*proposal:/))
+  })
+
+  it('goes away with the state machine, and leaves the last drawing when the code breaks', async () => {
+    const code = await getCode(page)
+    await setCode(page, code.replace("initial: 'lead',", "initial: 'nowhere',"))
+    await expect.poll(() => status(page).textContent(), { timeout: 60_000 }).toBe('Error')
+    expect(await edges().count()).toBe(8)
+    const start = code.indexOf('      stateMachine: {')
+    const end = code.indexOf('      admin: { board:')
+    await setCode(page, code.slice(0, start) + code.slice(end).replace(/^.*\n/, ''))
+    await expect.poll(() => machines().isVisible(), { timeout: 60_000 }).toBe(false)
+    expect(await status(page).textContent()).toBe('Up to date')
+    await page.context().close()
+  })
+})

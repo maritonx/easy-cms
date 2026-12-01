@@ -47,6 +47,18 @@
         </div>
         <div id="editor" class="editor"></div>
         <div id="error" class="error" role="alert" hidden></div>
+        <details id="machines" class="machines" open hidden>
+          <summary>
+            <span id="machines-title">State machine</span>
+            <span id="machines-count" class="count" hidden></span>
+          </summary>
+          <div class="machines-head">
+            <select id="machines-collection" aria-label="Collection" hidden></select>
+            <span class="machines-hint">Drawn from the code; click a state or transition to go to it.</span>
+          </div>
+          <div id="machines-diagram" class="machines-diagram"></div>
+          <ul id="machines-warnings" class="machines-warnings"></ul>
+        </details>
         <details class="console">
           <summary>Console <span id="console-count">0</span></summary>
           <button id="console-clear" type="button">Clear</button>

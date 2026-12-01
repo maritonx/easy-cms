@@ -187,6 +187,8 @@ dialog .hint {
   display: grid;
   /* The code's width is the divider's (main.ts sets --code-width), else two fifths. */
   grid-template-columns: var(--code-width, minmax(360px, 2fr)) auto 3fr;
+  /* The row is the window's height: the code pane's panels never push it taller. */
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
 /* Dragging: the selection would follow the pointer. */
@@ -246,6 +248,149 @@ dialog .hint {
   white-space: pre-wrap;
   max-height: 30%;
   overflow: auto;
+}
+/* The State machine panel (#515): drawn from the code that runs; parts go to their code. */
+.machines {
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  max-height: 45%;
+  overflow: auto;
+  flex: none;
+}
+.machines summary {
+  padding: 6px 16px;
+  cursor: pointer;
+  color: var(--muted);
+}
+.machines .count[hidden] {
+  display: none;
+}
+.machines .count {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--busy);
+  color: var(--panel);
+  font-weight: 600;
+}
+.machines-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px 4px;
+  color: var(--muted);
+}
+.machines-head select {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--control-line);
+  border-radius: 6px;
+  padding: 2px 6px;
+}
+.machines-diagram {
+  padding: 4px 16px 8px;
+  /* A narrow code pane: the drawing shrinks to a size still read, then scrolls sideways. */
+  overflow-x: auto;
+}
+.diagram {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 280px;
+  font-size: 12px;
+  font-family: inherit;
+}
+.diagram text {
+  text-anchor: middle;
+  dominant-baseline: central;
+  fill: var(--text);
+}
+.diagram .start circle,
+.diagram .arrowhead {
+  fill: var(--muted);
+}
+.diagram .start path,
+.diagram .line {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.5;
+}
+.diagram .hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 12;
+}
+.diagram .label rect {
+  fill: var(--panel);
+}
+.diagram .label .marks {
+  fill: var(--muted);
+}
+.diagram .state rect {
+  fill: var(--bg);
+  stroke: var(--control-line);
+  stroke-width: 1.5;
+}
+.diagram .state[data-initial] > rect:first-child {
+  stroke: var(--accent);
+  stroke-width: 2;
+}
+.diagram .state .inner {
+  fill: none;
+}
+.diagram .state[data-warning] > rect:first-child {
+  stroke: var(--busy);
+  stroke-dasharray: 5 3;
+}
+.diagram .glyph {
+  color: var(--muted);
+}
+.diagram .state[data-warning] .glyph:last-of-type {
+  color: var(--busy);
+}
+.diagram [role="button"] {
+  cursor: pointer;
+  outline: none;
+}
+.diagram .edge:hover .line,
+.diagram .edge:focus-visible .line {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.diagram .edge:focus-visible .label rect,
+.diagram .state:focus-visible > rect:first-child {
+  stroke: var(--accent);
+  stroke-width: 2.5;
+}
+.diagram .state:hover > rect:first-child {
+  stroke: var(--accent);
+}
+.machines-warnings {
+  margin: 0;
+  padding: 0 16px 8px;
+  list-style: none;
+}
+.machines-warnings button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  color: var(--busy);
+  background: none;
+  border: 0;
+  padding: 2px 0;
+  cursor: pointer;
+  text-align: left;
+}
+.machines-warnings button:hover {
+  text-decoration: underline;
+}
+.machines-warnings svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
 }
 .console {
   border-top: 1px solid var(--line);

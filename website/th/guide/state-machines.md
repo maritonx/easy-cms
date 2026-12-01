@@ -116,6 +116,9 @@ const history = await cms.transitionHistory('expenses', id) // ใหม่ส�
 
 ถ้าตั้ง `admin: { board: { groupBy: 'state' } }` หน้ารายการจะมี[บอร์ด](./admin#board): คอลัมน์ละหนึ่งสถานะ และการลากการ์ดคือการทำ transition ไปคอลัมน์นั้น
 
+ถ้าอยากตรวจ state machine ก่อนรันจริง วาง config ลงใน [Studio](./studio#state-machine) แล้วจะเห็นแผนภาพสถานะและ transition
+พร้อมคำเตือนเมื่อมีสถานะที่ไปไม่ถึงหรือออกไม่ได้
+
 ## Effect {#effects}
 
 `effect` รันเมื่อ transition commit แล้วเท่านั้น ไม่รันถ้า rollback บันทึกไว้คู่กับ transition และ `runJobs`
