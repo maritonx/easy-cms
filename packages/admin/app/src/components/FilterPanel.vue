@@ -10,6 +10,7 @@ import {
   type FilterField,
   type FilterOp,
   kindOf,
+  namesValues,
   OPS,
   readCondition,
   relationOf,
@@ -54,7 +55,8 @@ const kindAt = (path: string) => {
   return field ? kindOf(field.field) : null
 }
 /** The conditions this panel edits. */
-const own = computed(() => props.conditions.filter((c) => fieldOf(c.field)))
+// Conditions with `$me` or `$today` stay as they are (they mean "now", not a date to pick).
+const own = computed(() => props.conditions.filter((c) => fieldOf(c.field) && !namesValues(c)))
 
 const fieldLabel = (f: FilterField) =>
   f.trail.map((part) => label(part.label, humanize(part.name))).join(' › ')
@@ -190,7 +192,7 @@ async function apply() {
     return
   }
   const made = rows.value.map(conditionAt).filter((c): c is Condition => c !== null)
-  const others = props.conditions.filter((c) => !fieldOf(c.field))
+  const others = props.conditions.filter((c) => !fieldOf(c.field) || namesValues(c))
   emit('apply', [...others, ...made])
   close()
 }

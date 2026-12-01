@@ -102,3 +102,23 @@ export function dueAt(
 export function nextAt(at: string, every: number, lastRun: string, zone?: string): Date {
   return nextSlot(new Date(Date.parse(lastRun) + (every * 1000 - DAY)), at, zone)
 }
+
+/**
+ * Midnight that starts the day, week (Monday) or month `now` is in, in `zone` (else the
+ * server's): what `$today`, `$startOfWeek` and `$startOfMonth` stand for in a `where`.
+ */
+export function startOf(unit: 'day' | 'week' | 'month', now: Date, zone?: string): Date {
+  if (!zone) {
+    const start = new Date(now)
+    start.setHours(0, 0, 0, 0)
+    if (unit === 'week') start.setDate(start.getDate() - ((start.getDay() + 6) % 7))
+    if (unit === 'month') start.setDate(1)
+    return start
+  }
+  const wall = wallClock(now.getTime(), zone)
+  let midnight = wall - (wall % DAY)
+  const day = new Date(midnight)
+  if (unit === 'week') midnight -= ((day.getUTCDay() + 6) % 7) * DAY
+  if (unit === 'month') midnight = Date.UTC(day.getUTCFullYear(), day.getUTCMonth(), 1)
+  return new Date(instantOf(midnight, zone))
+}

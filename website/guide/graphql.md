@@ -98,7 +98,9 @@ Every field can be `null`, except `id`, `createdAt` and `updatedAt`: a field may
 
 `where` is typed for each collection, with the operators of [REST](./rest-api#collections):
 `equals`, `not_equals`, `in`, `not_in`, `like`, `exists`, and `gt`, `gte`, `lt`, `lte` for
-numbers and dates. Combine with `AND` and `OR`; fields in a group are nested.
+numbers and dates. Combine with `AND` and `OR`; fields in a group are nested. IDs take `"$me"`
+and dates `"$now"`, `"$today"`, `"$startOfWeek"` or `"$startOfMonth"`
+([Me, now and today](./local-api#where-values)).
 
 ```graphql
 posts(where: {

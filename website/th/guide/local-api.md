@@ -116,6 +116,28 @@ cursor ไม่ได้
 และ `and` / `or` โดย `not_equals` และ `not_in` จะรวมค่าว่างด้วย ยังไม่รองรับการ query ภายใน
 เอกสารที่เชื่อมโยงกัน (`author.name`)
 
+### ฉัน ตอนนี้ และวันนี้ {#where-values}
+
+ค่าในเงื่อนไขอ้างถึงผู้ที่ค้นหาหรือเวลาแทนได้ แล้ว Easy CMS จะใส่ค่าจริงให้ก่อน query `where` เดียว (view ที่บันทึกไว้ widget บน dashboard
+หรือลิงก์) จึงแสดงเอกสารของผู้ใช้แต่ละคนในวันที่เขาเปิดดู:
+
+| ค่า | |
+|---|---|
+| `'$me'` | id ของผู้ที่ค้นหา (`user` หรือผู้ที่ login ผ่าน REST และ GraphQL) ถ้าไม่มีผู้ใช้ `equals` / `in` จะไม่ตรงกับเอกสารใด และ `not_equals` / `not_in` จะถูกข้าม |
+| `'$now'` | ตอนนี้ |
+| `'$today'`, `'$startOfWeek'`, `'$startOfMonth'` | เที่ยงคืนต้นวันนี้ ต้นสัปดาห์นี้ (วันจันทร์) หรือต้นเดือนนี้ ตาม `timeZone` ของ config (ถ้าไม่ตั้งใช้ของ server ซึ่งบน serverless มักเป็น UTC) |
+
+```ts
+await cms.find('deals', {
+  where: { owner: { equals: '$me' }, closeDate: { gte: '$today', lt: '$startOfMonth' } },
+  user,
+  overrideAccess: false,
+})
+```
+
+ใช้ได้ทุกที่ที่รับ `where`: Local API, REST, GraphQL, realtime, view ของแอดมิน และ access แบบ `read` ที่คืน `where`
+ค่าที่ตรงกับชื่อเหล่านี้ทุกตัวอักษรจะค้นเป็นข้อความตรง ๆ ไม่ได้ ให้ใช้ `like` แทน
+
 ## Transaction {#transactions}
 
 `cms.transaction()` รันการเขียนหลายครั้งเป็นก้อนเดียว: เกิดทั้งหมด หรือไม่เกิดเลย

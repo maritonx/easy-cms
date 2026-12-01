@@ -18,7 +18,7 @@ to apply them, as the REST API does.
 | `locale` | reads and writes | A content locale, or `'all'` for `{ [locale]: value }`. Default: the default locale. |
 | `draft` | reads | Include drafts. Default: published documents only. |
 | `fallbackLocale` | reads | Use the default locale's value when a value is empty. Default `localization.fallback`. |
-| `where` | `find`, `count` | Filter: `{ field: { equals, not_equals, in, not_in, gt, gte, lt, lte, like, exists } }`, with `and` / `or`. |
+| `where` | `find`, `count` | Filter: `{ field: { equals, not_equals, in, not_in, gt, gte, lt, lte, like, exists } }`, with `and` / `or`. Values may be `'$me'`, `'$now'`, `'$today'`, `'$startOfWeek'` or `'$startOfMonth'` ([Me, now and today](/guide/local-api#where-values)). |
 | `sort` | `find` | Field path; `-` for descending. Default `-createdAt`. |
 | `limit` | `find` | Default 10; `0` returns every match. |
 | `page` | `find` | 1-based. Default 1. |

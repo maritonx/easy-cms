@@ -34,7 +34,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `workflows` | `WorkflowConfig[]` | `[]` | Durable workflows, run step by step over minutes or days: `defineWorkflow({ name, version?, run })`, started with `cms.workflows.start`. [Workflows](/guide/workflows) |
 | `taskRetentionDays` | `number` | `30` | Days finished tasks and workflow runs are kept. |
 | `listeners` | `{ events: string[] \| '*', handler(message, { cms }) }[]` | `[]` | Run after events on this server, as `cms.on` does; plugins use it, e.g. to send a notification. [Webhooks](/guide/webhooks#listening-on-the-server) |
-| `timeZone` | `string` | the server's | IANA time zone of times of day in the config (`jobs[].at`, `backups.at`), e.g. `Asia/Bangkok`. The admin shows and takes every date in it, whatever the browser's zone. [The admin](/guide/admin#time-zone) |
+| `timeZone` | `string` | the server's | IANA time zone of times of day in the config (`jobs[].at`, `backups.at`), e.g. `Asia/Bangkok`. The admin shows and takes every date in it, whatever the browser's zone, and `$today` in a `where` starts in it. [The admin](/guide/admin#time-zone) |
 | `localization` | `LocalizationConfig \| false` | — | See [localization](#localization). |
 | `routes` | `RoutesConfig` | | See [routes](#routes). |
 | `admin` | `AdminConfig` | | See [admin](#admin). |

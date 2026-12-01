@@ -186,6 +186,7 @@ import {
   type WebhookQueue,
   Webhooks,
 } from './webhooks.js'
+import { resolveWhereValues } from './where-values.js'
 import { Workflows, type WorkflowsOfConfig } from './workflows.js'
 
 type Data = Record<string, unknown>
@@ -3994,9 +3995,12 @@ export class EasyCMS<C extends Config = Config> {
 
   /** The query constraint read access adds, or `undefined` when there is none. Throws when denied. */
   private async readWhere(config: CollectionConfig, guard: Guard, where: Where | undefined) {
+    // `$me`, `$today`… as this user, now (ADR-0078), in the caller's where and access's.
+    const values = (w: Where | undefined) =>
+      resolveWhereValues(w, { user: guard.user, timeZone: this.config.timeZone })
     if (!guard.enforce) {
       checkVirtualQuery(config, wherePaths(where))
-      return where
+      return values(where)
     }
     const own = await this.checkGrant(guard, { collection: config.slug }, 'read')
     const access = await evaluateAccess(config.access?.read, {
@@ -4005,7 +4009,7 @@ export class EasyCMS<C extends Config = Config> {
     })
     if (access === false) throw deny(guard.user)
     await this.checkQueryFields(config, guard, where)
-    return andWhere(andWhere(where, access), own)
+    return values(andWhere(andWhere(where, access), own))
   }
 
   /**

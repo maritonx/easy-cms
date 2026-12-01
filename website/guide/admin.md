@@ -272,10 +272,15 @@ Views from the config come first, for everyone, and can't be changed in the admi
 admin: {
   views: [
     { id: 'to-review', label: 'To review', where: { status: { equals: 'draft' } }, sort: '-updatedAt' },
-    { id: 'mine', label: 'Mine', where: { author: { equals: 1 } }, columns: ['author', 'category'] },
+    { id: 'mine', label: 'Mine', where: { author: { equals: '$me' } }, columns: ['author', 'category'] },
+    { id: 'this-week', label: 'This week', where: { createdAt: { gte: '$startOfWeek' } } },
   ],
 }
 ```
+
+`'$me'`, `'$today'` and the other [names](./local-api#where-values) make one view show each user
+their own documents, today. Their chips read "Author is me" and "Created from this week"; the
+filter panel leaves them as they are.
 
 Views are kept in the internal `saved-views` table: after upgrading to this version, run
 `easy-cms migrate:create` and deploy the migration.

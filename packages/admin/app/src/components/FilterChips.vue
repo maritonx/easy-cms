@@ -8,6 +8,8 @@ import {
   type FilterField,
   type FilterKind,
   kindOf,
+  namedText,
+  namesValues,
   readCondition,
   relationOf,
 } from '../lib/list-filters'
@@ -62,6 +64,7 @@ function text(condition: Condition): string {
         .join(' › ')
     : humanize(condition.field)
   const kind = field ? kindOf(field) : null
+  if (namesValues(condition)) return `${name} ${namedText(condition)}`
   const read = kind ? readCondition(condition, kind, props.timeZone) : null
   if (!field || !kind || !read)
     return `${name}: ${Object.values(condition.ops).map(String).join(', ')}`
