@@ -2487,7 +2487,8 @@ test.describe('logged in as admin', () => {
     // Under Settings in the menu, edited in a drawer.
     await page.goto('/admin/')
     await fromMenu(page, 'Settings', 'Redirects', true)
-    await page.getByRole('link', { name: 'New Redirect' }).click()
+    // The list's button, once the list is there: the menu has a "+" with the same name.
+    await page.getByRole('main').getByRole('link', { name: 'New Redirect' }).click()
     const drawer = page.getByRole('dialog', { name: 'Create Redirect' })
     await drawer.getByRole('textbox', { name: 'From', exact: true }).fill('/old-page/')
     await drawer.getByRole('textbox', { name: 'To (address)' }).fill('/posts/plugins-work')
@@ -2833,7 +2834,8 @@ test.describe('logged in as admin', () => {
   }) => {
     // Categories open in a panel over their list (editIn: 'drawer').
     await page.goto('/admin/collections/categories')
-    await page.getByRole('link', { name: 'New Category' }).click()
+    // The list's button, once the list is there: the menu has a "+" with the same name.
+    await page.getByRole('main').getByRole('link', { name: 'New Category' }).click()
     const drawer = page.getByRole('dialog', { name: 'Create Category' })
     await drawer.getByLabel('Name').fill('Recipes')
     // A field type from a package (@easy-cms/fields): a color from the suggested ones.
