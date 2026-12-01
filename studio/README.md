@@ -80,6 +80,10 @@ editor (index.html)                       sandbox (sandbox.html, its own origin 
   `<role>@studio.easycms.dev`) and signs each in; the bar's select picks whose session token the
   Service Worker's requests carry, and the admin reloads its session on the same page. A role the
   new config drops falls back to admin.
+- **The admin's switcher** (`admin.switcher`, e.g. the tenant): browsers keep cookies off the
+  requests a Service Worker sees, and off a `Request` made in a page, so the sandbox reads the one
+  cookie the switcher names (the admin sets it on the sandbox's origin) and hands it to the CMS
+  with the request. No other cookie goes along: the admin is signed in with the token.
 - **State machines** (#515): the sandbox sends each collection's `stateMachine` as data
   (`stateGraph` of `@easy-cms/core/state-diagram`, with its warnings: unreachable states, non-final
   states with no way out) with every config that runs; the editor lays it out with the same
