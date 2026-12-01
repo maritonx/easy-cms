@@ -27,7 +27,7 @@ production run `easy-cms migrate:create api-keys` and deploy the migration.
 
 ## Create a key
 
-1. In the admin, open **Settings → API keys** and press **Create new**.
+1. In the admin, open **Settings → API keys** and press **New API key**.
 2. Give it a name that says who uses it ("Newsletter importer", "Claude").
 3. Tick what it may do, per collection and global. Ticking create, update, delete or publish
    also ticks read.

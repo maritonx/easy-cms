@@ -110,6 +110,7 @@ export interface AdminConfigLike {
     readonly path: string
     readonly locale: 'en' | 'th'
     readonly brand: NonNullable<AdminHandlerOptions['brand']>
+    readonly messages?: AdminHandlerOptions['messages']
     readonly siteURL: string
   }
   readonly routes: { readonly api: string }
@@ -134,6 +135,7 @@ export function adminHandlerFor(
     apiPath: config.routes.api,
     locale: config.admin.locale,
     brand: config.admin.brand,
+    ...(config.admin.messages ? { messages: config.admin.messages } : {}),
     siteURL: config.admin.siteURL,
     connectSrc: [
       ...(config.upload?.storage?.uploadOrigins ?? []),

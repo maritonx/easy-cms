@@ -1,4 +1,4 @@
-import { ref } from 'vue'
+import { ref, shallowRef } from 'vue'
 import { settings } from './settings'
 import { adminTimeZone } from './time-zone'
 
@@ -9,7 +9,7 @@ const en = {
   'nav.dashboard': 'Dashboard',
   'nav.collections': 'Content',
   'nav.globals': 'Settings',
-  'app.subtitle': 'Content admin',
+  'app.subtitle': 'Admin',
   'nav.account': 'Account',
   'nav.logout': 'Log out',
   'nav.language': 'ภาษาไทย',
@@ -102,7 +102,7 @@ const en = {
   'setup.name': 'Name',
   'setup.submit': 'Create admin',
   'dashboard.documents': '{count} documents',
-  'list.new': 'Create new',
+  'list.new': 'New {label}',
   'list.count': '{count} items',
   'list.countOne': '1 item',
   'list.createFirst': 'Create the first one',
@@ -249,7 +249,9 @@ const en = {
   'edit.lastSaved': 'Last saved',
   'edit.unsavedChanges': 'Unsaved changes',
   'edit.manage': 'Manage',
-  'dashboard.subtitle': 'Here is what is happening with your content.',
+  'dashboard.subtitle': 'Here is what is happening.',
+  'dashboard.tiles': 'Overview',
+  'dashboard.version': 'Version',
   'dashboard.recent': 'Recently edited',
   'dashboard.drafts': 'Drafts to review',
   'dashboard.scheduled': 'Scheduled',
@@ -570,7 +572,7 @@ const en = {
     'The config and its plugins add no jobs of their own. Add work that runs on a schedule with jobs in the config:',
   'jobs.howToAdd': 'How to add jobs',
   'jobs.builtIn': 'Built in',
-  'jobs.builtInLead': 'Easy CMS does this with every run of the jobs.',
+  'jobs.builtInLead': 'These run with every run of the jobs.',
   'jobs.builtIn.scheduled': 'Scheduled publishing',
   'jobs.builtIn.scheduled.detail': 'publishes and unpublishes documents at their time',
   'jobs.builtIn.webhooks': 'Webhook retries',
@@ -1491,7 +1493,7 @@ const th: Record<MessageKey, string> = {
   'nav.dashboard': 'แดชบอร์ด',
   'nav.collections': 'เนื้อหา',
   'nav.globals': 'ตั้งค่า',
-  'app.subtitle': 'ระบบจัดการเนื้อหา',
+  'app.subtitle': 'ระบบหลังบ้าน',
   'nav.account': 'บัญชีของฉัน',
   'nav.logout': 'ออกจากระบบ',
   'nav.language': 'English',
@@ -1582,7 +1584,7 @@ const th: Record<MessageKey, string> = {
   'setup.name': 'ชื่อ',
   'setup.submit': 'สร้างผู้ดูแลระบบ',
   'dashboard.documents': '{count} รายการ',
-  'list.new': 'สร้างใหม่',
+  'list.new': 'เพิ่ม{label}',
   'list.count': '{count} รายการ',
   'list.countOne': '1 รายการ',
   'list.createFirst': 'สร้างรายการแรก',
@@ -1727,7 +1729,9 @@ const th: Record<MessageKey, string> = {
   'edit.lastSaved': 'บันทึกล่าสุด',
   'edit.unsavedChanges': 'มีการแก้ไขที่ยังไม่ได้บันทึก',
   'edit.manage': 'จัดการ',
-  'dashboard.subtitle': 'ภาพรวมเนื้อหาของเว็บไซต์',
+  'dashboard.subtitle': 'ภาพรวมของสิ่งที่เกิดขึ้น',
+  'dashboard.tiles': 'ภาพรวม',
+  'dashboard.version': 'เวอร์ชัน',
   'dashboard.recent': 'แก้ไขล่าสุด',
   'dashboard.drafts': 'ฉบับร่างรอตรวจ',
   'dashboard.scheduled': 'ตั้งเวลาไว้',
@@ -2034,7 +2038,7 @@ const th: Record<MessageKey, string> = {
   'jobs.noJobsLead': 'config และ plugin ยังไม่มี job ของตัวเอง เพิ่มงานที่รันตามรอบได้ด้วย jobs ใน config:',
   'jobs.howToAdd': 'วิธีเพิ่ม job',
   'jobs.builtIn': 'งานในตัวระบบ',
-  'jobs.builtInLead': 'Easy CMS ทำงานเหล่านี้ทุกครั้งที่งานเบื้องหลังรัน',
+  'jobs.builtInLead': 'งานเหล่านี้รันทุกครั้งที่งานเบื้องหลังรัน',
   'jobs.builtIn.scheduled': 'การเผยแพร่ตามกำหนดเวลา',
   'jobs.builtIn.scheduled.detail': 'เผยแพร่และยกเลิกเผยแพร่เอกสารตามเวลาที่ตั้งไว้',
   'jobs.builtIn.webhooks': 'ส่ง webhook ซ้ำ',
@@ -2943,8 +2947,24 @@ export function setLocale(next: Locale) {
   }
 }
 
+/** The config's own texts (`admin.messages`, ADR-0078): read before the built-in ones. */
+const custom = shallowRef<Partial<Record<Locale, Readonly<Record<string, string>>>>>({})
+
+/**
+ * Uses the config's texts from now on. Keys the admin doesn't have are left out, with a warning
+ * in the console: the keys may change in any release (outside semver).
+ */
+export function setMessages(next: Partial<Record<Locale, Readonly<Record<string, string>>>> = {}) {
+  const unknown = Object.values(next).flatMap((texts) =>
+    Object.keys(texts ?? {}).filter((key) => !(key in en)),
+  )
+  if (unknown.length)
+    console.warn(`admin.messages: the admin has no message ${[...new Set(unknown)].join(', ')}`)
+  custom.value = next
+}
+
 export function t(key: MessageKey, params: Record<string, string | number> = {}): string {
-  const template = messages[locale.value][key] ?? en[key]
+  const template = custom.value[locale.value]?.[key] ?? messages[locale.value][key] ?? en[key]
   return template.replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? `{${name}}`))
 }
 

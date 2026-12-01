@@ -207,7 +207,7 @@ test.describe('logged in as admin', () => {
     await expect(page.getByRole('status')).toHaveText('Created')
 
     await page.goto('/admin/collections/posts')
-    await page.getByRole('link', { name: 'Create new' }).click()
+    await page.getByRole('link', { name: 'New Post' }).click()
     await expect(page.getByRole('heading', { name: 'Create Post' })).toBeVisible()
 
     // Server-side validation errors appear on the field.
@@ -2486,7 +2486,7 @@ test.describe('logged in as admin', () => {
     // Under Settings in the menu, edited in a drawer.
     await page.goto('/admin/')
     await fromMenu(page, 'Settings', 'Redirects', true)
-    await page.getByRole('link', { name: 'Create new' }).click()
+    await page.getByRole('link', { name: 'New Redirect' }).click()
     const drawer = page.getByRole('dialog', { name: 'Create Redirect' })
     await drawer.getByRole('textbox', { name: 'From', exact: true }).fill('/old-page/')
     await drawer.getByRole('textbox', { name: 'To (address)' }).fill('/posts/plugins-work')
@@ -2832,7 +2832,7 @@ test.describe('logged in as admin', () => {
   }) => {
     // Categories open in a panel over their list (editIn: 'drawer').
     await page.goto('/admin/collections/categories')
-    await page.getByRole('link', { name: 'Create new' }).click()
+    await page.getByRole('link', { name: 'New Category' }).click()
     const drawer = page.getByRole('dialog', { name: 'Create Category' })
     await drawer.getByLabel('Name').fill('Recipes')
     // A field type from a package (@easy-cms/fields): a color from the suggested ones.
@@ -3120,7 +3120,7 @@ test.describe('logged in as editor', () => {
   test('hides actions the editor may not take (FR-ACL-06)', async ({ page }) => {
     await page.goto('/admin/collections/users')
     await expect(page.getByRole('heading', { name: 'Users', exact: true })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Create new' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'New User' })).toHaveCount(0)
 
     await page.getByRole('link', { name: ADMIN.email }).click()
     await expect(page.getByText('You can view but not change this document.')).toBeVisible()

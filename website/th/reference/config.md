@@ -80,6 +80,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `path` | `string` | `/admin` | ตำแหน่งของหน้า admin |
 | `locale` | `'en' \| 'th'` | `en` | ภาษาเริ่มต้นของหน้า admin ก่อนผู้ใช้เลือกเอง |
 | `brand` | `AdminBrand` | `{}` | ดู [brand](#brand) |
+| `messages` | `{ en?, th? }` | `{}` | ข้อความของหน้าแอดมินที่ตั้งเอง แยกตามภาษาและ key เช่น `{ th: { 'dashboard.subtitle': '…' } }` key อยู่นอก semver [คำบนหน้าจอ](/th/guide/admin#words) |
 | `siteURL` | `string` | `/` (Nuxt, Next.js) | เว็บสาธารณะสำหรับปุ่ม "ดูเว็บไซต์": path หรือ URL แบบ `http(s)` |
 | `nav` | `NavGroup[]` | — | กลุ่มของเมนู: `{ id, label, icon?, order?, children? }` children ลึกได้หนึ่งชั้น มีในตัว: `content`, `settings` (`site`, `people`, `system`) [ระบบจัดการ](/th/guide/admin#the-menu) |
 | `commands` | `{ label, href, icon?, keywords? }[]` | — | รายการเพิ่มเติมใน command palette (⌘K) ที่เปิดหน้าของระบบจัดการ |

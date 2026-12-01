@@ -89,6 +89,7 @@ export type {
   AdminCommand,
   AdminConfig,
   AdminLocale,
+  AdminMessages,
   AdminPage,
   AdminSwitcher,
   AdminViewAccess,

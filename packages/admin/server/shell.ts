@@ -15,6 +15,8 @@ export interface ShellOptions {
   readonly locale?: 'en' | 'th'
   /** Name, logo and main color shown in the admin (`admin.brand` in the config). */
   readonly brand?: { readonly name?: string; readonly logo?: string; readonly color?: string }
+  /** The config's own texts by language (`admin.messages`), e.g. for the login page. */
+  readonly messages?: { readonly [locale: string]: Readonly<Record<string, string>> }
   /** The public site, for the "View site" link (`admin.siteURL`). Empty: no link. */
   readonly siteURL?: string
   /**
@@ -25,6 +27,8 @@ export interface ShellOptions {
   readonly studio?: { readonly origin: string }
 }
 
+const escapeText = (value: string) =>
+  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 const escapeAttr = (value: string) =>
   value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 /** `/path` from `path`, `/path/` or `//path//`: one slash in front, none at the end. */
@@ -45,10 +49,18 @@ export function renderShell(source: string, options: ShellOptions = {}): string 
     apiPath: trimSlashes(options.apiPath ?? '/api/cms'),
     locale: options.locale ?? 'en',
     brand: options.brand ?? {},
+    ...(options.messages && Object.keys(options.messages).length
+      ? { messages: options.messages }
+      : {}),
     siteURL: options.siteURL ?? '',
     ...(options.studio ? { studio: { origin: options.studio.origin } } : {}),
   })
-  return source.replace(
+  // The tab's title before the app runs: the brand's, not "Easy CMS" (ADR-0078).
+  const name = options.brand?.name?.trim()
+  const titled = name
+    ? source.replace(/<title>[^<]*<\/title>/, `<title>${escapeText(name)}</title>`)
+    : source
+  return titled.replace(
     '<head>',
     `<head>\n    <base href="${escapeAttr(`${basePath}/`)}">\n    <meta name="easy-cms" content="${escapeAttr(settings)}">`,
   )

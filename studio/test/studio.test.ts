@@ -503,8 +503,8 @@ describe('View as (#482)', () => {
     const frame = await adminFrame(page)
     await frame.goto(`${new URL(frame.url()).origin}/admin/collections/categories`)
     const create = frame
-      .getByRole('link', { name: 'Create new' })
-      .or(frame.getByRole('button', { name: 'Create new' }))
+      .getByRole('link', { name: 'New Category' })
+      .or(frame.getByRole('button', { name: 'New Category' }))
     await create.first().waitFor({ timeout: 30_000 })
 
     await select.selectOption('editor')
