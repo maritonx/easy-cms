@@ -31,6 +31,9 @@ sample data of its own:
 | Real estate | Listings with groups, agents, enquiries; this week's enquiries and listings for sale or rent on the dashboard | [`?template=real-estate`](https://studio.easycms.dev/?template=real-estate) |
 | Multi-tenant SaaS | Each customer sees only its own projects ([multi-tenant](./multi-tenant)); open tasks and projects due soon on the dashboard | [`?template=saas`](https://studio.easycms.dev/?template=saas) |
 
+Two of them are built step by step in a guide: [Build a CRM](./build-a-crm) and
+[Build a booking system](./build-a-booking-system).
+
 Picking one replaces the code and starts from an empty database with its samples. If you changed
 the code, Studio asks first, and offers to copy your code before it goes. **↺** in the bar brings
 the samples back without touching the code.
