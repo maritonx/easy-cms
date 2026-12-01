@@ -131,7 +131,7 @@ export function lockedIn(machine: StateMachineConfig, state: unknown): true | re
 }
 
 /** "submit" → "Submit", "send_back" → "Send back". */
-export const humanize = (name: string) => {
+const humanize = (name: string) => {
   const words = name
     .replace(/[-_]+/g, ' ')
     .replace(/([a-z])([A-Z])/g, '$1 $2')

@@ -2,8 +2,20 @@
 // looks wrong in it, and where to draw each part. No Node.js imports and no drawing: Studio (and
 // later the admin) bundle this file as `@easy-cms/core/state-diagram` and draw it their own way,
 // so both look alike. `access` and `guard` are code: the diagram says they exist, nothing more.
+//
+// It imports types only: a value shared with core's other entries would become a chunk they all
+// import, which bundlers drop from a package marked `sideEffects: false`.
 import type { Label } from './fields.js'
-import { fromStates, humanize, type StateMachineConfig } from './state-machine.js'
+import type { StateMachineConfig } from './state-machine.js'
+
+/** "submit" → "Submit", "send_back" → "Send back": as the admin labels them (state-machine.ts). */
+const humanize = (name: string) => {
+  const words = name
+    .replace(/[-_]+/g, ' ')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
 
 /** One state of the diagram. */
 export interface DiagramState {
@@ -57,7 +69,7 @@ export function stateGraph(machine: StateMachineConfig): StateGraph {
     ([name, transition]) => ({
       name,
       label: text(transition.label, name),
-      from: [...fromStates(transition)],
+      from: typeof transition.from === 'string' ? [transition.from] : [...transition.from],
       to: transition.to,
       access: transition.access !== undefined,
       guard: transition.guard !== undefined || (transition.requires?.length ?? 0) > 0,
