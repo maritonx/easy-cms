@@ -156,6 +156,23 @@ const booking: Samples = {
     { name: 'Sam Rivera', services: ['@services:0', '@services:2'] },
   ],
   bookings: [
+    // Today, in the template's time zone (UTC+7): 10:00 and 14:30.
+    {
+      customer: 'Pim Arun',
+      phone: '086 777 1212',
+      service: '@services:0',
+      staff: '@staff:1',
+      startsAt: day(0, 3),
+      status: 'confirmed',
+    },
+    {
+      customer: 'Tom Baker',
+      phone: '091 404 2020',
+      service: '@services:2',
+      staff: '@staff:0',
+      startsAt: day(0, 7),
+      status: 'requested',
+    },
     {
       customer: 'Nok Suda',
       phone: '081 234 5678',
@@ -208,6 +225,7 @@ const crm: Samples = {
       value: 480000,
       stage: 'proposal',
       closeDate: day(21),
+      owner: '@role:sales',
     },
     {
       name: 'Patient booking portal',
@@ -216,6 +234,7 @@ const crm: Samples = {
       value: 320000,
       stage: 'qualified',
       closeDate: day(45),
+      owner: '@role:manager',
     },
     {
       name: 'Course platform',
@@ -223,8 +242,16 @@ const crm: Samples = {
       contact: '@contacts:2',
       value: 150000,
       stage: 'won',
+      owner: '@role:sales',
     },
-    { name: 'Loyalty app', company: '@companies:0', value: 90000, stage: 'lead' },
+    {
+      name: 'Loyalty app',
+      company: '@companies:0',
+      value: 90000,
+      stage: 'lead',
+      closeDate: day(7),
+      owner: '@role:sales',
+    },
   ],
 }
 

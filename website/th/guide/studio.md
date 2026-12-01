@@ -20,8 +20,8 @@ Studio เปิดมาด้วย Blog ปุ่ม **Templates** ในแ�
 | Blog | draft, หมวดหมู่, plugin SEO | [`?template=blog`](https://studio.easycms.dev/?template=blog) |
 | Company website | หน้าเว็บที่จัดจาก block, global, plugin SEO | [`?template=company`](https://studio.easycms.dev/?template=company) |
 | Online shop | สินค้า ลูกค้า และคำสั่งซื้อพร้อมรายการ (array, relationship) | [`?template=shop`](https://studio.easycms.dev/?template=shop) |
-| Booking | บริการ พนักงาน และการจองที่ใครก็จองได้แต่เฉพาะพนักงานที่เห็น | [`?template=booking`](https://studio.easycms.dev/?template=booking) |
-| CRM | บริษัท ผู้ติดต่อ และดีลตามขั้นตอนการขาย ([state machine](./state-machines) บนบอร์ด) | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
+| Booking | เคาน์เตอร์ต้อนรับ: คิววันนี้และคำขอที่รอยืนยันบน[แดชบอร์ด](./admin#dashboard) ปฏิทินรายวันสำหรับ role Reception และการจองที่ใครก็จองได้แต่เฉพาะพนักงานที่เห็น | [`?template=booking`](https://studio.easycms.dev/?template=booking) |
+| CRM | เครื่องมือขาย: ดีลตามขั้นตอนการขาย ([state machine](./state-machines) บนบอร์ด) ตัวเลขของ sales แต่ละคนและ pipeline ของผู้จัดการบน[แดชบอร์ด](./admin#dashboard) และ role Sales เปิดมาเจอบอร์ด | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
 | Job board | ตำแหน่งงานและใบสมัคร พร้อมกฎสิทธิ์ | [`?template=jobs`](https://studio.easycms.dev/?template=jobs) |
 | Restaurant | เมนูภาษาไทยและอังกฤษ ([หลายภาษา](./localization)) | [`?template=restaurant`](https://studio.easycms.dev/?template=restaurant) |
 | Online courses | คอร์ส บทเรียน ผู้สอน และผู้เรียน (has many) | [`?template=courses`](https://studio.easycms.dev/?template=courses) |

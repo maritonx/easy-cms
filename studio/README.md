@@ -54,7 +54,8 @@ editor (index.html)                       sandbox (sandbox.html, its own origin 
 - **Templates** (the dialog in the bar): ten configs, one per kind of system (`src/templates/`,
   one `.config.ts` each, so typecheck covers them; listed in `templates/index.ts`). Each has its
   own sample documents (`templates/samples.ts`, `@slug:n` for the n-th document of a
-  collection). Picking one replaces the code (after asking, when the code isn't a template's as
+  collection, `@role:sales` for the user Studio views the admin as with that role, so "my deals"
+  has some; the media library gets none made up). Picking one replaces the code (after asking, when the code isn't a template's as
   it is) and starts from an empty database with its samples. `?template=shop` opens one; the
   hash keeps the template as `t`, so a shared link gets its samples too. Collections a template
   has no samples for get generic ones.
