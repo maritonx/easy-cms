@@ -19,7 +19,9 @@ import {
 } from '../builtins.js'
 import type { FieldCondition } from '../conditions.js'
 import type {
+  AdminBrand,
   AdminLocale,
+  AdminMessages,
   AdminSwitcher,
   AdminViewAccess,
   CollectionConfig,
@@ -282,6 +284,10 @@ export interface AdminWidgetRef {
 
 export interface AdminSchema {
   locale: AdminLocale
+  /** `admin.brand`: also in the page's settings, here for an admin whose page doesn't change (Studio). */
+  brand: AdminBrand
+  /** Texts the config sets for the admin (`admin.messages`), by language. */
+  messages?: AdminMessages
   /** The site's time zone (`timeZone`), for dates the admin shows and filters by; none: the browser's. */
   timeZone?: string
   /** A choice for the whole admin, e.g. the tenant (`admin.switcher`). */
@@ -708,6 +714,10 @@ export async function adminSchema(
   const adminPages = await pages(cms, user)
   return {
     locale: cms.config.admin.locale,
+    brand: { ...cms.config.admin.brand },
+    ...(Object.keys(cms.config.admin.messages).length
+      ? { messages: JSON.parse(JSON.stringify(cms.config.admin.messages)) }
+      : {}),
     ...(cms.config.timeZone ? { timeZone: cms.config.timeZone } : {}),
     switcher: cms.config.admin.switcher || null,
     passwordLinks: cms.auth.canSendPasswordLinks(origin),
@@ -908,11 +918,12 @@ function buildNav(
   let media = false
   for (const c of collections) {
     if (!c.permissions.read || c.slug === MEDIA_FOLDERS) continue
-    if (c.slug === MEDIA) {
+    const admin = configOf(c.slug)?.admin
+    // The media library is in no group unless the config gives it one (ADR-0078).
+    if (c.slug === MEDIA && admin?.group === undefined) {
       media = true
       continue
     }
-    const admin = configOf(c.slug)?.admin
     if (admin?.group === false) continue
     const group = PEOPLE.has(c.slug)
       ? { id: 'settings.people' }

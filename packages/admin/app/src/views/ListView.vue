@@ -1636,7 +1636,7 @@ async function deleteSelected(query = '') {
         <!-- Media is created by uploading, below. -->
         <RouterLink v-if="collection.permissions.create && !isMedia" :to="newLink" class="btn btn-primary">
           <Plus :size="16" aria-hidden="true" />
-          {{ t('list.new') }}
+          {{ t('list.new', { label: label(collection.labels?.singular, singularize(collection.slug)) }) }}
         </RouterLink>
       </div>
     </header>

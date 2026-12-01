@@ -9,6 +9,7 @@
 - **Escape hatches:** ทุกอย่างที่ Easy CMS ทำให้ dev เขียนเองได้ ทางที่ข้ามกฎสิทธิ์ต้องเห็นในโค้ด ดู [ADR-0072](adr/0072-escape-hatches.md) และ [M15](#m15)
 - **Studio:** `studio.easycms.dev` เขียน config แล้วเห็นหน้า admin ในเบราว์เซอร์ ไม่ต้องติดตั้ง ดู [ADR-0074](adr/0074-studio.md) และ [M16](#m16)
 - **Business engine:** computed fields, state machine, task queue และ durable workflows แบบ code-first ดู [ADR-0075](adr/0075-computed-fields.md), [ADR-0076](adr/0076-state-machine.md), [ADR-0077](adr/0077-task-queue-and-durable-workflows.md) และ [M17](#m17)
+- **Admin for every system:** หน้า admin ที่อ่านเป็นระบบที่มันรัน (CRM, จองคิว, ร้านค้า) ไม่ใช่ CMS: คำเป็นกลาง, `$me`/`$today` ใน `where`, dashboard ที่จัดใน config ดู [ADR-0078](adr/0078-admin-for-every-system.md) และ [M18](#m18)
 - **ติดตามงาน:** GitHub Milestones ของ `maritonx/easy-cms` (หนึ่ง issue ต่อหนึ่งงาน, issue เขียนเป็นภาษาอังกฤษ)
 - **การออกเวอร์ชันใน 1.x:** ออกทันทีที่ merge (บั๊กเป็น patch, ฟีเจอร์เป็น minor) milestone ของ 1.x จึงตั้งชื่อตามหัวข้อ ไม่ผูกกับเลขเวอร์ชัน (ตกลง 2026-10-18)
 
@@ -57,6 +58,7 @@
 | [`AI`](https://github.com/maritonx/easy-cms/milestone/12) | — | เชื่อม Claude, GPT, Gemini ในหน้า Integrations และใช้ใน admin: alt text, SEO, แปลภาษา |
 | `Apps` | — | application engine แบบ code-first ([ADR-0065](adr/0065-code-first-application-engine.md)): custom actions, view ของตัวเอง, Kanban, ธีม, พื้นที่ฟอร์ม, template CRM และ Booking |
 | `Studio` | — | `studio.easycms.dev`: เขียน config แล้วเห็นหน้า admin ในเบราว์เซอร์ แชร์ลิงก์ และ export เป็นโปรเจกต์ ([ADR-0074](adr/0074-studio.md)) |
+| [`Admin for every system`](https://github.com/maritonx/easy-cms/milestone/17) | — | หน้า admin ที่เข้ากับทุกระบบ: คำเป็นกลาง, ตัวแทนค่าใน `where`, dashboard และหน้าแรกจาก config, template CRM และ Booking ([ADR-0078](adr/0078-admin-for-every-system.md)) |
 
 ### Labels
 
@@ -329,6 +331,21 @@ v0.1 (งาน 6–10) อยู่ใน [#480](https://github.com/maritonx/ea
 | [#512](https://github.com/maritonx/easy-cms/issues/512) | Kanban view: built in, moves cards through state machine transitions | area:admin, area:docs | Kanban ในตัวตาม ADR-0065, ลากการ์ด = transition, วางในคอลัมน์ที่ไม่มี transition ไม่ได้ |
 | [#513](https://github.com/maritonx/easy-cms/issues/513) | Task queue: one-off jobs with payloads, retries and idempotency keys | area:core, area:admin, area:docs | `defineTask`, `cms.jobs.enqueue()` หลัง commit, retry/backoff, `concurrency`, idempotency key, แท็บ Tasks ([ADR-0077](adr/0077-task-queue-and-durable-workflows.md)) |
 | [#514](https://github.com/maritonx/easy-cms/issues/514) | Durable workflows: step.run, step.sleep and step.waitForEvent | area:core, area:admin, area:docs | `defineWorkflow`, replay หลัง process ตาย, event ที่มาก่อนไม่หาย, `needs_attention`, `createTestCms()` กับนาฬิกาจำลอง, smoke บน Workers ([ADR-0077](adr/0077-task-queue-and-durable-workflows.md)) |
+
+---
+
+### M18 — `Admin for every system` (ไม่กำหนดวัน) {#m18}
+
+แอดมินของระบบที่ไม่ใช่ CMS ยังรู้สึกเป็น CMS จากคำบนหน้าจอ เมนู และ dashboard แก้แบบ code-first: เพิ่มชิ้นส่วนให้ config ประกอบหน้าแอดมินเอง
+และให้ template เป็นตัวอย่าง ไม่มี preset ที่ซ่อนพฤติกรรม ตกลงกันเมื่อ 2026-12-01 ([ADR-0078](adr/0078-admin-for-every-system.md))
+
+| # | Issue | Labels | เสร็จเมื่อ |
+|---|---|---|---|
+| [#525](https://github.com/maritonx/easy-cms/issues/525) | Admin wording that fits any system: neutral defaults, admin.messages, brand leaks, Media in a group | area:admin, area:core, area:docs | หัวข้อ tile ตามกลุ่มเมนู, "New {singular}", `admin.messages`, `<title>` เป็นชื่อแบรนด์, Media ใช้ `admin.group` |
+| [#526](https://github.com/maritonx/easy-cms/issues/526) | $me, $now, $today, $startOfWeek and $startOfMonth in where | area:core, area:admin, area:docs | ตัวแทนค่าใน REST, GraphQL, `admin.views` และ saved views ตาม `timeZone` |
+| [#527](https://github.com/maritonx/easy-cms/issues/527) | Dashboards made in the config: stat and list widgets, named built-in panels, per role, admin.home | area:core, area:admin, area:docs | widget `stat`/`list` ตามสิทธิ์อ่าน, panel ในตัวที่มีชื่อ, dashboard ตาม role, `admin.home` |
+| [#528](https://github.com/maritonx/easy-cms/issues/528) | CRM and Booking templates that don't look like a CMS | area:studio, area:docs | template สองตัวใน Studio ใช้ทุกอย่างข้างบน |
+| [#529](https://github.com/maritonx/easy-cms/issues/529) | The other templates, and "Build a CRM" / "Build a booking system" guides | area:studio, area:docs | template ที่เหลือ และ guide สองหน้า (EN/TH) |
 
 ---
 

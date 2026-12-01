@@ -44,7 +44,7 @@ editor รู้จัก type ทั้งหมดของ Easy CMS มีค
 
 ช่อง **View as** ในแถบด้านบนแสดงหน้า admin ในฐานะผู้ใช้ของแต่ละ role ใน config (`auth.roles` ค่าเริ่มต้นคือ Admin
 และ Editor บวก role ที่คุณเพิ่ม) สลับแล้วอยู่หน้าเดิม จึงเห็นผลของกฎสิทธิ์ในมุมของแต่ละ role ได้ทันที เช่น collection
-ที่ให้แค่ admin สร้าง จะไม่มีปุ่ม **Create new** เมื่อดูเป็น Editor ดู [กำหนดสิทธิ์](./access-control)
+ที่ให้แค่ admin สร้าง จะไม่มีปุ่ม **New** เมื่อดูเป็น Editor ดู [กำหนดสิทธิ์](./access-control)
 
 ## ดูแผนภาพ state machine {#state-machine}
 

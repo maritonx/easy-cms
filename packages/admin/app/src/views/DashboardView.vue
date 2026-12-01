@@ -13,7 +13,7 @@ import { titleOf } from '../lib/fields'
 import { formatDate, label, locale, singularize, t } from '../lib/i18n'
 import { collectionIcon } from '../lib/icons'
 import { useDelayedLoading } from '../lib/loading'
-import { listed, menuOrder } from '../lib/menu'
+import { listed, menuOrder, tileSections } from '../lib/menu'
 import { inSettings } from '../lib/nav'
 import { session } from '../lib/session'
 import { settings } from '../lib/settings'
@@ -27,6 +27,8 @@ const collections = menuOrder(
 )
 /** Number tiles: content only, in menu order (users and other settings are in the menu). */
 const tiles = collections.filter((c) => !inSettings(`/collections/${c.slug}`))
+/** Under the menu's own groups: "Sales", "Bookings"… as the config names them (ADR-0078). */
+const sections = tileSections(tiles, session.schema?.nav)
 /** Panels from `admin.dashboard`, e.g. a plugin's numbers: half width in the side column. */
 const widgets = session.schema?.dashboard ?? []
 const sideWidgets = widgets.filter((w) => w.width !== 'full')
@@ -379,10 +381,18 @@ const time = (value: string) =>
     </ul>
   </section>
 
-  <section class="tiles-section" aria-labelledby="tiles-heading">
-    <h2 id="tiles-heading" class="section-label">{{ t('nav.collections') }}</h2>
+  <section
+    v-for="section in sections"
+    :key="section.id"
+    class="tiles-section"
+    :aria-labelledby="section.label ? `tiles-${section.id}` : undefined"
+    :aria-label="section.label ? undefined : t('dashboard.tiles')"
+  >
+    <h2 v-if="section.label" :id="`tiles-${section.id}`" class="section-label">
+      {{ label(section.label, section.id) }}
+    </h2>
     <div class="tiles">
-      <div v-for="c in tiles" :key="c.slug" class="card tile">
+      <div v-for="c in section.tiles" :key="c.slug" class="card tile">
         <RouterLink :to="`/collections/${c.slug}`" class="tile-link">
           <span class="tile-label">
             <component :is="collectionIcon(c.icon)" :size="16" aria-hidden="true" />
@@ -509,8 +519,8 @@ const time = (value: string) =>
       <section v-if="system" class="card panel system" aria-labelledby="system-heading">
         <h2 id="system-heading">{{ t('status.system') }}</h2>
         <dl>
-          <dt>Easy CMS</dt>
-          <dd>{{ system.version }}</dd>
+          <dt>{{ t('dashboard.version') }}</dt>
+          <dd>{{ system.version }} (Easy CMS)</dd>
           <dt>{{ t('status.database') }}</dt>
           <dd>{{ system.database }}</dd>
           <dt>{{ t('status.files') }}</dt>

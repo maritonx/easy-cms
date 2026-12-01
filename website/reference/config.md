@@ -82,6 +82,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `path` | `string` | `/admin` | Where the admin is served. |
 | `locale` | `'en' \| 'th'` | `en` | Default admin language before a user picks one. |
 | `brand` | `AdminBrand` | `{}` | See [brand](#brand). |
+| `messages` | `{ en?, th? }` | `{}` | Your own texts for the admin, by language and message key, e.g. `{ th: { 'dashboard.subtitle': '…' } }`. Keys are outside semver. [Words on the screen](/guide/admin#words) |
 | `siteURL` | `string` | `/` (Nuxt, Next.js) | The public site for "View site": a path or an `http(s)` URL. |
 | `nav` | `NavGroup[]` | — | The menu's groups: `{ id, label, icon?, order?, children? }`, children one level deep. Built in: `content`, `settings` (`site`, `people`, `system`). [The admin](/guide/admin#the-menu) |
 | `commands` | `{ label, href, icon?, keywords? }[]` | — | More entries of the command palette (⌘K) that open a page of the admin. |

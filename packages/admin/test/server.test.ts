@@ -167,6 +167,21 @@ describe('renderShell', () => {
     expect(settings.brand).toEqual({ name: 'Acme "Co" <x>', logo: '/logo.svg', color: '#0f766e' })
   })
 
+  it("titles the page with the brand's name, and carries the config's texts (#525)", () => {
+    const source = '<head><title>Easy CMS</title></head>'
+    const html = renderShell(source, {
+      brand: { name: 'Acme <Sales>' },
+      messages: { th: { 'dashboard.subtitle': 'งานขาย' } },
+    })
+    expect(html).toContain('<title>Acme &lt;Sales&gt;</title>')
+    expect(html).not.toContain('Easy CMS')
+    expect(settingsOf(html).messages).toEqual({ th: { 'dashboard.subtitle': 'งานขาย' } })
+    // Without a brand or texts: as before.
+    const plain = renderShell(source, {})
+    expect(plain).toContain('<title>Easy CMS</title>')
+    expect(settingsOf(plain).messages).toBeUndefined()
+  })
+
   const settingsOf = (html: string) =>
     JSON.parse(
       (/<meta name="easy-cms" content="([^"]*)">/.exec(html)?.[1] ?? '').replace(/&quot;/g, '"'),

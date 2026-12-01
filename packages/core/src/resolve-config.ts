@@ -124,6 +124,7 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       path: config.admin?.path ?? DEFAULT_ADMIN_PATH,
       locale: config.admin?.locale ?? 'en',
       brand: config.admin?.brand ?? {},
+      messages: config.admin?.messages ?? {},
       siteURL: config.admin?.siteURL ?? '',
       modules: config.admin?.modules ?? [],
       pages: config.admin?.pages ?? [],

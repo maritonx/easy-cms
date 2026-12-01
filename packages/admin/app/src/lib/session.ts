@@ -2,7 +2,10 @@ import type { AdminCollection, AdminGlobal, AdminSchema, SsoProviderRef } from '
 import { reactive } from 'vue'
 import type { Router } from 'vue-router'
 import { api } from './api'
+import { setMessages } from './i18n'
 import { loadModules } from './plugins'
+import { settings } from './settings'
+import { applyBrand } from './theme'
 import { adminTimeZone } from './time-zone'
 
 export interface User {
@@ -70,6 +73,10 @@ export async function loadSession(): Promise<void> {
   if (session.user) {
     session.schema = await api<AdminSchema>('GET', '/admin/ui/schema')
     adminTimeZone.value = session.schema.timeZone
+    // The config's brand and texts as they are now: Studio changes them without a new page.
+    settings.brand = { ...session.schema.brand }
+    applyBrand()
+    setMessages(session.schema.messages)
     // Components from admin modules; views wait for the ones they show.
     void loadModules(session.schema.modules ?? [])
   } else {

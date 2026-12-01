@@ -50,7 +50,7 @@ The editor knows every Easy CMS type: completions, and errors under what's wrong
 
 **View as** in the bar shows the admin as a user with each role of the config (`auth.roles`:
 Admin and Editor by default, and any you add). Switching keeps the page you're on, so an access
-rule shows as each role meets it: a collection only admins may create in has no **Create new**
+rule shows as each role meets it: a collection only admins may create in has no **New** button
 for an Editor. See [access control](./access-control).
 
 ## See a state machine drawn {#state-machine}

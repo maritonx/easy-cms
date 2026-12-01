@@ -147,7 +147,8 @@ export interface ContainerAdmin {
   /**
    * Its menu group: a group's id (`admin.nav`), e.g. `shop` or `shop.catalog`; `settings` for
    * Settings; or a label, which makes a group of that name. Default: Content for collections,
-   * Settings › Site for globals. `false`: not in the menu, reached by links.
+   * Settings › Site for globals, its own place for the media library (a `media` collection in
+   * your config can give it a group too). `false`: not in the menu, reached by links.
    */
   readonly group?: 'settings' | false | Label
 }
@@ -492,6 +493,9 @@ export const ADMIN_ICONS = [
 
 export type AdminIcon = (typeof ADMIN_ICONS)[number]
 
+/** The admin's texts by language: `{ en?: { [key]: text }, th?: { … } }` (`admin.messages`). */
+export type AdminMessages = { readonly [L in AdminLocale]?: Readonly<Record<string, string>> }
+
 /** Your or your client's brand in the admin UI. */
 export interface AdminBrand {
   /** Shown in the menu, on the login page and in the browser tab. Default "Easy CMS". */
@@ -578,6 +582,13 @@ export interface AdminConfig {
   readonly locale?: AdminLocale
   /** Name, logo and color of the admin UI. */
   readonly brand?: AdminBrand
+  /**
+   * Your own texts for the admin, by language and message key (ADR-0078), e.g.
+   * `{ th: { 'dashboard.subtitle': 'งานของทีมขายวันนี้' } }`. A language you leave out keeps its
+   * built-in texts. The keys are the admin's own (see the admin guide) and may change in any
+   * release: they are outside semver, like `admin/ui/*`.
+   */
+  readonly messages?: AdminMessages
   /**
    * The public site, for the admin's "View site" link: a path (`/`) or an `https://` URL.
    * Default `/` with Nuxt and Next.js; none with the standalone server.

@@ -52,8 +52,11 @@ export function textOn(hex: string): string {
 
 /** The brand from the config: main color (other shades derive from it in CSS), tab title, icon. */
 export function applyBrand() {
-  const { color, name } = settings.brand
+  const { color } = settings.brand
   const root = document.documentElement
+  // Without one (or after the config dropped it): the stylesheet's colors.
+  root.style.removeProperty('--brand')
+  root.style.removeProperty('--accent-text')
   if (color && HEX.test(color)) {
     root.style.setProperty('--brand', color)
     root.style.setProperty('--accent-text', textOn(color))
@@ -63,7 +66,7 @@ export function applyBrand() {
       icon.href = `data:image/svg+xml,${encodeURIComponent(svg)}`
     }
   }
-  if (name) document.title = name
+  document.title = brandName()
 }
 
 /** The name shown in the menu and on the login page. */

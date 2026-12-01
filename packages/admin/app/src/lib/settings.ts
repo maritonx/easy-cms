@@ -1,9 +1,13 @@
+import { reactive } from 'vue'
+
 export interface Settings {
   adminPath: string
   apiPath: string
   locale: 'en' | 'th'
   /** `admin.brand` from the config. */
   brand: { name?: string; logo?: string; color?: string }
+  /** `admin.messages` from the config: its own texts by language (ADR-0078). */
+  messages?: Partial<Record<'en' | 'th', Record<string, string>>>
   /** The public site for the "View site" link; empty when unknown. */
   siteURL: string
   /** Studio mode (ADR-0074): the page framing the admin, at this origin (see `lib/studio.ts`). */
@@ -28,4 +32,5 @@ export function readSettings(): Settings {
   }
 }
 
-export const settings = readSettings()
+/** Reactive: the admin schema may bring a newer brand (Studio changes the config live). */
+export const settings = reactive(readSettings())

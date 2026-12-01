@@ -351,6 +351,7 @@ function validateAdmin(config: Config, add: Add) {
       }
     }
   }
+  validateMessages(admin.messages, add)
   const brand: unknown = admin.brand
   if (brand === undefined) return
   if (typeof brand !== 'object' || brand === null) {
@@ -373,6 +374,28 @@ function validateAdmin(config: Config, add: Add) {
   }
   if (color !== undefined && (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))) {
     add('admin.brand.color', `must be a hex color like "#0f766e" (got ${JSON.stringify(color)})`)
+  }
+}
+
+/** `admin.messages`: languages of the admin, each a map of texts (the admin knows the keys). */
+function validateMessages(messages: unknown, add: Add) {
+  if (messages === undefined) return
+  const example = "e.g. messages: { th: { 'dashboard.subtitle': 'งานของทีมขายวันนี้' } }"
+  if (typeof messages !== 'object' || messages === null || Array.isArray(messages)) {
+    add('admin.messages', 'must be an object of languages', example)
+    return
+  }
+  for (const [lang, texts] of Object.entries(messages)) {
+    if (lang !== 'en' && lang !== 'th') {
+      add(`admin.messages.${lang}`, 'is not a language of the admin: use "en" or "th"', example)
+      continue
+    }
+    if (typeof texts !== 'object' || texts === null || Array.isArray(texts)) {
+      add(`admin.messages.${lang}`, 'must be an object of texts by message key', example)
+      continue
+    }
+    for (const [key, text] of Object.entries(texts))
+      if (typeof text !== 'string') add(`admin.messages.${lang}.${key}`, 'must be a string')
   }
 }
 
@@ -1246,7 +1269,8 @@ function validateNav(config: Config, add: Add): ReadonlySet<string> {
 
 /** A menu group: `settings`, a group's id, or a label; a path with `.` must be a group's. */
 function validateGroup(group: unknown, ids: ReadonlySet<string>, path: string, add: Add) {
-  if (group === undefined || group === 'settings') return
+  // `false`: not in the menu, as the option says.
+  if (group === undefined || group === 'settings' || group === false) return
   if (typeof group === 'string' && group.includes('.') && !ids.has(group)) {
     add(
       path,

@@ -57,6 +57,10 @@ export default defineConfig({
   `group: 'settings'` also means Settings › Site.
 - A label instead of an id (`group: 'Library'`) makes a group of that name, as before.
 - `group: false` leaves a collection, global or page out of the menu; links still reach it.
+- The media library has a place of its own. A `media` collection in your config gives it a group:
+  `{ slug: 'media', admin: { group: 'settings' }, fields: [] }` puts it under Settings, and
+  `group: false` leaves it out of the menu for a system that rarely opens it. Fields still upload
+  to it.
 - `order` places a group: Content is 0, the media library 10, plugins' groups about 100–200,
   Settings 1000. Within a group, `admin.order` on a collection, global or page places it (lower
   first); those without one come after, in config order.
@@ -359,6 +363,33 @@ collection's own Calendar mode.
 
 Everyone signed in sees it, with only what they may read (scheduled publishes: what they may
 edit). With `auth.rbac`, roles get it in Settings → Roles (`calendar`); admins always do.
+
+## Words on the screen {#words}
+
+The admin's own words fit any system, not only a website's content: the dashboard's tiles are
+headed by the menu groups they're in ("Sales", "Bookings"), a list's button says **New** and the
+collection's singular label ("New Deal"), and nothing calls everything "content". Publish and
+Drafts show only for collections with `drafts`. With `admin.brand.name`, the brand's name is the
+one in the browser tab, from the first paint.
+
+For the rest, `admin.messages` replaces any of the admin's texts, by language:
+
+```ts
+export default defineConfig({
+  admin: {
+    messages: {
+      en: { 'dashboard.subtitle': "Today's sales, at a glance." },
+      th: { 'dashboard.subtitle': 'งานของทีมขายวันนี้' },
+    },
+  },
+})
+```
+
+- A language you leave out keeps its own texts; `{label}`-style parameters work as in the
+  built-in ones.
+- The keys are the admin's own (in `packages/admin/app/src/lib/i18n.ts`). They may change in any
+  release, outside semver, like the admin's UI endpoints. A key the admin doesn't have is left
+  out, with a warning in the browser's console.
 
 ## Time zone
 
