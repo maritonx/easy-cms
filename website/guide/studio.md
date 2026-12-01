@@ -23,8 +23,8 @@ sample data of its own:
 | Blog | Drafts, categories, the SEO plugin | [`?template=blog`](https://studio.easycms.dev/?template=blog) |
 | Company website | Pages laid out from blocks, a global, the SEO plugin | [`?template=company`](https://studio.easycms.dev/?template=company) |
 | Online shop | Products, customers, orders with their lines (arrays, relationships) | [`?template=shop`](https://studio.easycms.dev/?template=shop) |
-| Booking | Services, staff, bookings anyone may make and only staff see | [`?template=booking`](https://studio.easycms.dev/?template=booking) |
-| CRM | Companies, contacts, deals through a pipeline ([state machine](./state-machines) on a board) | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
+| Booking | A front desk: today's queue and requests to confirm on the [dashboard](./admin#dashboard), the day's calendar for the Reception role, bookings anyone may make and only staff see | [`?template=booking`](https://studio.easycms.dev/?template=booking) |
+| CRM | A sales tool: deals through a pipeline ([state machine](./state-machines) on a board), each salesperson's numbers and the manager's pipeline on the [dashboard](./admin#dashboard), the board first for the Sales role | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
 | Job board | Positions and applications, with access rules | [`?template=jobs`](https://studio.easycms.dev/?template=jobs) |
 | Restaurant | A menu in Thai and English ([localization](./localization)) | [`?template=restaurant`](https://studio.easycms.dev/?template=restaurant) |
 | Online courses | Courses, lessons, instructors, students (has many) | [`?template=courses`](https://studio.easycms.dev/?template=courses) |

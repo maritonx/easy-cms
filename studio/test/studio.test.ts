@@ -679,11 +679,95 @@ describe('State machine diagram (#515)', () => {
     await setCode(page, code.replace("initial: 'lead',", "initial: 'nowhere',"))
     await expect.poll(() => status(page).textContent(), { timeout: 60_000 }).toBe('Error')
     expect(await edges().count()).toBe(8)
+    // Without its state machine, and the board on its field.
     const start = code.indexOf('      stateMachine: {')
-    const end = code.indexOf('      admin: { board:')
-    await setCode(page, code.slice(0, start) + code.slice(end).replace(/^.*\n/, ''))
+    const end = code.indexOf('      admin: {', start)
+    const without = (code.slice(0, start) + code.slice(end))
+      .split('\n')
+      .filter((line) => !/^\s*board: /.test(line))
+      .join('\n')
+      // Nor the field in the dashboard's lists.
+      .replaceAll(", 'stage']", ']')
+    await setCode(page, without)
     await expect.poll(() => machines().isVisible(), { timeout: 60_000 }).toBe(false)
     expect(await status(page).textContent()).toBe('Up to date')
+    await page.context().close()
+  })
+})
+
+describe('Templates made for their work (#528)', () => {
+  /** The dashboard's numbers, as "label value". */
+  const stats = (frame: Frame) =>
+    frame.locator('.stat').evaluateAll((els) =>
+      els.map((el) => {
+        const part = (cls: string) =>
+          (el as unknown as { querySelector(s: string): { textContent: string } | null })
+            .querySelector(cls)
+            ?.textContent.trim()
+        return `${part('.stat-label')} ${part('.stat-value')}`
+      }),
+    )
+  const headings = (frame: Frame) =>
+    frame
+      .locator('.section-label')
+      .evaluateAll((els) =>
+        els.map((el) => (el as unknown as { textContent: string }).textContent.trim()),
+      )
+  /** Opens the admin again as `role`, as someone signing in would. */
+  async function openAs(page: Page, role: string): Promise<Frame> {
+    await page.locator('#view-as-role').selectOption(role)
+    const frame = await adminFrame(page)
+    await frame.goto(`${new URL(frame.url()).origin}/admin/`)
+    return frame
+  }
+
+  it('opens the CRM as a sales tool: its groups, its numbers, and the board for sales', async () => {
+    const page = await (
+      await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    ).newPage()
+    await page.goto(`${base}/?template=crm`)
+    await expect.poll(() => status(page).textContent(), { timeout: 60_000 }).toBe('Up to date')
+    const frame = await adminFrame(page)
+    await frame.goto(`${new URL(frame.url()).origin}/admin/`)
+    await expect
+      .poll(() => stats(frame), { timeout: 30_000 })
+      .toEqual(['My open deals 0', 'Pipeline value 890,000', 'Won this month 1'])
+    expect(await headings(frame)).toEqual(['Sales', 'Customers'])
+    expect(await frame.title()).toBe('Northwind CRM')
+
+    // A salesperson opens on the board, and sees their own numbers from Home.
+    const sales = await openAs(page, 'sales')
+    await expect
+      .poll(() => new URL(sales.url()).pathname + new URL(sales.url()).search, {
+        timeout: 30_000,
+      })
+      .toBe('/admin/collections/deals?board=1')
+    // The brand in the menu, like Home, still opens the dashboard.
+    await sales.getByRole('link', { name: 'Northwind CRM' }).first().click()
+    await expect.poll(() => stats(sales), { timeout: 30_000 }).toEqual(['My open deals 2'])
+    await sales.getByText('My deals, closing next').waitFor()
+    await page.context().close()
+  })
+
+  it('opens Booking as a front desk: today first, and the day calendar for reception', async () => {
+    const page = await (
+      await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    ).newPage()
+    await page.goto(`${base}/?template=booking`)
+    await expect.poll(() => status(page).textContent(), { timeout: 60_000 }).toBe('Up to date')
+    const frame = await adminFrame(page)
+    await frame.goto(`${new URL(frame.url()).origin}/admin/`)
+    await expect
+      .poll(() => stats(frame), { timeout: 30_000 })
+      .toEqual(expect.arrayContaining(['To confirm 2', 'Coming up 4']))
+    expect(await headings(frame)).toEqual(['Bookings', 'Services & staff'])
+    await frame.getByText('Queue from today').waitFor()
+
+    const reception = await openAs(page, 'reception')
+    await expect
+      .poll(() => new URL(reception.url()).searchParams.get('calendar'), { timeout: 30_000 })
+      .toBe('day')
+    expect(new URL(reception.url()).pathname).toBe('/admin/collections/bookings')
     await page.context().close()
   })
 })

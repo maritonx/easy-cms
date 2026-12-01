@@ -10,7 +10,10 @@ type Id = string | number
 
 /** What seeding needs of the CMS: the Local API, with access off. */
 export interface SeedTarget {
-  find(collection: string, options: { limit: number }): Promise<{ totalDocs: number; docs: Doc[] }>
+  find(
+    collection: string,
+    options: { limit: number; where?: Record<string, unknown> },
+  ): Promise<{ totalDocs: number; docs: Doc[] }>
   create(collection: string, data: Doc): Promise<Doc>
 }
 
@@ -125,21 +128,45 @@ function targetsOf(collection: SeedCollection, slugs: Set<string>): string[] {
 /** Seeds the collections that are empty; returns how many documents were made, and problems. */
 /**
  * A template's documents per collection, in the order to make them. A string `@slug:n` stands
- * for the id of the n-th document made in `slug` (a relationship), anywhere in a document.
+ * for the id of the n-th document made in `slug` (a relationship), anywhere in a document, and
+ * `@role:<role>` for the user Studio views the admin as with that role (its "my deals").
  */
 export type Samples = Readonly<Record<string, readonly Doc[]>>
 
 const REF = /^@([a-z0-9_-]+):(\d+)$/
+const ROLE = /^@role:([a-z0-9_-]+)$/
 
-function resolve(value: unknown, ids: Map<string, Id[]>): unknown {
+function resolve(value: unknown, ids: Map<string, Id[]>, people: Map<string, Id>): unknown {
   if (typeof value === 'string') {
+    const role = ROLE.exec(value)
+    if (role) return people.get(role[1] as string)
     const ref = REF.exec(value)
     return ref ? ids.get(ref[1] as string)?.[Number(ref[2])] : value
   }
-  if (Array.isArray(value)) return value.map((v) => resolve(v, ids))
+  if (Array.isArray(value)) return value.map((v) => resolve(v, ids, people))
   if (value && typeof value === 'object')
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, ids)]))
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, ids, people)]))
   return value
+}
+
+/** A user per role named as `@role:<role>` in the samples: the first with that role. */
+async function peopleFor(cms: SeedTarget, samples: Samples): Promise<Map<string, Id>> {
+  const roles = new Set<string>()
+  const walk = (value: unknown): void => {
+    if (typeof value === 'string') {
+      const role = ROLE.exec(value)?.[1]
+      if (role) roles.add(role)
+    } else if (Array.isArray(value)) value.forEach(walk)
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk)
+  }
+  walk(samples)
+  const people = new Map<string, Id>()
+  for (const role of roles) {
+    const found = await cms.find('users', { limit: 1, where: { role: { equals: role } } })
+    const id = found.docs[0]?.id
+    if (id !== undefined) people.set(role, id as Id)
+  }
+  return people
 }
 
 export async function seed(
@@ -156,6 +183,7 @@ export async function seed(
   }
   const ordered = [...collections].sort((a, b) => rank(a) - rank(b))
   const ids = new Map<string, Id[]>()
+  const people = await peopleFor(cms, samples)
   const problems: string[] = []
   let created = 0
   for (const collection of ordered) {
@@ -169,7 +197,7 @@ export async function seed(
     if (own) {
       for (const sample of own) {
         try {
-          const doc = await cms.create(collection.slug, resolve(sample, ids) as Doc)
+          const doc = await cms.create(collection.slug, resolve(sample, ids, people) as Doc)
           ids.get(collection.slug)?.push(doc.id as Id)
           created++
         } catch (error) {
@@ -179,6 +207,8 @@ export async function seed(
       }
       continue
     }
+    // The media library's documents are made by uploading files (a config may name it itself).
+    if (collection.slug === 'media') continue
     for (let n = 0; n < PER_COLLECTION; n++) {
       const data = docFor(collection.fields, n, ids)
       if (collection.drafts) data.status = n === PER_COLLECTION - 1 ? 'draft' : 'published'
