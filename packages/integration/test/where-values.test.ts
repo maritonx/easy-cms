@@ -35,6 +35,8 @@ const config = defineConfig({
 let cms: Awaited<ReturnType<typeof open<typeof config>>>
 let handle: ReturnType<typeof createRestHandler>
 const users: Record<string, { id: number | string; token: string }> = {}
+/** A user's id, once `beforeAll` has made them. */
+const idOf = (who: string) => (users[who] as { id: number | string }).id
 
 beforeAll(async () => {
   cms = await open(config)
@@ -51,24 +53,24 @@ beforeAll(async () => {
   const now = Date.now()
   await cms.create('deals', {
     name: 'Ann today',
-    owner: users.ann?.id,
+    owner: idOf('ann'),
     closeDate: new Date(now).toISOString(),
   })
   await cms.create('deals', {
     name: 'Ann long ago',
-    owner: users.ann?.id,
+    owner: idOf('ann'),
     closeDate: new Date(now - 60 * DAY).toISOString(),
   })
   await cms.create('deals', {
     name: 'Bob next week',
-    owner: users.bob?.id,
+    owner: idOf('bob'),
     closeDate: new Date(now + 8 * DAY).toISOString(),
   })
   await cms.create('deals', { name: 'Nobody', closeDate: new Date(now - 3 * DAY).toISOString() })
 })
 afterAll(() => cms?.destroy())
 
-const names = (docs: readonly { name?: unknown }[]) => docs.map((d) => d.name).sort()
+const names = (docs: readonly { name?: unknown }[]) => docs.map((d) => String(d.name)).sort()
 
 async function rest(who: string, where: unknown): Promise<string[]> {
   const query = encodeURIComponent(JSON.stringify(where))
@@ -91,7 +93,7 @@ describe('where values (#526)', () => {
       'Ann today',
       'Nobody',
     ])
-    expect(await rest('ann', { owner: { in: ['$me', users.bob?.id] } })).toHaveLength(3)
+    expect(await rest('ann', { owner: { in: ['$me', idOf('bob')] } })).toHaveLength(3)
   })
 
   it('compares dates with the start of today, the week and the month, and now', async () => {
@@ -106,8 +108,8 @@ describe('where values (#526)', () => {
   })
 
   it("puts them in a read access's where too", async () => {
-    await cms.create('notes', { name: 'Ann note', owner: users.ann?.id })
-    await cms.create('notes', { name: 'Bob note', owner: users.bob?.id })
+    await cms.create('notes', { name: 'Ann note', owner: idOf('ann') })
+    await cms.create('notes', { name: 'Bob note', owner: idOf('bob') })
     const read = async (who: string) => {
       const response = await handle(
         new Request('http://cms.test/api/cms/notes', {
@@ -122,7 +124,7 @@ describe('where values (#526)', () => {
 
   it('matches nothing on $me without a user, in the Local API', async () => {
     expect((await cms.find('deals', { where: { owner: { equals: '$me' } } })).docs).toEqual([])
-    const ann = await cms.findById('users', users.ann?.id as number)
+    const ann = await cms.findById('users', idOf('ann') as number)
     const found = await cms.find('deals', {
       where: { owner: { equals: '$me' } },
       user: ann as never,
