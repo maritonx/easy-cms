@@ -1,7 +1,7 @@
 // A state machine as a diagram (ADR-0076, #515): its states and transitions as plain data, what
-// looks wrong in it, and where to draw each part. No Node.js imports and no drawing: Studio (and
-// later the admin) bundle this file as `@easy-cms/core/state-diagram` and draw it their own way,
-// so both look alike. `access` and `guard` are code: the diagram says they exist, nothing more.
+// looks wrong in it, and where to draw each part. No Node.js imports and no drawing: Studio and
+// the admin bundle this file as `@easy-cms/core/state-diagram` and draw it their own way (left to
+// right in Studio, top to bottom in the edit page's side panel), so both look alike. `access` and `guard` are code: the diagram says they exist, nothing more.
 //
 // It imports types only: a value shared with core's other entries would become a chunk they all
 // import, which bundlers drop from a package marked `sideEffects: false`.
@@ -155,28 +155,50 @@ export interface DiagramLayout {
 }
 
 const NODE_HEIGHT = 36
-const MIN_NODE_WIDTH = 88
 /** Roughly a character of a 12px sans-serif label. */
 const CHAR_WIDTH = 7.2
-const COLUMN_GAP = 104
-const ROW_GAP = 40
-const PADDING = 20
-/** Room left of the first column for the start dot and its line. */
+/** Room before the first column (row, going down) for the start dot and its line. */
 const START_ROOM = 40
-/** Room above the boxes for loops to the same state. */
-const LOOP_ROOM = 34
-/** How far apart the arcs of transitions going back are. */
-const LANE = 22
+/**
+ * Spacing: going right (Studio's wide pane), and going down (the admin's side panel, where every
+ * pixel saved is a bigger label). `lane`: how far apart the arcs of transitions going back are;
+ * `away`: how far past the boxes the first one is.
+ */
+const SPACE = {
+  right: { pad: 20, minWidth: 88, inner: 32, away: 30, lane: 22 },
+  down: { pad: 12, minWidth: 64, inner: 20, away: 24, lane: 18 },
+}
 
 const round = (n: number) => Math.round(n * 10) / 10
 
+/** Options of `layoutStateGraph`. */
+export interface LayoutOptions {
+  /**
+   * `right` (default): from the initial state rightwards, a column per step, for a wide pane like
+   * Studio's. `down`: downwards, a row per step, for a narrow one like the admin's side panel.
+   */
+  readonly direction?: 'right' | 'down'
+}
+
+/** A box along the steps (`u`) and across them (`v`): x and y going right, y and x going down. */
+interface Box {
+  u: number
+  v: number
+  /** Its length along the steps, and across them. */
+  lu: number
+  lv: number
+}
+
 /**
- * Where to draw a state machine: states in columns by how many transitions they are from the
- * initial one, transitions forward as curves between columns, back as arcs under the boxes, and
- * within a column straight to the next box or as an arc on its right. States the initial one
- * can't reach go in a row of their own under the rest, where their warning is looked for.
+ * Where to draw a state machine: states in columns (rows, going down) by how many transitions
+ * they are from the initial one, transitions forward as curves between them, back as arcs beside
+ * all the boxes (under them going right, on their right going down), within a column straight to
+ * the next box or as an arc past it. States the initial one can't reach go in a line of their own
+ * past the rest, where their warning is looked for.
  */
-export function layoutStateGraph(graph: StateGraph): DiagramLayout {
+export function layoutStateGraph(graph: StateGraph, options: LayoutOptions = {}): DiagramLayout {
+  const down = options.direction === 'down'
+  const { pad, minWidth, inner, away, lane } = SPACE[down ? 'down' : 'right']
   const known = new Set(graph.states.map((s) => s.name))
   const pairs = graph.transitions.flatMap((t) =>
     t.from.filter((from) => known.has(from) && known.has(t.to)).map((from) => ({ t, from })),
@@ -216,50 +238,67 @@ export function layoutStateGraph(graph: StateGraph): DiagramLayout {
       row.set(state, i)
     })
   })
+  const neighbours = (p: (typeof pairs)[number]) =>
+    rank.has(p.from) &&
+    rank.get(p.from) === rank.get(p.t.to) &&
+    Math.abs((row.get(p.from) as number) - (row.get(p.t.to) as number)) === 1
 
   const labels = new Map(graph.states.map((s) => [s.name, s.label]))
   const widthOf = (state: string) =>
-    Math.max(MIN_NODE_WIDTH, Math.ceil((labels.get(state) ?? state).length * CHAR_WIDTH) + 32)
-  const columnWidths = columns.map((column) => Math.max(0, ...column.map(widthOf)))
-  const tallest = Math.max(
+    Math.max(minWidth, Math.ceil((labels.get(state) ?? state).length * CHAR_WIDTH) + inner)
+  const lu = (state: string) => (down ? NODE_HEIGHT : widthOf(state))
+  const lv = (state: string) => (down ? widthOf(state) : NODE_HEIGHT)
+  // Between columns: room for a label going right, less going down (labels lie across the line).
+  const stepGap = down ? 68 : 104
+  // Between boxes of a column: going down, the label of a transition between them fits across.
+  const longest = Math.max(
     0,
-    ...columns.map((column) => column.length * NODE_HEIGHT + (column.length - 1) * ROW_GAP),
+    ...pairs.filter(neighbours).map((p) => Math.ceil(p.t.label.length * 6.6) + 16),
   )
+  const crossGap = down ? Math.max(48, longest) : 40
+  const loopRoom = down ? 60 : 34
   const loops = pairs.some((p) => p.from === p.t.to)
-  const top = PADDING + (loops ? LOOP_ROOM : 0)
-  const nodes = new Map<string, DiagramNode>()
-  let left = PADDING + START_ROOM
-  columns.forEach((column, c) => {
-    const height = column.length * NODE_HEIGHT + (column.length - 1) * ROW_GAP
-    column.forEach((state, i) => {
-      const width = widthOf(state)
-      nodes.set(state, {
-        state,
-        x: round(left + ((columnWidths[c] as number) - width) / 2),
-        y: round(top + (tallest - height) / 2 + i * (NODE_HEIGHT + ROW_GAP)),
-        width,
-        height: NODE_HEIGHT,
-      })
-    })
-    left += (columnWidths[c] as number) + COLUMN_GAP
-  })
-  const boxesBottom = top + tallest
-  let right = Math.max(PADDING + START_ROOM, left - COLUMN_GAP)
+  const vStart = pad + (loops ? loopRoom : 0)
+  const extentOf = (column: string[]) =>
+    column.reduce((sum, state) => sum + lv(state), 0) + Math.max(0, column.length - 1) * crossGap
+  const widest = Math.max(0, ...columns.map(extentOf))
+  const boxes = new Map<string, Box>()
+  let u = pad + START_ROOM
+  for (const column of columns) {
+    const length = Math.max(0, ...column.map(lu))
+    let v = vStart + (widest - extentOf(column)) / 2
+    for (const state of column) {
+      boxes.set(state, { u: u + (length - lu(state)) / 2, v, lu: lu(state), lv: lv(state) })
+      v += lv(state) + crossGap
+    }
+    u += length + stepGap
+  }
+  const boxesEnd = vStart + widest
+  let uEnd = Math.max(pad + START_ROOM, u - stepGap)
   const isBack = (p: (typeof pairs)[number]) =>
     rank.has(p.from) &&
     rank.has(p.t.to) &&
     (rank.get(p.t.to) as number) < (rank.get(p.from) as number)
   const backCount = pairs.filter(isBack).length
-  const lanesBottom = backCount > 0 ? boxesBottom + 30 + (backCount - 1) * LANE + 10 : boxesBottom
-  // The states it can't reach: a row under the rest, from the first column.
-  const apartTop = columnCount > 0 ? lanesBottom + 48 : top
-  let apartLeft = PADDING + START_ROOM
+  const lanesEnd = backCount > 0 ? boxesEnd + away + (backCount - 1) * lane + 10 : boxesEnd
+  // The states it can't reach: a line past the rest, from the first column.
+  const apartV = columnCount > 0 ? lanesEnd + (down ? 64 : 48) : vStart
+  let apartU = pad + START_ROOM
   for (const state of apart) {
-    const width = widthOf(state)
-    nodes.set(state, { state, x: apartLeft, y: apartTop, width, height: NODE_HEIGHT })
-    apartLeft += width + 56
+    boxes.set(state, { u: apartU, v: apartV, lu: lu(state), lv: lv(state) })
+    apartU += lu(state) + (down ? 40 : 56)
   }
-  if (apart.length) right = Math.max(right, apartLeft - 56)
+  if (apart.length) uEnd = Math.max(uEnd, apartU - (down ? 40 : 56))
+
+  /** A point, as SVG takes it. */
+  const at = (pu: number, pv: number) =>
+    down ? `${round(pv)} ${round(pu)}` : `${round(pu)} ${round(pv)}`
+  const curve = (points: [number, number][]) => {
+    const [first, ...rest] = points.map(([pu, pv]) => at(pu, pv))
+    return rest.length === 1 ? `M${first} L${rest[0]}` : `M${first} C${rest.join(' ')}`
+  }
+  const label = (pu: number, pv: number) =>
+    down ? { labelX: round(pv), labelY: round(pu) } : { labelX: round(pu), labelY: round(pv) }
 
   // Transitions between the same two states, in the same direction, side by side.
   const between = new Map<string, number>()
@@ -280,121 +319,130 @@ export function layoutStateGraph(graph: StateGraph): DiagramLayout {
   const spread = (n: number) => (n % 2 === 0 ? 1 : -1) * Math.ceil(n / 2) * 10
   let lanes = 0
   let sideLanes = 0
-  const edges: DiagramEdge[] = pairs.map(({ t, from }) => {
-    const a = nodes.get(from) as DiagramNode
-    const b = nodes.get(t.to) as DiagramNode
+  const edges: DiagramEdge[] = pairs.map((pair) => {
+    const { t, from } = pair
+    const a = boxes.get(from) as Box
+    const b = boxes.get(t.to) as Box
     const n = nth(from, t.to)
     const base = { transition: t.name, from, to: t.to }
+    const mu = (box: Box) => box.u + box.lu / 2
+    const mv = (box: Box) => box.v + box.lv / 2
     if (from === t.to) {
-      const cx = a.x + a.width / 2
+      // A loop before the box, across the steps: above it going right, left of it going down.
+      const c = mu(a)
       const lift = 28 + n * 12
       return {
         ...base,
         kind: 'self',
-        path: `M${round(cx - 12)} ${a.y} C${round(cx - 26)} ${round(a.y - lift)} ${round(cx + 26)} ${round(a.y - lift)} ${round(cx + 12)} ${a.y}`,
-        labelX: round(cx),
-        labelY: round(a.y - lift * 0.75 - 4),
+        path: curve([
+          [c - 12, a.v],
+          [c - 26, a.v - lift],
+          [c + 26, a.v - lift],
+          [c + 12, a.v],
+        ]),
+        ...label(c, a.v - lift * 0.75 - (down ? 14 : 4)),
       }
     }
     if (!rank.has(from) || !rank.has(t.to)) {
-      // From a state apart: up to where it goes, or across its row.
-      const across = !rank.has(t.to)
-      const dy = spread(n)
-      const sx = across ? (b.x > a.x ? a.x + a.width : a.x) : a.x + a.width / 2 + dy
-      const sy = across ? a.y + a.height / 2 + dy : a.y
-      const ex = across ? (b.x > a.x ? b.x : b.x + b.width) : b.x + b.width / 2 + dy
-      const ey = across ? b.y + b.height / 2 + dy : b.y + b.height
-      const c1 = across
-        ? `${round((sx + ex) / 2)} ${round(sy)}`
-        : `${round(sx)} ${round((sy + ey) / 2)}`
-      const c2 = across
-        ? `${round((sx + ex) / 2)} ${round(ey)}`
-        : `${round(ex)} ${round((sy + ey) / 2)}`
+      // From a state apart: back to where it goes, or along its line.
+      const along = !rank.has(t.to)
+      const d = spread(n)
+      const s: [number, number] = along
+        ? [b.u > a.u ? a.u + a.lu : a.u, mv(a) + d]
+        : [mu(a) + d, a.v]
+      const e: [number, number] = along
+        ? [b.u > a.u ? b.u : b.u + b.lu, mv(b) + d]
+        : [mu(b) + d, b.v + b.lv]
+      const c1: [number, number] = along ? [(s[0] + e[0]) / 2, s[1]] : [s[0], (s[1] + e[1]) / 2]
+      const c2: [number, number] = along ? [(s[0] + e[0]) / 2, e[1]] : [e[0], (s[1] + e[1]) / 2]
       return {
         ...base,
         kind: 'apart',
-        path: `M${round(sx)} ${round(sy)} C${c1} ${c2} ${round(ex)} ${round(ey)}`,
-        labelX: round((sx + ex) / 2),
-        labelY: round((sy + ey) / 2),
+        path: curve([s, c1, c2, e]),
+        ...label((s[0] + e[0]) / 2, (s[1] + e[1]) / 2),
       }
     }
     const rankA = rank.get(from) as number
     const rankB = rank.get(t.to) as number
     if (rankB > rankA) {
-      const dy = spread(n)
-      const sx = a.x + a.width
-      const sy = a.y + a.height / 2 + dy
-      const ex = b.x
-      const ey = b.y + b.height / 2 + dy
-      const dx = (ex - sx) / 2
+      const d = spread(n)
+      const s: [number, number] = [a.u + a.lu, mv(a) + d]
+      const e: [number, number] = [b.u, mv(b) + d]
+      const half = (e[0] - s[0]) / 2
       return {
         ...base,
         kind: 'forward',
-        path: `M${round(sx)} ${round(sy)} C${round(sx + dx)} ${round(sy)} ${round(ex - dx)} ${round(ey)} ${round(ex)} ${round(ey)}`,
-        labelX: round((sx + ex) / 2),
-        labelY: round((sy + ey) / 2),
+        path: curve([s, [s[0] + half, s[1]], [e[0] - half, e[1]], e]),
+        ...label((s[0] + e[0]) / 2, (s[1] + e[1]) / 2),
       }
     }
-    if (rankB === rankA && Math.abs((row.get(from) as number) - (row.get(t.to) as number)) === 1) {
+    if (neighbours(pair)) {
       // Same column, next box: straight across the gap between them, label on the line.
-      const down = (row.get(from) as number) < (row.get(t.to) as number)
-      const dx = spread(nthPair(from, t.to))
-      const sx = a.x + a.width / 2 + dx
-      const sy = down ? a.y + a.height : a.y
-      const ex = b.x + b.width / 2 + dx
-      const ey = down ? b.y : b.y + b.height
+      const onward = (row.get(from) as number) < (row.get(t.to) as number)
+      const d = spread(nthPair(from, t.to))
+      const s: [number, number] = [mu(a) + d, onward ? a.v + a.lv : a.v]
+      const e: [number, number] = [mu(b) + d, onward ? b.v : b.v + b.lv]
       return {
         ...base,
         kind: 'same',
-        path: `M${round(sx)} ${round(sy)} L${round(ex)} ${round(ey)}`,
-        labelX: round((sx + ex) / 2),
-        labelY: round((sy + ey) / 2),
+        path: curve([s, e]),
+        ...label((s[0] + e[0]) / 2, (s[1] + e[1]) / 2),
       }
     }
     if (rankB === rankA) {
-      // Same column, further away: an arc on its right.
-      const columnRight = Math.max(a.x + a.width, b.x + b.width)
-      const out = columnRight + 36 + sideLanes++ * LANE
-      const sx = a.x + a.width
-      const sy = a.y + a.height / 2
-      const ex = b.x + b.width
-      const ey = b.y + b.height / 2
-      right = Math.max(right, out)
+      // Same column, further away: an arc past the column.
+      const out = Math.max(a.u + a.lu, b.u + b.lu) + 36 + sideLanes++ * lane
+      const s: [number, number] = [a.u + a.lu, mv(a)]
+      const e: [number, number] = [b.u + b.lu, mv(b)]
+      uEnd = Math.max(uEnd, out)
       return {
         ...base,
         kind: 'same',
-        path: `M${round(sx)} ${round(sy)} C${round(out)} ${round(sy)} ${round(out)} ${round(ey)} ${round(ex)} ${round(ey)}`,
-        labelX: round(0.125 * (sx + ex) + 0.75 * out),
-        labelY: round((sy + ey) / 2),
+        path: curve([s, [out, s[1]], [out, e[1]], e]),
+        ...label(0.125 * (s[0] + e[0]) + 0.75 * out, (s[1] + e[1]) / 2),
       }
     }
-    // Back to an earlier column: an arc under the boxes, one lane each.
-    const depth = boxesBottom + 30 + lanes++ * LANE
-    const sx = a.x + a.width / 2 + 8
-    const sy = a.y + a.height
-    const ex = b.x + b.width / 2 - 8
-    const ey = b.y + b.height
+    // Back to an earlier column: an arc beside all the boxes, one lane each.
+    const depth = boxesEnd + away + lanes++ * lane
+    const s: [number, number] = [mu(a) + 8, a.v + a.lv]
+    const e: [number, number] = [mu(b) - 8, b.v + b.lv]
     return {
       ...base,
       kind: 'back',
-      path: `M${round(sx)} ${round(sy)} C${round(sx)} ${round(depth)} ${round(ex)} ${round(depth)} ${round(ex)} ${round(ey)}`,
-      labelX: round((sx + ex) / 2),
-      labelY: round(0.125 * (sy + ey) + 0.75 * depth),
+      path: curve([s, [s[0], depth], [e[0], depth], e]),
+      ...label((s[0] + e[0]) / 2, 0.125 * (s[1] + e[1]) + 0.75 * depth),
     }
   })
-  const bottom = apart.length ? apartTop + NODE_HEIGHT : lanesBottom
-  const initial = nodes.get(graph.initial)
+  // Going down, a lane's label lies across it: room for half of one past the last.
+  const vEnd =
+    (apart.length ? apartV + Math.max(...apart.map(lv)) : lanesEnd) +
+    (down && backCount > 0 && !apart.length ? 24 : 0)
+  const initial = boxes.get(graph.initial)
   const start = initial
-    ? {
-        x: PADDING + 6,
-        y: round(initial.y + initial.height / 2),
-        path: `M${PADDING + 12} ${round(initial.y + initial.height / 2)} L${initial.x} ${round(initial.y + initial.height / 2)}`,
-      }
+    ? (() => {
+        const c = initial.v + initial.lv / 2
+        const [x, y] = down ? [c, pad + 6] : [pad + 6, c]
+        return {
+          x: round(x),
+          y: round(y),
+          path: curve([
+            [pad + 12, c],
+            [initial.u, c],
+          ]),
+        }
+      })()
     : null
+  const uSize = round(uEnd + pad + (sideLanes > 0 ? 40 : 0))
+  const vSize = round(vEnd + pad)
   return {
-    width: round(right + PADDING + (sideLanes > 0 ? 40 : 0)),
-    height: round(bottom + PADDING),
-    nodes: graph.states.map((s) => nodes.get(s.name) as DiagramNode),
+    width: down ? vSize : uSize,
+    height: down ? uSize : vSize,
+    nodes: graph.states.map((s) => {
+      const box = boxes.get(s.name) as Box
+      return down
+        ? { state: s.name, x: round(box.v), y: round(box.u), width: box.lv, height: box.lu }
+        : { state: s.name, x: round(box.u), y: round(box.v), width: box.lu, height: box.lv }
+    }),
     edges,
     start,
   }

@@ -90,6 +90,9 @@ export {
   turnstileKeyProblem,
   verifyTurnstile,
 } from './spam.js'
+// Also an entry of its own (`/state-diagram`): re-exported here and from the index, its shared
+// chunk is imported by name, not bare (a bare import of a `sideEffects: false` package warns).
+export { layoutStateGraph } from './state-diagram.js'
 export { generateTypes, singularize } from './typegen.js'
 export { BUILTIN_COLLECTIONS, MIN_SECRET_LENGTH, validateConfig } from './validate-config.js'
 export { DEFAULT_MAX_VERSIONS } from './versions.js'

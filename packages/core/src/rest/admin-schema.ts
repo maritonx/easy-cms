@@ -42,6 +42,7 @@ import {
 } from '../nav.js'
 import { adminFieldsOf } from '../resolve-config.js'
 import type { RoleOperation } from '../roles.js'
+import { type StateGraph, stateGraph } from '../state-diagram.js'
 import { fromStates, stateFieldOf, transitionOfAction } from '../state-machine.js'
 import { hasCalendarPage, hasJobsPage } from './admin-jobs.js'
 import { adminModuleUrls } from './admin-modules.js'
@@ -173,6 +174,11 @@ export interface AdminCollection {
    * buttons; the edit page shows the document's state history.
    */
   stateField?: string
+  /**
+   * Its states and transitions, for the edit page's diagram (`@easy-cms/core/state-diagram`):
+   * the whole machine, whoever may make each transition.
+   */
+  stateGraph?: StateGraph
   labels?: { singular?: Label; plural?: Label }
   icon?: string
   useAsTitle?: string
@@ -544,6 +550,7 @@ async function collection(
   const result: AdminCollection = {
     slug: config.slug,
     ...(stateField ? { stateField } : {}),
+    ...(config.stateMachine ? { stateGraph: stateGraph(config.stateMachine) } : {}),
     drafts: config.drafts === true,
     versions: Boolean(config.versions),
     preview: typeof config.preview === 'function',
