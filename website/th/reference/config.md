@@ -86,7 +86,8 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `commands` | `{ label, href, icon?, keywords? }[]` | — | รายการเพิ่มเติมใน command palette (⌘K) ที่เปิดหน้าของระบบจัดการ |
 | `modules` | `string[]` | `[]` | admin module ที่มี Web Components: export ของแพ็กเกจหรือ path [Admin components](/th/guide/plugins#admin-components) |
 | `pages` | `AdminPage[]` | `[]` | หน้าของตัวเองที่ `<admin>/p/<path>` เช่น จาก plugin ดู [pages](#pages) |
-| `dashboard` | `DashboardWidget[]` | `[]` | กล่องบนแดชบอร์ดต่อจากกล่องที่มีอยู่เดิม ดู [dashboard](#dashboard) |
+| `dashboard` | `DashboardItem[]` | `[]` | แดชบอร์ด: ตัวเลขและรายการจาก collection, component และกล่องในตัวตามชื่อ ถ้ามีแต่ widget จะต่อท้ายกล่องในตัว ถ้าใส่ชื่อกล่องในตัวอย่างน้อยหนึ่งชื่อ รายการนี้คือทั้งหน้า ดู [dashboard](#dashboard) และ[แดชบอร์ด](/th/guide/admin#dashboard) |
+| `home` | `string \| ({ user }) => string \| undefined` | แดชบอร์ด | หน้าแรกหลัง login เป็น path ในแอดมิน เช่น `'/collections/bookings?view=today'` เมนู Home ยังเปิดแดชบอร์ดได้เสมอ |
 | `switcher` | `{ cookie, label, options } \| false` | — | ตัวเลือกด้านบนของเมนูที่ใช้กับทั้ง admin เช่น tenant เก็บใน cookie `options` คือ path ใต้ API ที่คืน `{ options: [{ value, label }], all? }` ปกติ plugin เป็นผู้ตั้ง |
 
 <!-- api: AdminBrand -->
@@ -121,8 +122,17 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `width` | `'half' \| 'full'` | `half` (ค่าเริ่มต้น): คอลัมน์ข้าง `full`: ใต้ทั้งสองคอลัมน์ บนมือถือเป็นคอลัมน์เดียว |
 | `label` | `Label` | ชื่อของกล่องในหน้า Settings → Roles (`auth.rbac`) ค่าเริ่มต้น: tag ของ component |
 | `access` | `({ user }) => boolean` | ใครเห็น ตรวจฝั่ง server ค่าเริ่มต้น: ทุกคนที่ login |
+| `roles` | `string[]` | เห็นเฉพาะผู้ใช้ที่มี role เหล่านี้ |
 
 วิธีเขียนดูที่ [หน้าของ plugin และกล่องบนแดชบอร์ด](/th/guide/plugins#pages-and-dashboard-panels)
+
+รายการอื่นใน `admin.dashboard`:
+
+| รายการ | |
+|---|---|
+| `'attention'`, `'collections'`, `'drafts'`, `'recent'`, `'scheduled'`, `'system'` | กล่องในตัวตามชื่อ ใช้ `{ panel, roles }` เมื่อให้เห็นเฉพาะบาง role ส่วน `attention` แอดมินเห็นเสมอ |
+| `{ type: 'stat', label, collection, where?, sum?, avg?, href?, id?, roles?, access? }` | ตัวเลข: จำนวนเอกสารที่ตรง `where` หรือผลรวม/ค่าเฉลี่ยของ field ตัวเลขระดับบน ภายในสิทธิ์อ่านของผู้ใช้ คลิกแล้วเปิดหน้ารายการพร้อมตัวกรองเดียวกัน หรือ `href` |
+| `{ type: 'list', label, collection, where?, sort?, limit?, fields?, width?, href?, id?, roles?, access? }` | เอกสารไม่เกิน `limit` รายการ (1–20 ค่าเริ่มต้น 5) แสดงชื่อและ `fields` ข้าง ๆ เรียงตาม `sort` (ค่าเริ่มต้น `-updatedAt`) |
 
 <!-- api: BackupsConfig -->
 ## backups {#backups}

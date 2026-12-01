@@ -9,7 +9,7 @@ import {
   VERSIONS,
   WEBHOOK_DELIVERIES,
 } from './builtins.js'
-import type { CollectionConfig, ResolvedConfig } from './config.js'
+import type { CollectionConfig, DashboardWidget, ResolvedConfig } from './config.js'
 import type { Database, RawDocument } from './database.js'
 import { EasyCMSError, NotFoundError, ValidationError } from './errors.js'
 import { type Field, type Label, relationTargets } from './fields.js'
@@ -588,10 +588,13 @@ export class Roles {
       ...(this.config.integrations.length > 0 ? [{ id: 'integrations' }] : []),
       ...(hasCalendarPage(this.config) ? [{ id: 'calendar' }] : []),
       ...this.config.admin.pages.map((page) => ({ id: viewId.page(page.path), label: page.label })),
-      ...this.config.admin.dashboard.map((widget) => ({
-        id: viewId.widget(widget.id ?? tagOf(widget.component)),
-        ...(widget.label !== undefined ? { label: widget.label } : {}),
-      })),
+      // Component panels, given to roles here; stats and lists have `roles` of their own.
+      ...this.config.admin.dashboard
+        .filter((item): item is DashboardWidget => typeof item === 'object' && 'component' in item)
+        .map((widget) => ({
+          id: viewId.widget(widget.id ?? tagOf(widget.component)),
+          ...(widget.label !== undefined ? { label: widget.label } : {}),
+        })),
     ]
   }
 

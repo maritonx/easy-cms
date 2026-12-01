@@ -350,6 +350,37 @@ export default defineConfig({
 - key เป็นของหน้าแอดมินเอง (ดูใน `packages/admin/app/src/lib/i18n.ts`) อาจเปลี่ยนในรุ่นไหนก็ได้ อยู่นอก semver
   เหมือน endpoint ของหน้าแอดมิน key ที่ไม่มีจะถูกข้าม และมีคำเตือนใน console ของเบราว์เซอร์
 
+## แดชบอร์ด {#dashboard}
+
+ถ้าไม่ตั้ง `admin.dashboard` แดชบอร์ดจะทักทาย บอกสิ่งที่มีปัญหา (กับแอดมิน) นับเอกสารของแต่ละ collection ตามกลุ่มเมนู
+และแสดงฉบับร่าง การแก้ไขล่าสุด และสิ่งที่ตั้งเวลาไว้ config สร้างแดชบอร์ดของตัวเองจากตัวเลขและรายการของ collection ได้:
+
+```ts
+admin: {
+  dashboard: [
+    { type: 'stat', label: 'ดีลของฉันที่ยังเปิด', collection: 'deals',
+      where: { owner: { equals: '$me' }, stage: { not_in: ['won', 'lost'] } } },
+    { type: 'stat', label: 'มูลค่า pipeline', collection: 'deals', sum: 'value', roles: ['manager'] },
+    { type: 'list', label: 'ปิดตั้งแต่วันนี้', collection: 'deals',
+      where: { closeDate: { gte: '$today' } }, sort: 'closeDate', fields: ['company', 'closeDate'] },
+    { panel: 'recent', roles: ['manager'] },
+    'collections',
+  ],
+  home: ({ user }) => (user.role === 'sales' ? '/collections/deals?board=1' : undefined),
+}
+```
+
+- **`stat`** นับเอกสารที่ตรง `where` หรือรวม (`sum`) หรือหาค่าเฉลี่ย (`avg`) ของ field ตัวเลขระดับบน คำนวณในฐานข้อมูล
+  ตัวเลขเรียงข้างกัน คลิกแล้วเปิดหน้ารายการพร้อมตัวกรองเดียวกัน (หรือ `href`)
+- **`list`** แสดงเอกสารไม่กี่รายการตามชื่อ (`limit` 1–20) พร้อม `fields` ข้าง ๆ
+- ตัวเลขและรายการนับเฉพาะสิ่งที่ผู้ใช้อ่านได้ sales ที่อ่านได้แค่ดีลของตัวเองจะเห็นยอดของตัวเอง และใช้ `'$me'`, `'$today'`
+  ได้[เหมือนใน where ทุกที่](./local-api#where-values)
+- **กล่องในตัวตามชื่อ:** `attention`, `collections`, `drafts`, `recent`, `scheduled` และ `system` ถ้าใส่ชื่อใดชื่อหนึ่ง
+  รายการนี้คือทั้งหน้าตามลำดับ ถ้ามีแต่ widget จะต่อท้ายหน้าแบบเดิม ส่วน `attention` แอดมินเห็นเสมอ
+- **แยกตาม role:** ใส่ `roles` ได้ทุกรายการ (`{ panel: 'recent', roles: ['manager'] }` สำหรับกล่องในตัว) และ `access` สำหรับ widget
+  แต่ละ role จึงเห็นหน้าของตัวเอง
+- **`admin.home`** เปิดแอดมินที่หน้าอื่นหลัง login ใช้กับทุกคนหรือตามผู้ใช้ก็ได้ เมนู Home ยังเปิดแดชบอร์ดได้เสมอ
+
 ## เขตเวลา {#time-zone}
 
 ถ้าตั้ง `timeZone` ใน config (ดู[การตั้งค่า](../reference/config)) หน้าแอดมินจะแสดงวันเวลาทั้งหมดตามเขตนั้น และช่องกรอกวันที่

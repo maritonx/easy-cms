@@ -338,6 +338,31 @@ class DrizzleDatabase implements Database {
     return Number(row?.total ?? 0)
   }
 
+  /** The sum or average of a top-level number field, in the database (ADR-0078). */
+  async aggregate(args: {
+    collection: string
+    where?: Where | undefined
+    field: string
+    fn: 'sum' | 'avg'
+  }): Promise<number | null> {
+    const model = this.model(args.collection)
+    const target = model.root.columns.find(
+      (c) => c.locale === undefined && c.path.length === 1 && c.path[0] === args.field,
+    )
+    if (target?.field.type !== 'number')
+      throw new QueryError(
+        `"${args.field}" of "${args.collection}" is not a top-level number field`,
+      )
+    const column = model.root.table[target.column] as AnyColumn
+    const value = args.fn === 'sum' ? sql`sum(${column})` : sql`avg(${column})`
+    const [row] = await this.db
+      .select({ value })
+      .from(model.root.table)
+      .where(this.where(args.collection, args.where))
+    const raw = (row as { value: unknown } | undefined)?.value
+    return raw === null || raw === undefined ? null : Number(raw)
+  }
+
   /**
    * Runs a write; with a single-writer database, after the writes before it in this process are
    * done. (Other processes are waited for by the database's busy timeout.)

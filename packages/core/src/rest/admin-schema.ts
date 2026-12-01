@@ -46,6 +46,7 @@ import { adminFieldsOf } from '../resolve-config.js'
 import type { RoleOperation } from '../roles.js'
 import { type StateGraph, stateGraph } from '../state-diagram.js'
 import { fromStates, stateFieldOf, transitionOfAction } from '../state-machine.js'
+import { type AdminDashboard, adminDashboard } from './admin-dashboard.js'
 import { hasCalendarPage, hasJobsPage } from './admin-jobs.js'
 import { adminModuleUrls } from './admin-modules.js'
 
@@ -276,12 +277,6 @@ export interface AdminPageRef {
   component: AdminComponentRef
 }
 
-/** A dashboard panel (`admin.dashboard`) this user may see. */
-export interface AdminWidgetRef {
-  component: AdminComponentRef
-  width: 'half' | 'full'
-}
-
 export interface AdminSchema {
   locale: AdminLocale
   /** `admin.brand`: also in the page's settings, here for an admin whose page doesn't change (Studio). */
@@ -343,8 +338,10 @@ export interface AdminSchema {
   providers: SsoProviderRef[]
   /** Pages this user may open (`admin.pages`). */
   pages: AdminPageRef[]
-  /** Dashboard panels this user may see (`admin.dashboard`). */
-  dashboard: AdminWidgetRef[]
+  /** The dashboard this user sees (`admin.dashboard`, ADR-0078). */
+  dashboard: AdminDashboard
+  /** Where the admin opens after login (`admin.home`); none: the dashboard. */
+  home?: string
 }
 
 /** Props go to the browser as JSON; a round trip drops functions and other non-JSON values. */
@@ -767,7 +764,21 @@ export async function adminSchema(
         }
       : {}),
     pages: adminPages,
-    dashboard: await widgets(cms, user),
+    dashboard: await adminDashboard(cms, user, componentRef),
+    ...(await homeOf(cms, user)),
+  }
+}
+
+/** `admin.home` for this user: a path in the admin, or none (a failing function: none). */
+async function homeOf(cms: EasyCMS, user: AuthUser): Promise<{ home?: string }> {
+  const home = cms.config.admin.home
+  try {
+    const path = typeof home === 'function' ? await home({ user }) : home
+    return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')
+      ? { home: path }
+      : {}
+  } catch {
+    return {}
   }
 }
 
@@ -792,18 +803,6 @@ async function pages(cms: EasyCMS, user: AuthUser): Promise<AdminPageRef[]> {
       ...(page.icon ? { icon: page.icon } : {}),
       component: componentRef(page.component),
     })
-  }
-  return out
-}
-
-async function widgets(cms: EasyCMS, user: AuthUser): Promise<AdminWidgetRef[]> {
-  const out: AdminWidgetRef[] = []
-  for (const widget of cms.config.admin.dashboard) {
-    const tag = typeof widget.component === 'string' ? widget.component : widget.component.tag
-    const id = widget.id ?? tag
-    if (!(await shown(widget.access, user)) || !(await cms.roles.canView(user, `widget:${id}`)))
-      continue
-    out.push({ component: componentRef(widget.component), width: widget.width ?? 'half' })
   }
   return out
 }

@@ -33,6 +33,7 @@ Local API เชื่อผู้เรียกและข้ามกฎส�
 | `find(collection, options?)` | หน้าหนึ่งของเอกสาร | รายการพร้อม `where`, `sort`, `limit`, `page` ส่ง `count: false` เพื่อข้ามการนับ (ได้ `null`) และ `cursor` เพื่อแบ่งหน้าด้วย cursor (`nextCursor`) |
 | `findById(collection, id, options?)` | เอกสาร \| `null` | เอกสารเดียว |
 | `count(collection, options?)` | `number` | จำนวนที่ตรง `where` |
+| `aggregate(collection, { sum \| avg, where?, … })` | `number \| null` | ผลรวมหรือค่าเฉลี่ยของ field ตัวเลขระดับบนของเอกสารที่ตรง `where` คำนวณในฐานข้อมูล คืน `null` เมื่อไม่มีค่า |
 | `create(collection, data, options?)` | เอกสาร | ตรวจข้อมูล รัน hook และบันทึก |
 | `update(collection, id, data, options?)` | เอกสาร | แก้ field ที่ส่งมา ถ้ามี `where` จะบันทึกก็ต่อเมื่อเอกสารที่เก็บไว้ยังตรงเงื่อนไข (compare and set) ไม่ตรงคืน `null` เมื่อเรียกพร้อมกันสองครั้ง จะมีครั้งเดียวที่สำเร็จ |
 | `increment(collection, id, field, by, { min?, max? })` | `number \| null` | บวก `by` เข้ากับ field ตัวเลขชั้นบนสุดในคำสั่งเดียว ปลอดภัยเมื่อเรียกพร้อมกัน เช่น สต็อก คืน `null` ถ้าผลจะเกิน `min` / `max` และ throw `NotFoundError` ถ้าไม่มีเอกสาร ไม่รัน hook และไม่ตรวจสิทธิ์ |

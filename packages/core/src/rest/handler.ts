@@ -41,6 +41,7 @@ import { isJsonLogger } from '../logger.js'
 import { EXTENSIONS, PRIVATE_KEY, withCharset } from '../media.js'
 import { randomUUID } from '../runtime/crypto.js'
 import { routeOf } from '../telemetry.js'
+import { adminDashboardData } from './admin-dashboard.js'
 import {
   deleteDelivery,
   deleteFailedDeliveries,
@@ -442,6 +443,7 @@ export const AUTH_ACTIONS = new Set([
 /** Routes under `/admin/ui/`: what the admin UI alone uses, outside semver. */
 const ADMIN_UI_ROUTES = new Set([
   'schema',
+  'dashboard',
   'counts',
   'search',
   'modules',
@@ -1421,6 +1423,9 @@ async function route(
     if (!ctx.user) throw new UnauthorizedError()
     if (second === 'schema' && third === undefined)
       return { body: await adminSchema(cms, ctx.user, ctx.url.origin, ctx.context) }
+    // /admin/ui/dashboard → the numbers and documents of the dashboard's widgets (ADR-0078)
+    if (second === 'dashboard' && third === undefined)
+      return { body: await adminDashboardData(cms, ctx.user, ctx.context) }
     // /admin/ui/counts → the menu's numbers; /admin/ui/search?q= → the command palette's documents
     if (second === 'counts' && third === undefined)
       return {

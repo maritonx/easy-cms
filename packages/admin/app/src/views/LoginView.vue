@@ -5,7 +5,7 @@ import AuthCard from '../components/AuthCard.vue'
 import ProviderButtons from '../components/ProviderButtons.vue'
 import { ApiError } from '../lib/api'
 import { t } from '../lib/i18n'
-import { login, MemberAccountError, session } from '../lib/session'
+import { homePath, login, MemberAccountError, session } from '../lib/session'
 
 const router = useRouter()
 const route = useRoute()
@@ -39,7 +39,7 @@ async function submit() {
     const redirect =
       typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
         ? route.query.redirect
-        : '/'
+        : homePath()
     await router.replace(redirect)
   } catch (e) {
     error.value =

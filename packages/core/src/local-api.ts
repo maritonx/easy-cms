@@ -882,6 +882,50 @@ export class EasyCMS<C extends Config = Config> {
     })
   }
 
+  /**
+   * The sum or average of a top-level number field over the documents matching `where` that the
+   * user may read, computed by the database (ADR-0078). `null` when none has a value.
+   *
+   * ```ts
+   * await cms.aggregate('deals', { sum: 'value', where: { stage: { not_in: ['won', 'lost'] } } })
+   * ```
+   */
+  async aggregate<S extends Slug<C>>(
+    collection: S,
+    options: ({ sum: string; avg?: undefined } | { avg: string; sum?: undefined }) & {
+      where?: Where
+      draft?: boolean
+      locale?: string
+    } & AccessOptions,
+  ): Promise<number | null> {
+    return this.traced('aggregate', String(collection), async () => {
+      const config = this.collection(collection)
+      const field = options.sum ?? options.avg
+      const fn = options.sum !== undefined ? 'sum' : 'avg'
+      if (typeof field !== 'string') throw new QueryError('aggregate: give `sum` or `avg` a field')
+      const number = config.fields.find((f) => f.name === field)
+      if (number?.type !== 'number' || ('localized' in number && number.localized))
+        throw new QueryError(
+          `"${field}" of "${String(collection)}" is not a top-level number field`,
+        )
+      const guard = guardOf(options)
+      // Its values count only where the user may read the field.
+      await this.checkQueryFields(config, guard, { [field]: { exists: true } })
+      const where = this.whereFor(
+        config,
+        draftWhere(
+          config,
+          readsDrafts(guard, options.draft),
+          await this.readWhere(config, guard, options.where),
+        ),
+        options,
+      )
+      if (!this.db.aggregate)
+        throw new QueryError('This database adapter has no sums or averages (`aggregate`)')
+      return this.db.aggregate({ collection, where, field, fn })
+    })
+  }
+
   async create<S extends Slug<C>>(
     collection: S,
     data: Create<C, S>,

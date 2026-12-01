@@ -457,48 +457,158 @@ function validateAdminViews(config: Config, add: Add) {
       })
     }
   }
-  const widgets: unknown = config.admin?.dashboard
-  if (widgets !== undefined) {
-    if (!Array.isArray(widgets)) {
-      add(
-        'admin.dashboard',
-        'must be an array',
-        "e.g. dashboard: [{ component: 'ecms-stats-widget' }]",
-      )
-    } else {
-      const tags = new Set<string>()
-      widgets.forEach((widget: unknown, i) => {
-        const path = `admin.dashboard[${i}]`
-        if (typeof widget !== 'object' || widget === null) {
-          add(path, 'must be an object')
-          return
-        }
-        const w = widget as Record<string, unknown>
-        validateComponent(w.component, `${path}.component`, add)
-        if (w.width !== undefined && w.width !== 'half' && w.width !== 'full')
-          add(`${path}.width`, 'must be "half" or "full"')
-        if (
-          w.label !== undefined &&
-          !(typeof w.label === 'string' && w.label.trim() !== '') &&
-          !(typeof w.label === 'object' && w.label !== null && !Array.isArray(w.label))
+  const home: unknown = config.admin?.home
+  if (
+    home !== undefined &&
+    typeof home !== 'function' &&
+    !(typeof home === 'string' && home.startsWith('/') && !home.startsWith('//'))
+  )
+    add(
+      'admin.home',
+      'must be a path in the admin, or a function of the user returning one',
+      "e.g. home: '/collections/bookings?view=today'",
+    )
+  validateDashboard(config, add, access)
+}
+
+const DASHBOARD_PANELS = ['attention', 'collections', 'drafts', 'recent', 'scheduled', 'system']
+
+/** `admin.dashboard` (ADR-0078): built-in panels by name, stats, lists and components. */
+function validateDashboard(config: Config, add: Add, access: (fn: unknown, path: string) => void) {
+  const items: unknown = config.admin?.dashboard
+  if (items === undefined) return
+  if (!Array.isArray(items)) {
+    add('admin.dashboard', 'must be an array', "e.g. dashboard: ['recent', { type: 'stat', … }]")
+    return
+  }
+  const tags = new Set<string>()
+  const ids = new Set<string>()
+  const panels = new Set<string>()
+  const roles = (value: unknown, path: string) => {
+    if (
+      value !== undefined &&
+      !(Array.isArray(value) && value.every((r) => typeof r === 'string' && r !== ''))
+    )
+      add(`${path}.roles`, 'must be an array of role names', "e.g. roles: ['manager']")
+  }
+  const panel = (name: unknown, path: string) => {
+    if (typeof name !== 'string' || !DASHBOARD_PANELS.includes(name)) {
+      add(path, `must be a built-in panel: ${DASHBOARD_PANELS.join(', ')}`)
+      return
+    }
+    if (panels.has(name)) add(path, `"${name}" is in the dashboard twice`)
+    panels.add(name)
+  }
+  items.forEach((item: unknown, i) => {
+    const path = `admin.dashboard[${i}]`
+    if (typeof item === 'string') {
+      panel(item, path)
+      return
+    }
+    if (typeof item !== 'object' || item === null) {
+      add(path, 'must be a panel name or an object')
+      return
+    }
+    const w = item as Record<string, unknown>
+    roles(w.roles, path)
+    if ('panel' in w) {
+      panel(w.panel, `${path}.panel`)
+      return
+    }
+    if ('type' in w) {
+      validateQueryWidget(config, w, path, add, ids, access)
+      return
+    }
+    validateComponent(w.component, `${path}.component`, add)
+    if (w.width !== undefined && w.width !== 'half' && w.width !== 'full')
+      add(`${path}.width`, 'must be "half" or "full"')
+    if (w.label !== undefined && !isLabel(w.label))
+      add(`${path}.label`, 'must be a string or { en, th }')
+    // Settings → Roles gives panels to roles by their tag.
+    const component = w.component as { tag?: unknown } | string | undefined
+    const tag = typeof component === 'string' ? component : component?.tag
+    if (config.auth?.rbac === true && typeof tag === 'string') {
+      if (tags.has(tag))
+        add(
+          `${path}.component`,
+          `another panel uses "${tag}"`,
+          'with auth.rbac, roles are given panels by their tag: use one tag per panel',
         )
-          add(`${path}.label`, 'must be a string or { en, th }')
-        // Settings → Roles gives panels to roles by their tag.
-        const component = w.component as { tag?: unknown } | string | undefined
-        const tag = typeof component === 'string' ? component : component?.tag
-        if (config.auth?.rbac === true && typeof tag === 'string') {
-          if (tags.has(tag))
-            add(
-              `${path}.component`,
-              `another panel uses "${tag}"`,
-              'with auth.rbac, roles are given panels by their tag: use one tag per panel',
-            )
-          tags.add(tag)
-        }
-        access(w.access, path)
-      })
+      tags.add(tag)
+    }
+    access(w.access, path)
+  })
+}
+
+/** A `stat` or `list` widget: its collection, fields and numbers. */
+function validateQueryWidget(
+  config: Config,
+  w: Record<string, unknown>,
+  path: string,
+  add: Add,
+  ids: Set<string>,
+  access: (fn: unknown, path: string) => void,
+) {
+  if (w.type !== 'stat' && w.type !== 'list') {
+    add(`${path}.type`, 'must be "stat" or "list"')
+    return
+  }
+  const id = typeof w.id === 'string' ? w.id : `${w.type}-${path.match(/\d+/)?.[0]}`
+  if (w.id !== undefined && (typeof w.id !== 'string' || !/^[a-z0-9-]+$/.test(w.id)))
+    add(`${path}.id`, 'must be lowercase letters, digits and -')
+  else if (ids.has(id)) add(`${path}.id`, `another widget is "${id}"`)
+  ids.add(id)
+  if (!isLabel(w.label)) add(`${path}.label`, 'is required: a string or { en, th }')
+  const slug = w.collection
+  const collection = (config.collections ?? []).find((c) => c.slug === slug)
+  if (
+    typeof slug !== 'string' ||
+    (!collection && !(BUILTIN_COLLECTIONS as readonly string[]).includes(slug))
+  ) {
+    add(`${path}.collection`, `no collection "${String(slug)}"`)
+    return
+  }
+  if (w.where !== undefined && (typeof w.where !== 'object' || w.where === null))
+    add(`${path}.where`, 'must be a where object, as in find')
+  if (
+    w.href !== undefined &&
+    !(typeof w.href === 'string' && w.href.startsWith('/') && !w.href.startsWith('//'))
+  )
+    add(`${path}.href`, 'must be a path in the admin', "e.g. href: '/collections/deals?view=mine'")
+  const topField = (name: unknown) => collection?.fields.find((f) => f.name === name)
+  if (w.type === 'stat') {
+    if (w.sum !== undefined && w.avg !== undefined) add(path, 'has both sum and avg: give one')
+    for (const key of ['sum', 'avg'] as const) {
+      const name = w[key]
+      if (name === undefined || !collection) continue
+      const field = topField(name)
+      if (field?.type !== 'number' || ('localized' in field && field.localized))
+        add(`${path}.${key}`, `"${String(name)}" is not a top-level number field of "${slug}"`)
+    }
+  } else {
+    const limit = w.limit
+    if (
+      limit !== undefined &&
+      !(Number.isInteger(limit) && (limit as number) >= 1 && (limit as number) <= 20)
+    )
+      add(`${path}.limit`, 'must be a whole number from 1 to 20')
+    if (w.sort !== undefined && typeof w.sort !== 'string') add(`${path}.sort`, 'must be a string')
+    if (w.width !== undefined && w.width !== 'half' && w.width !== 'full')
+      add(`${path}.width`, 'must be "half" or "full"')
+    if (w.fields !== undefined) {
+      if (!Array.isArray(w.fields)) add(`${path}.fields`, 'must be an array of field names')
+      else if (collection) {
+        // Also the fields Easy CMS adds: dates, and a state machine's.
+        const added = new Set(['id', 'createdAt', 'updatedAt'])
+        if (collection.stateMachine) added.add(collection.stateMachine.field ?? 'state')
+        if (collection.drafts) added.add('status')
+        for (const name of w.fields)
+          if (!topField(name) && !added.has(name as string))
+            add(`${path}.fields`, `"${String(name)}" is not a top-level field of "${slug}"`)
+      }
     }
   }
+  access(w.access, path)
 }
 
 /** A menu item's `admin.icon` and `admin.order`. */

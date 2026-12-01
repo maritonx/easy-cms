@@ -111,6 +111,11 @@ export type {
   CollectionListAdmin,
   CollectionView,
   ContainerAdmin,
+  DashboardItem,
+  DashboardList,
+  DashboardPanel,
+  DashboardPanelName,
+  DashboardStat,
   DashboardWidget,
   Endpoint,
   EndpointAccessArgs,
@@ -257,6 +262,11 @@ export type {
 export type { RealtimeChange, RealtimeEvent, RealtimeMessage } from './realtime.js'
 export { resolveConfig } from './resolve-config.js'
 export type {
+  AdminDashboard,
+  AdminDashboardItem,
+  AdminWidgetData,
+} from './rest/admin-dashboard.js'
+export type {
   AdminDeliveries,
   AdminDelivery,
   AdminEmailDelivery,
@@ -289,7 +299,6 @@ export type {
   AdminNavNode,
   AdminPageRef,
   AdminSchema,
-  AdminWidgetRef,
 } from './rest/admin-schema.js'
 export type { SearchHit } from './rest/admin-search.js'
 export type { AdminAttention, AdminStatus } from './rest/admin-status.js'

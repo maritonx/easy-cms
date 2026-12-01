@@ -101,6 +101,7 @@
   ```
 
   - `stat`: นับเอกสาร หรือ `sum`/`avg` ของ field ตัวเลข ตามสิทธิ์อ่านของผู้ใช้คนนั้น (sales ที่อ่านได้แค่ดีลของตัวเองเห็นยอดของตัวเอง เหมือนตัวเลขข้างเมนู)
+    ผลรวมคำนวณในฐานข้อมูลผ่าน `aggregate` (method เสริมของ adapter) และ `cms.aggregate()`
   - `list`: เอกสารล่าสุดตาม `where`/`sort`/`limit` แสดงชื่อ (`useAsTitle`) และ field ใน `fields` ที่เลือก
   - คลิก widget แล้วไปหน้ารายการของ collection นั้นพร้อมตัวกรองเดียวกัน หรือตั้ง `href` เองได้
   - `width: 'half' | 'full'` และ `roles`/`access` เหมือน widget เดิม
@@ -110,8 +111,10 @@
   - ตั้งเป็นรายการที่มีแต่ widget (แบบเดิม): ต่อท้ายหน้าเดิม เพื่อให้ config ที่ใช้อยู่ไม่เปลี่ยน
   - ตั้งรายการที่มีชื่อ panel ในตัวอย่างน้อยหนึ่งชิ้น: รายการนั้นคือ layout ทั้งหน้า
   - `'attention'` (webhook ล้ม, backup พัง ฯลฯ) แสดงให้แอดมินเห็นเสมอแม้ไม่ได้ใส่ในรายการ
-- **แยกตาม role:** ปกติใช้ `roles`/`access` ต่อ widget และให้ `admin.dashboard` เป็นฟังก์ชัน `({ user }) => [...]` ได้ด้วย สำหรับ role ที่จัดหน้าคนละแบบ
-  server เรียกฟังก์ชันตอนสร้าง admin schema ของผู้ใช้คนนั้น
+- **แยกตาม role:** `roles` ได้ทุกรายการ รวมกล่องในตัว (`{ panel: 'recent', roles: ['manager'] }`) และ `access` ต่อ widget
+  แต่ละ role จึงเห็นหน้าของตัวเองจาก config เดียว
+  - เปลี่ยนจากแผนเดิม (#527): `admin.dashboard` ไม่เป็นฟังก์ชัน เพราะ plugin (ecommerce, form-builder) ต่อ widget ด้วยการกระจาย array
+    ซึ่งจะพังถ้าเป็นฟังก์ชัน
 - **`admin.home`:** หน้าแรกหลัง login เป็น path ใน admin หรือฟังก์ชัน `({ user }) => path`
   เช่น `'/collections/bookings?view=today'` ถ้าไม่ตั้งเป็น dashboard ส่วนเมนู Home ยังพาไป dashboard ได้เสมอ
 - ตัวเลขและรายการของ widget คำนวณที่ server ผ่าน endpoint ของ admin ใน request เดียวสำหรับทั้งหน้า ตามสิทธิ์ของผู้ใช้

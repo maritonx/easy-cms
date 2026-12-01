@@ -88,7 +88,8 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `commands` | `{ label, href, icon?, keywords? }[]` | — | More entries of the command palette (⌘K) that open a page of the admin. |
 | `modules` | `string[]` | `[]` | Admin modules with Web Components: package exports or paths. [Admin components](/guide/plugins#admin-components) |
 | `pages` | `AdminPage[]` | `[]` | Pages of their own at `<admin>/p/<path>`, e.g. from plugins. See [pages](#pages). |
-| `dashboard` | `DashboardWidget[]` | `[]` | Panels on the dashboard after the built-in ones. See [dashboard](#dashboard). |
+| `dashboard` | `DashboardItem[]` | `[]` | The dashboard: stats and lists from your collections, components, and the built-in panels by name. Widgets alone come after the built-in panels; naming a built-in panel makes the list the whole page. See [dashboard](#dashboard) and [The dashboard](/guide/admin#dashboard). |
+| `home` | `string \| ({ user }) => string \| undefined` | the dashboard | The page the admin opens on after login, a path in the admin, e.g. `'/collections/bookings?view=today'`; the menu's Home still opens the dashboard. |
 | `switcher` | `{ cookie, label, options } \| false` | — | A choice at the top of the menu for the whole admin, e.g. the tenant, kept in a cookie. `options`: a path under the API returning `{ options: [{ value, label }], all? }`. Usually set by a plugin. |
 
 <!-- api: AdminBrand -->
@@ -123,8 +124,17 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `width` | `'half' \| 'full'` | `half` (default): the side column; `full`: below both columns. One column on phones. |
 | `label` | `Label` | Its name in Settings → Roles (`auth.rbac`). Default: the component's tag. |
 | `access` | `({ user }) => boolean` | Who sees it, checked on the server. Default: every logged-in user. |
+| `roles` | `string[]` | Only users with one of these roles see it. |
 
 [Pages and dashboard panels](/guide/plugins#pages-and-dashboard-panels) shows how to write them.
+
+The other entries of `admin.dashboard`:
+
+| Entry | |
+|---|---|
+| `'attention'`, `'collections'`, `'drafts'`, `'recent'`, `'scheduled'`, `'system'` | A built-in panel, by name; `{ panel, roles }` for some roles only. `attention` shows to admins wherever it is. |
+| `{ type: 'stat', label, collection, where?, sum?, avg?, href?, id?, roles?, access? }` | A number: how many documents match `where`, or the sum or average of a top-level number field, within the user's read access. A click opens the list, filtered alike, or `href`. |
+| `{ type: 'list', label, collection, where?, sort?, limit?, fields?, width?, href?, id?, roles?, access? }` | Up to `limit` (1–20, default 5) documents by title, with `fields` beside each; `sort` default `-updatedAt`. |
 
 <!-- api: BackupsConfig -->
 ## backups
