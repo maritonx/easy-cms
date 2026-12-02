@@ -1,5 +1,27 @@
 # easy-cms
 
+## 1.58.0
+
+### Minor Changes
+
+- f55572a: Computed fields (ADR-0075, #510): `computed: { mode, deps, compute }` on a field works its value out from the fields beside it. `stored` values are worked out on every save and written to a column (filter, sort and index them); `virtual` ones are worked out when read and can't be filtered or sorted by. Values sent for them are dropped. The admin shows them read-only and updates them while editors type, from `POST …/compute` (`cms.compute`, `cms.computeGlobal`). `easy-cms recompute <collection>` (`cms.recompute`) works stored values out again after a formula changes, and `migrate:create` reminds you when a migration adds one. GraphQL inputs and MCP tools leave computed fields out.
+
+### Patch Changes
+
+- Updated dependencies [945a569]
+- Updated dependencies [518d32a]
+- Updated dependencies [f161481]
+- Updated dependencies [f55572a]
+- Updated dependencies [89ba51f]
+- Updated dependencies [7b0073a]
+- Updated dependencies [7c806cd]
+- Updated dependencies [8bba1f1]
+- Updated dependencies [6ce3a0f]
+- Updated dependencies [8901930]
+- Updated dependencies [7b0073a]
+  - @easy-cms/core@1.58.0
+  - @easy-cms/admin@1.58.0
+
 ## 1.57.3
 
 ### Patch Changes

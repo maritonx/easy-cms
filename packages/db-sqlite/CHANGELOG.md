@@ -1,5 +1,23 @@
 # @easy-cms/db-sqlite
 
+## 1.58.0
+
+### Patch Changes
+
+- Updated dependencies [945a569]
+- Updated dependencies [518d32a]
+- Updated dependencies [f161481]
+- Updated dependencies [f55572a]
+- Updated dependencies [89ba51f]
+- Updated dependencies [7b0073a]
+- Updated dependencies [7c806cd]
+- Updated dependencies [8bba1f1]
+- Updated dependencies [6ce3a0f]
+- Updated dependencies [8901930]
+- Updated dependencies [7b0073a]
+  - @easy-cms/core@1.58.0
+  - @easy-cms/drizzle@1.58.0
+
 ## 1.57.3
 
 ### Patch Changes
