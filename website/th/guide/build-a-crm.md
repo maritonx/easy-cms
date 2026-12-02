@@ -343,8 +343,10 @@ export default defineConfig({
 
 ## ขั้นต่อไป {#next-steps}
 
-- นำไปใช้ในโปรเจกต์: **Use in a project** ใน [Studio](https://studio.easycms.dev/?template=crm)
-  ให้คำสั่ง `npm create easy-cms@latest -- --from "…"` ([เริ่มใช้งาน](./getting-started#from-a-config-made-in-studio))
+- เริ่มโปรเจกต์จากเทมเพลตนี้: `npm create easy-cms@latest -- my-crm --template crm` แล้วรัน `npm run seed`
+  เพื่อใส่ข้อมูลตัวอย่างและผู้ใช้ของแต่ละ role ([เริ่มใช้งาน](./getting-started#from-a-template))
+  ถ้าแก้ใน [Studio](https://studio.easycms.dev/?template=crm) แล้ว ปุ่ม **Use in a project** จะให้คำสั่ง
+  `npm create easy-cms@latest -- --from "…"` ที่มีสิ่งที่คุณแก้
 - ส่งอีเมลหาทีมเมื่อปิดดีลได้: ใส่ `effect` ใน transition `win` ([State machine](./state-machines#effects))
 - ขั้นตอนที่ยาวกว่านั้น (ตัดบัตร รอชำระ แล้วส่งของ): [Workflows](./workflows)
 - อีกระบบหนึ่งในหมวดนี้: [สร้างระบบจองคิว](./build-a-booking-system)

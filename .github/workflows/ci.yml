@@ -510,6 +510,11 @@ jobs:
       - run: node smoke/scaffold.ts ${{ matrix.pm }}
         env:
           SMOKE_RUNTIME: ${{ matrix.runtime || 'node' }}
+      # Projects from Studio's templates (`--template`), with npm: once, on a runner every run has.
+      - if: matrix.os == 'ubuntu-24.04' && matrix.pm == 'pnpm'
+        run: |
+          node smoke/template.ts crm
+          node smoke/template.ts booking
 
   # The one check the main ruleset requires (with lint). A matrix job that is skipped reports only
   # its bare name, so "test (ubuntu-latest, 24)" never shows up on "Version Packages": this job

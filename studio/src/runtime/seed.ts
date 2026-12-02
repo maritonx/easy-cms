@@ -128,16 +128,25 @@ function targetsOf(collection: SeedCollection, slugs: Set<string>): string[] {
 /** Seeds the collections that are empty; returns how many documents were made, and problems. */
 /**
  * A template's documents per collection, in the order to make them. A string `@slug:n` stands
- * for the id of the n-th document made in `slug` (a relationship), anywhere in a document, and
- * `@role:<role>` for the user Studio views the admin as with that role (its "my deals").
+ * for the id of the n-th document made in `slug` (a relationship), anywhere in a document,
+ * `@role:<role>` for the first user with that role (its "my deals"), and `@day:<offset>:<hour>`
+ * for that hour (UTC) `offset` days from the day it is seeded, so dates stay near today.
  */
 export type Samples = Readonly<Record<string, readonly Doc[]>>
 
 const REF = /^@([a-z0-9_-]+):(\d+)$/
 const ROLE = /^@role:([a-z0-9_-]+)$/
+const DAY = /^@day:(-?\d+):(\d+)$/
 
 function resolve(value: unknown, ids: Map<string, Id[]>, people: Map<string, Id>): unknown {
   if (typeof value === 'string') {
+    const day = DAY.exec(value)
+    if (day) {
+      const date = new Date()
+      date.setUTCDate(date.getUTCDate() + Number(day[1]))
+      date.setUTCHours(Number(day[2]), 0, 0, 0)
+      return date.toISOString()
+    }
     const role = ROLE.exec(value)
     if (role) return people.get(role[1] as string)
     const ref = REF.exec(value)

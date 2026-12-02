@@ -295,8 +295,10 @@ export default defineConfig({
 
 ## Next steps
 
-- Take it into a project: **Use in a project** in [Studio](https://studio.easycms.dev/?template=booking)
-  gives `npm create easy-cms@latest -- --from "…"` ([Getting started](./getting-started#from-a-config-made-in-studio)).
+- Start a project from it: `npm create easy-cms@latest -- my-salon --template booking`, then `npm run seed`
+  for the sample data and a user per role ([Getting started](./getting-started#from-a-template)).
+  After changing it in [Studio](https://studio.easycms.dev/?template=booking), **Use in a project** gives
+  `npm create easy-cms@latest -- --from "…"` with your changes.
 - Text the customer when a booking is confirmed: an `afterChange` hook, or a
   [task](./jobs#tasks) it enqueues so a slow SMS service doesn't hold up the save.
 - A reminder the day before: a [workflow](./workflows) that sleeps until then.

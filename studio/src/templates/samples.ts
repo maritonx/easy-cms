@@ -1,7 +1,9 @@
 /**
  * Each template's sample documents (runtime/seed.ts), so its admin opens looking like the
  * system it stands for. `@slug:n` is the id of the n-th document made in `slug`. Collections a
- * template leaves out here (and any a user adds) get generic documents instead.
+ * template leaves out here (and any a user adds) get generic documents instead. create-easy-cms
+ * `--template` writes them into a project's easy-cms/seed.ts too: after a change here, run
+ * `pnpm --filter create-easy-cms sync:templates`.
  */
 import type { Samples } from '../runtime/seed.ts'
 
@@ -9,12 +11,8 @@ const p = (text: string) => ({
   type: 'doc',
   content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
 })
-const day = (offset: number, hour = 10) => {
-  const date = new Date()
-  date.setUTCDate(date.getUTCDate() + offset)
-  date.setUTCHours(hour, 0, 0, 0)
-  return date.toISOString()
-}
+/** `offset` days from the day it is seeded, at `hour` UTC (seed.ts resolves it then). */
+const day = (offset: number, hour = 10) => `@day:${offset}:${hour}`
 const published = { status: 'published' }
 
 const blog: Samples = {

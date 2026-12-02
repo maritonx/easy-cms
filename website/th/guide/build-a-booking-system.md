@@ -292,8 +292,10 @@ export default defineConfig({
 
 ## ขั้นต่อไป {#next-steps}
 
-- นำไปใช้ในโปรเจกต์: **Use in a project** ใน [Studio](https://studio.easycms.dev/?template=booking)
-  ให้คำสั่ง `npm create easy-cms@latest -- --from "…"` ([เริ่มใช้งาน](./getting-started#from-a-config-made-in-studio))
+- เริ่มโปรเจกต์จากเทมเพลตนี้: `npm create easy-cms@latest -- my-salon --template booking` แล้วรัน `npm run seed`
+  เพื่อใส่ข้อมูลตัวอย่างและผู้ใช้ของแต่ละ role ([เริ่มใช้งาน](./getting-started#from-a-template))
+  ถ้าแก้ใน [Studio](https://studio.easycms.dev/?template=booking) แล้ว ปุ่ม **Use in a project** จะให้คำสั่ง
+  `npm create easy-cms@latest -- --from "…"` ที่มีสิ่งที่คุณแก้
 - ส่ง SMS หาลูกค้าเมื่อยืนยันการจอง: ใช้ hook `afterChange` หรือ [task](./jobs#tasks) ที่ hook สั่งไว้
   บริการ SMS ที่ตอบช้าจะได้ไม่ทำให้การบันทึกช้าไปด้วย
 - เตือนลูกค้าก่อนหนึ่งวัน: [workflow](./workflows) ที่พักรอจนถึงเวลานั้น

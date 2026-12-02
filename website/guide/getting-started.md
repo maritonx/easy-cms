@@ -39,7 +39,7 @@ It detects Nuxt or Next.js, asks which database to use, installs the packages an
 - **Next.js:** creates `app/api/cms/[[...path]]/route.ts` and `app/admin/[[...path]]/route.ts`
   and wraps `next.config.ts` in `withEasyCMS()`
 
-Options: `--db sqlite|postgres`, `--pm npm|pnpm|yarn|bun`, `--yes` (accept defaults), `--skip-install`, `--from <link>`. Running it again is safe. Commands on these pages have a tab for each package manager; the one you pick is kept.
+Options: `--db sqlite|postgres`, `--pm npm|pnpm|yarn|bun`, `--yes` (accept defaults), `--skip-install`, `--from <link>`, `--template <name>`. Running it again is safe. Commands on these pages have a tab for each package manager; the one you pick is kept.
 
 ### From a config made in Studio
 
@@ -55,6 +55,24 @@ It writes that `easy-cms.config.ts`, takes the database from its adapter, and in
 `@easy-cms` packages it imports: at least the Easy CMS version the link was made with, when that's
 newer than `create-easy-cms` (an older link gets the current version, which runs it). The config
 travels in the link's `#…` part, which browsers never send to a server.
+
+### From a Studio template {#from-a-template}
+
+Studio's templates (a CRM, bookings, a shop, a blog…) start a project with sample data:
+
+```bash
+npm create easy-cms@latest -- my-crm --template crm
+cd my-crm
+npm run seed
+npm run dev
+```
+
+It writes the template's `easy-cms.config.ts` and an `easy-cms/seed.ts` with its sample
+documents, which `npm run seed` (`easy-cms seed`) adds to the collections that are empty. The seed
+also adds a user for each role that has none, such as `admin@example.com` and `sales@example.com`,
+and prints their password (or uses `EASY_CMS_ADMIN_PASSWORD`). Sign in as each role to see the
+admin that role gets. Run `--template` with an unknown name to list the templates; they are the ones
+in [Studio](https://studio.easycms.dev), where you can try them first.
 
 ## Run it
 

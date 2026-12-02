@@ -474,7 +474,20 @@ importers:
         specifier: ^0.35.5
         version: 0.35.6(@types/node@22.20.7)
 
-  packages/create-easy-cms: {}
+  packages/create-easy-cms:
+    devDependencies:
+      '@easy-cms/core':
+        specifier: workspace:^
+        version: link:../core
+      '@easy-cms/db-sqlite':
+        specifier: workspace:^
+        version: link:../db-sqlite
+      '@easy-cms/plugin-multi-tenant':
+        specifier: workspace:^
+        version: link:../plugin-multi-tenant
+      '@easy-cms/plugin-seo':
+        specifier: workspace:^
+        version: link:../plugin-seo
 
   packages/db-memory:
     dependencies:

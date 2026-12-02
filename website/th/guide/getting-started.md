@@ -37,7 +37,7 @@ npx create-easy-cms
 - **Next.js:** สร้าง `app/api/cms/[[...path]]/route.ts` และ `app/admin/[[...path]]/route.ts`
   และครอบ `next.config.ts` ด้วย `withEasyCMS()`
 
-ตัวเลือก: `--db sqlite|postgres`, `--pm npm|pnpm|yarn|bun`, `--yes` (ใช้ค่าเริ่มต้น), `--skip-install`, `--from <ลิงก์>` รันซ้ำได้อย่างปลอดภัย คำสั่งในเอกสารมีแท็บของแต่ละ package manager และจำตัวที่คุณเลือกไว้
+ตัวเลือก: `--db sqlite|postgres`, `--pm npm|pnpm|yarn|bun`, `--yes` (ใช้ค่าเริ่มต้น), `--skip-install`, `--from <ลิงก์>`, `--template <ชื่อ>` รันซ้ำได้อย่างปลอดภัย คำสั่งในเอกสารมีแท็บของแต่ละ package manager และจำตัวที่คุณเลือกไว้
 
 
 ### จาก config ที่ทำใน Studio {#from-a-config-made-in-studio}
@@ -52,6 +52,23 @@ npm create easy-cms@latest -- --from "https://studio.easycms.dev/#v=…&c=…"
 คำสั่งนี้เขียน `easy-cms.config.ts` ตามลิงก์ ใช้ฐานข้อมูลตาม adapter ใน config และติดตั้งแพ็กเกจ `@easy-cms` ที่ config import
 โดยติดตั้งอย่างน้อยเวอร์ชันที่ลิงก์ทำไว้ ถ้าเวอร์ชันนั้นใหม่กว่า `create-easy-cms` (ลิงก์ที่เก่ากว่าได้เวอร์ชันปัจจุบัน ซึ่งรัน config นั้นได้)
 config อยู่ในส่วน `#…` ของลิงก์ ซึ่งเบราว์เซอร์ไม่เคยส่งไปที่ server
+
+### จากเทมเพลตของ Studio {#from-a-template}
+
+เทมเพลตของ Studio (CRM, ระบบจองคิว, ร้านค้า, บล็อก ฯลฯ) เริ่มโปรเจกต์พร้อมข้อมูลตัวอย่างได้:
+
+```bash
+npm create easy-cms@latest -- my-crm --template crm
+cd my-crm
+npm run seed
+npm run dev
+```
+
+คำสั่งนี้เขียน `easy-cms.config.ts` ของเทมเพลต และ `easy-cms/seed.ts` ที่มีข้อมูลตัวอย่าง
+`npm run seed` (`easy-cms seed`) จะใส่ข้อมูลนั้นลงใน collection ที่ยังว่างอยู่
+และสร้างผู้ใช้ให้ทุก role ที่ยังไม่มี เช่น `admin@example.com` และ `sales@example.com` พร้อมพิมพ์รหัสผ่านออกมา
+(หรือใช้ค่าจาก `EASY_CMS_ADMIN_PASSWORD`) login ด้วยแต่ละ role เพื่อดูหน้าแอดมินที่ role นั้นเห็น
+ถ้าใส่ชื่อเทมเพลตที่ไม่มี คำสั่งจะแสดงรายชื่อเทมเพลตทั้งหมด ซึ่งเป็นชุดเดียวกับใน [Studio](https://studio.easycms.dev) ที่ลองเล่นก่อนได้
 
 ## รันระบบ {#run-it}
 

@@ -345,8 +345,10 @@ export default defineConfig({
 
 ## Next steps
 
-- Take it into a project: **Use in a project** in [Studio](https://studio.easycms.dev/?template=crm)
-  gives `npm create easy-cms@latest -- --from "…"` ([Getting started](./getting-started#from-a-config-made-in-studio)).
+- Start a project from it: `npm create easy-cms@latest -- my-crm --template crm`, then `npm run seed`
+  for the sample data and a user per role ([Getting started](./getting-started#from-a-template)).
+  After changing it in [Studio](https://studio.easycms.dev/?template=crm), **Use in a project** gives
+  `npm create easy-cms@latest -- --from "…"` with your changes.
 - Email the team when a deal is won: an `effect` on the `win` transition ([State machines](./state-machines#effects)).
 - A longer process (charge, wait for payment, ship): [Workflows](./workflows).
 - The other system of this section: [Build a booking system](./build-a-booking-system).
