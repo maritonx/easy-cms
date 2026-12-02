@@ -43,6 +43,7 @@ if (!DATABASES.includes(dbArg as Database))
   throw new Error(`usage: run.ts [${DATABASES.join('|')}] [versions...]`)
 const db = dbArg as Database
 const versions = versionArgs.length > 0 ? versionArgs : [...OLD_VERSIONS, latestRelease()]
+const drizzleVersions = new Set(npmJson<string[]>('@easy-cms/drizzle', 'versions'))
 if (db === 'postgres' && !process.env.POSTGRES_URL) throw new Error('postgres needs POSTGRES_URL')
 
 const repo = join(import.meta.dirname, '..')
@@ -161,6 +162,9 @@ async function upgradeFrom(version: string) {
         `@easy-cms/db-sqlite@${version}`,
         `@easy-cms/db-postgres@${version}`,
         `easy-cms@${version}`,
+        // The adapters' @easy-cms/drizzle of the same release, as a lockfile from then has it:
+        // up to 1.58.0 they took any 1.x, and a newer one needs a newer core.
+        ...(drizzleVersions.has(version) ? [`@easy-cms/drizzle@${version}`] : []),
         ...(db === 'pglite' ? [`@electric-sql/pglite@${pgliteVersion}`] : []),
       ],
       project,

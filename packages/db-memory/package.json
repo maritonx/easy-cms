@@ -26,7 +26,7 @@
     "prepack": "node ../../scripts/check-publish.mjs"
   },
   "dependencies": {
-    "@easy-cms/drizzle": "workspace:^",
+    "@easy-cms/drizzle": "workspace:*",
     "drizzle-orm": "0.45.4",
     "sql.js": "^1.17.0"
   },
