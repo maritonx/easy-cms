@@ -17,14 +17,15 @@ describe('"Build a system" guides', () => {
   for (const [page, template] of GUIDES)
     for (const lang of ['', 'th/'])
       it(`${lang}${page} ends with the ${template} template's config`, () => {
-        const markdown = readFileSync(join(ROOT, `${lang}guide/${page}.md`), 'utf8')
+        // Windows checkouts may have \r\n line ends: compare the lines.
+        const lines = (text: string) => text.replace(/\r\n/g, '\n')
+        const markdown = lines(readFileSync(join(ROOT, `${lang}guide/${page}.md`), 'utf8'))
         const shown = new RegExp(
           `<!-- template: ${template} -->\\n\`\`\`ts\\n([\\s\\S]*?)\\n\`\`\``,
         ).exec(markdown)?.[1]
         assert.ok(shown, `no <!-- template: ${template} --> block`)
-        const file = readFileSync(
-          join(ROOT, `../studio/src/templates/${template}.config.ts`),
-          'utf8',
+        const file = lines(
+          readFileSync(join(ROOT, `../studio/src/templates/${template}.config.ts`), 'utf8'),
         )
         assert.equal(shown, file.trimEnd())
       })
