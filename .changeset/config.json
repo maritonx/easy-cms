@@ -1,8 +1,15 @@
 {
   "$schema": "https://unpkg.com/@changesets/config/schema.json",
   "changelog": "@changesets/cli/changelog",
+  "format": false,
   "commit": false,
-  "fixed": [["@easy-cms/*", "easy-cms", "create-easy-cms"]],
+  "fixed": [
+    [
+      "@easy-cms/*",
+      "easy-cms",
+      "create-easy-cms"
+    ]
+  ],
   "linked": [],
   "access": "public",
   "baseBranch": "main",
