@@ -65,6 +65,10 @@ Easy CMS still manages content, but **CMS** now says what it is for:
 - **An admin editors like**, in English and Thai: drafts, version history, live preview,
   scheduled publishing, a calendar, blocks, translations, a media library and a light and dark
   theme.
+- **Systems, not just sites.** Start a CRM, a booking system, a shop or one of seven more from a
+  [template](https://easycms.dev/docs/getting-started#from-a-template), with sample data. State
+  machines, a Kanban board, dashboards and durable workflows are written in the config, and the
+  admin reads as the system it runs: "New Deal", not "Create new".
 - **More than content.** Site members, jobs, events and webhooks are built in, and official
   plugins add a shop, forms, SEO, Google Tag Manager with consent, redirects, nested pages,
   GraphQL, several sites in one CMS (multi-tenant) and AI assistants (MCP). Add only what you
@@ -100,7 +104,9 @@ so far there are the official ones.
 
 To try it without installing anything, use the **Deploy** buttons above: a blog with its admin on
 Vercel or Netlify, with a database and file storage made for you
-([one-click deploy](https://easycms.dev/docs/one-click-deploy)).
+([one-click deploy](https://easycms.dev/docs/one-click-deploy)). Or open
+[Studio](https://studio.easycms.dev): write a config and use its admin in your browser, nothing to
+install.
 
 In a Nuxt 4 or Next.js 15+ project:
 
@@ -155,6 +161,15 @@ npm create easy-cms@latest my-cms
 cd my-cms && npm run dev       # http://localhost:4000/admin
 ```
 
+**Building a system rather than a site?** Start from one of Studio's templates (`crm`, `booking`,
+`shop`, `blog`, `jobs`, `restaurant`, `courses`, `real-estate`, `saas`, `company`), with sample
+data and a user for each role:
+
+```bash
+npm create easy-cms@latest -- my-crm --template crm
+cd my-crm && npm run seed && npm run dev
+```
+
 ## Features
 
 **Content modeling**
@@ -166,6 +181,20 @@ cd my-cms && npm run dev       # http://localhost:4000/admin
 - Collections and globals, drafts and publishing, hooks
 - Localization: one value per language, translation status in the lists
 - Version history with restore, and drafts kept apart from the published version
+
+**Business logic**
+- [State machines](https://easycms.dev/docs/state-machines): states and transitions on a
+  collection, each with who may make it and a guard, fields locked in some states, and a button per
+  transition in the admin
+- A Board (Kanban) beside List and Calendar, a column per option of a select or per state, with
+  drag or **Move to…**
+- [Computed fields](https://easycms.dev/docs/computed-fields), stored (to filter and sort on) or
+  worked out when read
+- A task queue for one-off background work, retried with backoff, and
+  [durable workflows](https://easycms.dev/docs/workflows) that run step by step over minutes or
+  days and resume after a restart
+- Dashboards made in the config: counts, sums and averages from the database, and lists such as
+  "my open deals" (`$me`, `$today`, `$startOfWeek` in a `where`)
 
 **Admin**
 - A menu with groups that fold, badges for what needs attention, and a command palette (⌘K) that
