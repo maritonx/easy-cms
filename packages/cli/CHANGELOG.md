@@ -1,5 +1,12 @@
 # easy-cms
 
+## 1.59.0
+
+### Patch Changes
+
+- @easy-cms/admin@1.59.0
+  - @easy-cms/core@1.59.0
+
 ## 1.58.0
 
 ### Minor Changes
