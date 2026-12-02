@@ -1,5 +1,28 @@
 # @easy-cms/plugin-graphql
 
+## 1.58.0
+
+### Minor Changes
+
+- f55572a: Computed fields (ADR-0075, #510): `computed: { mode, deps, compute }` on a field works its value out from the fields beside it. `stored` values are worked out on every save and written to a column (filter, sort and index them); `virtual` ones are worked out when read and can't be filtered or sorted by. Values sent for them are dropped. The admin shows them read-only and updates them while editors type, from `POST …/compute` (`cms.compute`, `cms.computeGlobal`). `easy-cms recompute <collection>` (`cms.recompute`) works stored values out again after a formula changes, and `migrate:create` reminds you when a migration adds one. GraphQL inputs and MCP tools leave computed fields out.
+- 8bba1f1: State machines (ADR-0076, #511): `stateMachine: { initial, states, transitions }` on a collection adds a state field and one action per transition. `cms.transition()` (also `POST …/<id>/transitions/<name>`, GraphQL `transition<Type>` and an MCP tool) checks the state it starts from, `access`, `requires` and `guard`, runs `before`, and writes with compare and set, so of two concurrent transitions one wins (409). States can `lock` fields; the state changes only through transitions. Each transition is recorded (`cms.transitionHistory`, shown in the edit page's side panel), and its `effect` runs after commit, retried by `runJobs` until it succeeds. Actions get `disabled`: a button greyed out with a reason.
+- 8901930: `$me`, `$now`, `$today`, `$startOfWeek` and `$startOfMonth` in a `where` (ADR-0078, #526): the server puts in the user who asks and the start of the day, week (Monday) or month in `timeZone`, wherever a `where` goes (Local API, REST, GraphQL, realtime, `read` access that returns a `where`, the admin's views). One saved view, such as "Mine, closing from today", shows each user their own documents. Without a user, `equals`/`in` on `$me` match nothing. GraphQL's `DateTime` takes the time names in filters (writing one to a document still fails as an invalid date). In the admin, such conditions read in words on their chips ("Owner is me", "Close date from today") and the filter panel keeps them as they are.
+
+### Patch Changes
+
+- Updated dependencies [945a569]
+- Updated dependencies [518d32a]
+- Updated dependencies [f161481]
+- Updated dependencies [f55572a]
+- Updated dependencies [89ba51f]
+- Updated dependencies [7b0073a]
+- Updated dependencies [7c806cd]
+- Updated dependencies [8bba1f1]
+- Updated dependencies [6ce3a0f]
+- Updated dependencies [8901930]
+- Updated dependencies [7b0073a]
+  - @easy-cms/core@1.58.0
+
 ## 1.57.3
 
 ### Patch Changes
