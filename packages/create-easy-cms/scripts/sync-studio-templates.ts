@@ -8,6 +8,9 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const studio = join(import.meta.dirname, '..', '..', '..', 'studio', 'src')
+/** A file of Studio's, with \n line ends whatever the checkout has (CRLF on Windows). */
+const studioFile = (...path: string[]) =>
+  readFileSync(join(studio, ...path), 'utf8').replace(/\r\n/g, '\n')
 
 export interface StudioTemplate {
   readonly id: string
@@ -26,7 +29,7 @@ export interface StudioTemplates {
 }
 
 export async function readStudioTemplates(): Promise<StudioTemplates> {
-  const index = readFileSync(join(studio, 'templates', 'index.ts'), 'utf8')
+  const index = studioFile('templates', 'index.ts')
   // `import crm from './crm.config.ts?raw'`: the file of each config.
   const files = new Map(
     [...index.matchAll(/^import (\w+) from '\.\/([\w.-]+)\?raw'$/gm)].map((m) => [m[1], m[2]]),
@@ -49,12 +52,12 @@ export async function readStudioTemplates(): Promise<StudioTemplates> {
       id,
       name: field('name'),
       description: field('description'),
-      config: readFileSync(join(studio, 'templates', file), 'utf8'),
+      config: studioFile('templates', file),
       samples: SAMPLES[id] ?? {},
     })
   }
   if (templates.length === 0) throw new Error('found no templates in studio/src/templates/index.ts')
-  return { seeder: readFileSync(join(studio, 'runtime', 'seed.ts'), 'utf8'), templates }
+  return { seeder: studioFile('runtime', 'seed.ts'), templates }
 }
 
 export const OUTPUT = join(import.meta.dirname, '..', 'src', 'studio-templates.json')

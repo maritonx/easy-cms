@@ -75,7 +75,14 @@ describe('--template (#391, #392)', () => {
 describe("each template's seed file", () => {
   // Inside this package, so the configs find @easy-cms/* in its node_modules.
   const root = join(import.meta.dirname, '.tmp', 'templates')
-  afterAll(() => rmSync(root, { recursive: true, force: true }))
+  // Windows may hold the SQLite files a moment after close: retry, then leave them.
+  afterAll(() => {
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+    } catch {
+      // test/.tmp is ignored by git
+    }
+  })
   process.env.EASY_CMS_SECRET ??= 'a-test-secret-that-is-at-least-32-characters'
 
   it.each(TEMPLATES.map((t) => [t.id, t] as const))(
