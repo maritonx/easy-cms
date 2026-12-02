@@ -112,6 +112,7 @@ async function Posts() {
 
 ## ขั้นต่อไป {#next-steps}
 
+- สร้างทั้งระบบทีละขั้น: [CRM](./build-a-crm) หรือ[ระบบจองคิว](./build-a-booking-system)
 - ออกแบบโครงสร้างเนื้อหา: [Configuration](./configuration) และ [Fields](./fields)
 - กำหนดว่าใครทำอะไรได้บ้าง: [การควบคุมสิทธิ์](./access-control)
 - ก่อน deploy ครั้งแรก: [Migration และการ deploy](./deployment)

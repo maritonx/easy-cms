@@ -22,14 +22,17 @@ sample data of its own:
 | --- | --- | --- |
 | Blog | Drafts, categories, the SEO plugin | [`?template=blog`](https://studio.easycms.dev/?template=blog) |
 | Company website | Pages laid out from blocks, a global, the SEO plugin | [`?template=company`](https://studio.easycms.dev/?template=company) |
-| Online shop | Products, customers, orders with their lines (arrays, relationships) | [`?template=shop`](https://studio.easycms.dev/?template=shop) |
+| Online shop | Products, customers, orders with their lines (arrays); orders to ship and the month's sales on the dashboard, an orders board, the Staff role starting on what to pack | [`?template=shop`](https://studio.easycms.dev/?template=shop) |
 | Booking | A front desk: today's queue and requests to confirm on the [dashboard](./admin#dashboard), the day's calendar for the Reception role, bookings anyone may make and only staff see | [`?template=booking`](https://studio.easycms.dev/?template=booking) |
 | CRM | A sales tool: deals through a pipeline ([state machine](./state-machines) on a board), each salesperson's numbers and the manager's pipeline on the [dashboard](./admin#dashboard), the board first for the Sales role | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
-| Job board | Positions and applications, with access rules | [`?template=jobs`](https://studio.easycms.dev/?template=jobs) |
+| Job board | Positions and applications, with access rules; new applications on the dashboard, a board by stage, where the Recruiter role starts | [`?template=jobs`](https://studio.easycms.dev/?template=jobs) |
 | Restaurant | A menu in Thai and English ([localization](./localization)) | [`?template=restaurant`](https://studio.easycms.dev/?template=restaurant) |
-| Online courses | Courses, lessons, instructors, students (has many) | [`?template=courses`](https://studio.easycms.dev/?template=courses) |
-| Real estate | Listings with groups, agents, enquiries | [`?template=real-estate`](https://studio.easycms.dev/?template=real-estate) |
-| Multi-tenant SaaS | Each customer sees only its own projects ([multi-tenant](./multi-tenant)) | [`?template=saas`](https://studio.easycms.dev/?template=saas) |
+| Online courses | Courses, lessons, instructors, students (has many); students and lessons counted on the dashboard | [`?template=courses`](https://studio.easycms.dev/?template=courses) |
+| Real estate | Listings with groups, agents, enquiries; this week's enquiries and listings for sale or rent on the dashboard | [`?template=real-estate`](https://studio.easycms.dev/?template=real-estate) |
+| Multi-tenant SaaS | Each customer sees only its own projects ([multi-tenant](./multi-tenant)); open tasks and projects due soon on the dashboard | [`?template=saas`](https://studio.easycms.dev/?template=saas) |
+
+Two of them are built step by step in a guide: [Build a CRM](./build-a-crm) and
+[Build a booking system](./build-a-booking-system).
 
 Picking one replaces the code and starts from an empty database with its samples. If you changed
 the code, Studio asks first, and offers to copy your code before it goes. **↺** in the bar brings

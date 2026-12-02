@@ -74,6 +74,28 @@
     },
     {
       "title": {
+        "en": "Build a system",
+        "th": "สร้างระบบ"
+      },
+      "items": [
+        {
+          "path": "guide/build-a-crm",
+          "title": {
+            "en": "Build a CRM",
+            "th": "สร้าง CRM"
+          }
+        },
+        {
+          "path": "guide/build-a-booking-system",
+          "title": {
+            "en": "Build a booking system",
+            "th": "สร้างระบบจองคิว"
+          }
+        }
+      ]
+    },
+    {
+      "title": {
         "en": "Content",
         "th": "เนื้อหา"
       },

@@ -18,6 +18,13 @@ const config = defineConfig({
   apiKeys: true,
   audit: true,
   upload: { folders: true },
+  // Numbers on the dashboard count the tenant the request works in (ADR-0078).
+  admin: {
+    dashboard: [
+      { type: 'stat', id: 'posts', label: 'Posts', collection: 'posts' },
+      { type: 'list', id: 'latest', label: 'Latest', collection: 'posts', fields: ['title'] },
+    ],
+  },
   collections: [
     {
       slug: 'categories',
@@ -155,6 +162,16 @@ describe('documents of a tenant', () => {
     ])
     expect((await call('GET', '/posts', { as: 'root' })).body.totalDocs).toBe(4)
     expect((await call('GET', '/posts', { as: 'root', tenant: 'a' })).body.totalDocs).toBe(2)
+  })
+
+  it('count on the dashboard within the tenant chosen, as lists do', async () => {
+    const dashboard = async (as: string, tenant?: string) =>
+      (await call('GET', '/admin/ui/dashboard', { as, ...(tenant ? { tenant } : {}) })).body
+    expect((await dashboard('root')).posts).toEqual({ value: 4 })
+    expect((await dashboard('root', 'a')).posts).toEqual({ value: 2 })
+    expect((await dashboard('alice')).posts).toEqual({ value: 2 })
+    const latest = (await dashboard('bob', 'b')).latest as { docs: { title: string }[] }
+    expect(latest.docs.map((d) => d.title).sort()).toEqual(['Hello B', 'Root B'])
   })
 
   it('show visitors the tenant they name, by header, ?tenant= or domain, and nothing otherwise', async () => {

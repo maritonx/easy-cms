@@ -749,6 +749,60 @@ describe('Templates made for their work (#528)', () => {
     await page.context().close()
   })
 
+  it('opens the other templates on their own groups and numbers, and work roles on their page', async () => {
+    const page = await (
+      await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    ).newPage()
+    const expected: Record<
+      string,
+      { headings: string[]; stats: string[]; home?: [string, string] }
+    > = {
+      shop: {
+        headings: ['Sales', 'Catalog'],
+        stats: ['To ship 2', 'Awaiting payment 1'],
+        home: ['staff', '/admin/collections/orders?view=config:to-ship'],
+      },
+      jobs: {
+        headings: ['Hiring', 'Companies'],
+        stats: ['New applications 2', 'In interview 1', 'Open positions 3'],
+        home: ['recruiter', '/admin/collections/applications?board=1'],
+      },
+      'real-estate': { headings: ['Listings', 'Leads'], stats: ['For sale 1', 'For rent 2'] },
+      courses: {
+        headings: ['Teaching', 'Students'],
+        stats: ['Students 2', 'Published courses 2', 'Lessons 4'],
+      },
+      saas: { headings: ['Work'], stats: ['Active projects 2', 'Open tasks 3'] },
+    }
+    for (const [id, want] of Object.entries(expected)) {
+      await page.goto(`${base}/?template=${id}`)
+      await expect
+        .poll(() => status(page).textContent(), { timeout: 60_000, message: id })
+        .toBe('Up to date')
+      const frame = await adminFrame(page)
+      await frame.goto(`${new URL(frame.url()).origin}/admin/`)
+      await expect
+        .poll(() => stats(frame), { timeout: 30_000, message: id })
+        .toEqual(expect.arrayContaining(want.stats))
+      expect(await headings(frame), id).toEqual(want.headings)
+      if (want.home) {
+        const [role, path] = want.home
+        const opened = await openAs(page, role)
+        // The page and its query; a view then adds its filters to the address.
+        const target = new URL(path, 'http://x')
+        const landed = () => {
+          const url = new URL(opened.url())
+          return (
+            url.pathname === target.pathname &&
+            [...target.searchParams].every(([k, v]) => url.searchParams.get(k) === v)
+          )
+        }
+        await expect.poll(landed, { timeout: 30_000, message: `${id}: ${opened.url()}` }).toBe(true)
+      }
+    }
+    await page.context().close()
+  })
+
   it('opens Booking as a front desk: today first, and the day calendar for reception', async () => {
     const page = await (
       await browser.newContext({ viewport: { width: 1280, height: 900 } })

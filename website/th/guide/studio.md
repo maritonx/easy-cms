@@ -19,14 +19,16 @@ Studio เปิดมาด้วย Blog ปุ่ม **Templates** ในแ�
 | --- | --- | --- |
 | Blog | draft, หมวดหมู่, plugin SEO | [`?template=blog`](https://studio.easycms.dev/?template=blog) |
 | Company website | หน้าเว็บที่จัดจาก block, global, plugin SEO | [`?template=company`](https://studio.easycms.dev/?template=company) |
-| Online shop | สินค้า ลูกค้า และคำสั่งซื้อพร้อมรายการ (array, relationship) | [`?template=shop`](https://studio.easycms.dev/?template=shop) |
+| Online shop | สินค้า ลูกค้า และคำสั่งซื้อพร้อมรายการ (array) ออเดอร์ที่รอส่งและยอดขายเดือนนี้บนแดชบอร์ด บอร์ดของออเดอร์ และ role Staff เปิดมาเจอของที่ต้องแพ็ก | [`?template=shop`](https://studio.easycms.dev/?template=shop) |
 | Booking | เคาน์เตอร์ต้อนรับ: คิววันนี้และคำขอที่รอยืนยันบน[แดชบอร์ด](./admin#dashboard) ปฏิทินรายวันสำหรับ role Reception และการจองที่ใครก็จองได้แต่เฉพาะพนักงานที่เห็น | [`?template=booking`](https://studio.easycms.dev/?template=booking) |
 | CRM | เครื่องมือขาย: ดีลตามขั้นตอนการขาย ([state machine](./state-machines) บนบอร์ด) ตัวเลขของ sales แต่ละคนและ pipeline ของผู้จัดการบน[แดชบอร์ด](./admin#dashboard) และ role Sales เปิดมาเจอบอร์ด | [`?template=crm`](https://studio.easycms.dev/?template=crm) |
-| Job board | ตำแหน่งงานและใบสมัคร พร้อมกฎสิทธิ์ | [`?template=jobs`](https://studio.easycms.dev/?template=jobs) |
+| Job board | ตำแหน่งงานและใบสมัคร พร้อมกฎสิทธิ์ ใบสมัครใหม่บนแดชบอร์ด บอร์ดตาม stage ซึ่ง role Recruiter เปิดมาเจอ | [`?template=jobs`](https://studio.easycms.dev/?template=jobs) |
 | Restaurant | เมนูภาษาไทยและอังกฤษ ([หลายภาษา](./localization)) | [`?template=restaurant`](https://studio.easycms.dev/?template=restaurant) |
-| Online courses | คอร์ส บทเรียน ผู้สอน และผู้เรียน (has many) | [`?template=courses`](https://studio.easycms.dev/?template=courses) |
-| Real estate | ประกาศขายหรือเช่าที่ใช้ group, ตัวแทน, ข้อความสอบถาม | [`?template=real-estate`](https://studio.easycms.dev/?template=real-estate) |
-| Multi-tenant SaaS | ลูกค้าแต่ละรายเห็นเฉพาะโปรเจกต์ของตัวเอง ([multi-tenant](./multi-tenant)) | [`?template=saas`](https://studio.easycms.dev/?template=saas) |
+| Online courses | คอร์ส บทเรียน ผู้สอน และผู้เรียน (has many) นับผู้เรียนและบทเรียนบนแดชบอร์ด | [`?template=courses`](https://studio.easycms.dev/?template=courses) |
+| Real estate | ประกาศขายหรือเช่าที่ใช้ group, ตัวแทน, ข้อความสอบถาม ผู้สนใจสัปดาห์นี้และประกาศขาย/เช่าบนแดชบอร์ด | [`?template=real-estate`](https://studio.easycms.dev/?template=real-estate) |
+| Multi-tenant SaaS | ลูกค้าแต่ละรายเห็นเฉพาะโปรเจกต์ของตัวเอง ([multi-tenant](./multi-tenant)) งานที่ค้างและโปรเจกต์ใกล้กำหนดบนแดชบอร์ด | [`?template=saas`](https://studio.easycms.dev/?template=saas) |
+
+สองตัวในนี้มี guide สอนสร้างทีละขั้น: [สร้าง CRM](./build-a-crm) และ[สร้างระบบจองคิว](./build-a-booking-system)
 
 เลือกเทมเพลตแล้ว โค้ดจะถูกแทนที่ และฐานข้อมูลจะเริ่มใหม่พร้อมข้อมูลตัวอย่างของเทมเพลตนั้น ถ้าคุณแก้โค้ดไว้ Studio จะถามก่อน
 และมีปุ่มให้คัดลอกโค้ดเก็บไว้ ปุ่ม **↺** ในแถบด้านบนคืนข้อมูลตัวอย่างโดยไม่แตะโค้ด

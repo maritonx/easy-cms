@@ -115,6 +115,8 @@ because the config says the field is required text.
 
 ## Next steps
 
+- Build a whole system, step by step: [a CRM](./build-a-crm) or [a booking system](./build-a-booking-system)
+
 - Model your content: [Configuration](./configuration) and [Fields](./fields)
 - Decide who can do what: [Access control](./access-control)
 - Before your first deploy: [Migrations & deployment](./deployment)

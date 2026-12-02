@@ -142,6 +142,13 @@ const shop: Samples = {
       total: 1850,
       status: 'pending',
     },
+    {
+      number: 'A-1004',
+      customer: '@customers:1',
+      lines: [{ product: '@products:0', quantity: 3 }],
+      total: 1260,
+      status: 'paid',
+    },
   ],
 }
 
@@ -302,6 +309,7 @@ const jobs: Samples = {
       stage: 'new',
     },
     { position: '@positions:2', name: 'Sam Rivera', email: 'sam@example.com', stage: 'offer' },
+    { position: '@positions:1', name: 'Maya Chen', email: 'maya@example.com', stage: 'new' },
   ],
 }
 
