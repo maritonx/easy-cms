@@ -19,7 +19,8 @@ declare const self: ServiceWorkerGlobalScope
 
 /** Admin client → the sandbox page that framed it. */
 const hosts = new Map<string, string>()
-let shell: Promise<string> | undefined
+/** The last admin shell fetched: for when fetching it again fails (offline). */
+let lastShell: string | undefined
 
 self.addEventListener('install', () => void self.skipWaiting())
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
@@ -45,9 +46,27 @@ self.addEventListener('fetch', (event) => {
   }
 })
 
+/**
+ * The admin's shell as deployed now: asked for again on every admin page (the server answers
+ * 304 when it hasn't changed). A worker lives on across deploys; a shell kept from before one
+ * names asset files the deploy removed, and the admin would load blank.
+ */
+async function currentShell(): Promise<string> {
+  try {
+    const response = await fetch(`${ADMIN_PATH}/shell.html`, { cache: 'no-cache' })
+    if (response.ok) {
+      lastShell = await response.text()
+      return lastShell
+    }
+  } catch {
+    // Offline: the last one, below.
+  }
+  if (lastShell !== undefined) return lastShell
+  throw new Error('Studio could not load the admin')
+}
+
 async function adminShell(): Promise<Response> {
-  shell ??= fetch(`${ADMIN_PATH}/shell.html`).then((r) => r.text())
-  const html = renderShell(await shell, {
+  const html = renderShell(await currentShell(), {
     basePath: ADMIN_PATH,
     apiPath: API_PATH,
     studio: { origin: self.location.origin },
