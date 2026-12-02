@@ -1,0 +1,117 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { createEasyCMS, type EasyCMS, type EasyCMSConfig } from '@easy-cms/core'
+import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { readStudioTemplates } from '../scripts/sync-studio-templates.ts'
+import { type IO, run, TEMPLATES } from '../src/index.js'
+import { seedFile } from '../src/studio-templates.js'
+import data from '../src/studio-templates.json' with { type: 'json' }
+
+const dirs: string[] = []
+afterEach(() => {
+  for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 10 })
+})
+
+async function create(...args: string[]) {
+  const dir = join(mkdtempSync(join(tmpdir(), 'create-easy-cms-')), 'my-app')
+  dirs.push(join(dir, '..'))
+  const out: string[] = []
+  const err: string[] = []
+  const io: IO = { out: (l) => out.push(l), err: (l) => err.push(l), interactive: false }
+  const code = await run([dir, '--skip-install', ...args], io)
+  return { dir, code, out: out.join('\n'), err: err.join('\n') }
+}
+
+const read = (dir: string, file: string) => readFileSync(join(dir, file), 'utf8')
+
+describe('--template (#391, #392)', () => {
+  it('has the templates Studio has: run `pnpm sync:templates` after changing them', async () => {
+    expect(data).toEqual(await readStudioTemplates())
+    expect(TEMPLATES.map((t) => t.id)).toEqual(expect.arrayContaining(['crm', 'booking']))
+  })
+
+  it('starts a project from a template, with its sample data', async () => {
+    const { dir, code, out } = await create('--template', 'crm')
+    expect(code).toBe(0)
+    expect(read(dir, 'easy-cms.config.ts')).toBe(TEMPLATES.find((t) => t.id === 'crm')?.config)
+    expect(read(dir, 'easy-cms/seed.ts')).toContain("Easy CMS Studio's CRM template")
+    expect(JSON.parse(read(dir, 'package.json')).scripts).toMatchObject({
+      dev: 'easy-cms serve --watch',
+      seed: 'easy-cms seed',
+    })
+    expect(out).toContain('created easy-cms.config.ts from the CRM template')
+    // Seed first: its users stand in for the first admin.
+    expect(out).toMatch(/1\. cd \S*my-app && \S+ (run )?seed .*prints the password/)
+    expect(out).toContain('sign in as admin@example.com')
+  })
+
+  it('adds the seed script to a Nuxt project, and keeps a seed file that is there', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'create-easy-cms-'))
+    dirs.push(dir)
+    writeFileSync(join(dir, 'package.json'), '{"devDependencies":{"nuxt":"^4"}}')
+    mkdirSync(join(dir, 'easy-cms'))
+    writeFileSync(join(dir, 'easy-cms', 'seed.ts'), 'export default async () => {}\n')
+    const out: string[] = []
+    const io: IO = { out: (l) => out.push(l), err: () => {}, interactive: false }
+    expect(await run([dir, '--template', 'booking', '--skip-install'], io)).toBe(0)
+    expect(JSON.parse(read(dir, 'package.json')).scripts).toEqual({ seed: 'easy-cms seed' })
+    expect(read(dir, 'easy-cms/seed.ts')).toBe('export default async () => {}\n')
+    expect(out.join('\n')).toContain('easy-cms/seed.ts already exists; left unchanged')
+  })
+
+  it('lists the templates for an unknown one, and takes --from or --template', async () => {
+    const unknown = await create('--template', 'crn')
+    expect(unknown.code).toBe(1)
+    expect(unknown.err).toContain('No template "crn". The templates:')
+    expect(unknown.err).toMatch(/ {2}booking {2,}Services, staff/)
+    const both = await create('--template', 'crm', '--from', 'https://studio.easycms.dev/#c=x')
+    expect(both.code).toBe(1)
+    expect(both.err).toBe('Choose one: --from or --template.')
+  })
+})
+
+describe("each template's seed file", () => {
+  // Inside this package, so the configs find @easy-cms/* in its node_modules.
+  const root = join(import.meta.dirname, '.tmp', 'templates')
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
+  process.env.EASY_CMS_SECRET ??= 'a-test-secret-that-is-at-least-32-characters'
+
+  it.each(TEMPLATES.map((t) => [t.id, t] as const))('%s: seeds every sample', async (id, t) => {
+    const dir = join(root, id)
+    mkdirSync(join(dir, 'easy-cms'), { recursive: true })
+    writeFileSync(join(dir, 'easy-cms.config.ts'), t.config)
+    writeFileSync(join(dir, 'easy-cms', 'seed.ts'), seedFile(t))
+    const config = (await import(pathToFileURL(join(dir, 'easy-cms.config.ts')).href))
+      .default as EasyCMSConfig
+    const seed = (await import(pathToFileURL(join(dir, 'easy-cms', 'seed.ts')).href)).default as (
+      cms: EasyCMS,
+    ) => Promise<void>
+    // Its own database: file:./cms.db, in `dir`.
+    const cms = await createEasyCMS(config, { cwd: dir, schema: 'push', scheduler: false })
+    const logs: string[] = []
+    const log = console.log
+    const warn = console.warn
+    console.log = (line: string) => logs.push(line)
+    console.warn = (line: string) => logs.push(`warn: ${line}`)
+    try {
+      await seed(cms)
+      const samples = Object.values(t.samples).flat().length
+      expect(logs.filter((l) => l.startsWith('warn'))).toEqual([])
+      expect(logs).toContain(`Added ${samples} sample documents.`)
+      for (const role of cms.config.auth.roles)
+        expect(
+          await cms.count('users', { where: { email: { equals: `${role}@example.com` } } }),
+        ).toBe(1)
+      // Again: nothing more.
+      logs.length = 0
+      await seed(cms)
+      expect(logs).toEqual(['Added 0 sample documents.'])
+    } finally {
+      console.log = log
+      console.warn = warn
+      await cms.destroy()
+    }
+  })
+})

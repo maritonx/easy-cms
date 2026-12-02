@@ -1,0 +1,895 @@
+{
+  "seeder": "/**\n * Sample documents, so the admin opens with something in it. A template brings its own (see\n * templates/samples.ts); other collections get a few made from each field's type. A collection\n * that has documents already (from before the config changed) is left as it is.\n */\nimport type { Field } from '@easy-cms/core'\n\ntype Doc = Record<string, unknown>\ntype Id = string | number\n\n/** What seeding needs of the CMS: the Local API, with access off. */\nexport interface SeedTarget {\n  find(\n    collection: string,\n    options: { limit: number; where?: Record<string, unknown> },\n  ): Promise<{ totalDocs: number; docs: Doc[] }>\n  create(collection: string, data: Doc): Promise<Doc>\n}\n\nexport interface SeedCollection {\n  readonly slug: string\n  readonly fields: readonly Field[]\n  readonly drafts?: unknown\n}\n\nconst PER_COLLECTION = 6\nconst TITLES = [\n  'Getting started with Easy CMS',\n  'Ten small things that make a site fast',\n  'Writing for people who skim',\n  'A field guide to content models',\n  'What we learned shipping weekly',\n  'Designing a calm admin',\n  'Notes from the road',\n  'Why drafts matter',\n]\nconst NAMES = ['Ann Lee', 'Somchai Dee', 'Maya Chen', 'Lukas Weber', 'Nok Suda', 'Sam Rivera']\nconst WORDS =\n  'Easy CMS keeps the content model in code, next to the app that shows it, so the two never drift apart.'\n\nconst labelOf = (field: Field): string => {\n  const label = (field as { label?: unknown }).label\n  if (typeof label === 'string') return label\n  if (label && typeof label === 'object') return String(Object.values(label)[0] ?? field.name)\n  return field.name.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/^./, (c) => c.toUpperCase())\n}\n\nconst paragraph = (text: string) => ({\n  type: 'doc',\n  content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],\n})\n\n/** A value for one field of the n-th document; `undefined` leaves the field out. */\nfunction valueFor(field: Field, n: number, ids: Map<string, Id[]>): unknown {\n  const name = field.name.toLowerCase()\n  switch (field.type) {\n    case 'text':\n      if (/title|headline|heading/.test(name)) return TITLES[n % TITLES.length]\n      if (/name/.test(name)) return NAMES[n % NAMES.length]\n      return `${labelOf(field)} ${n + 1}`\n    case 'textarea':\n      return WORDS\n    case 'email':\n      return `person${n + 1}@example.com`\n    case 'number': {\n      const { min = 0, max } = field as { min?: number; max?: number }\n      const value = min + (n + 1) * 10\n      return max === undefined ? value : Math.min(value, max)\n    }\n    case 'boolean':\n      return n % 2 === 0\n    case 'date':\n      return new Date(Date.now() - n * 86_400_000).toISOString()\n    case 'select': {\n      const options = (field as { options: readonly (string | { value: string })[] }).options\n      const pick = options[n % options.length]\n      const value = typeof pick === 'string' ? pick : pick?.value\n      if (value === undefined) return undefined\n      return (field as { hasMany?: boolean }).hasMany ? [value] : value\n    }\n    case 'richText':\n      return paragraph(WORDS)\n    case 'json':\n      return {}\n    case 'relationship': {\n      const to = (field as { to: string | readonly string[] }).to\n      if (typeof to !== 'string') return undefined\n      const targets = ids.get(to) ?? []\n      const id = targets[n % Math.max(targets.length, 1)]\n      if (id === undefined) return undefined\n      return (field as { hasMany?: boolean }).hasMany ? [id] : id\n    }\n    case 'group':\n      return docFor((field as { fields: readonly Field[] }).fields, n, ids)\n    case 'array':\n      return [docFor((field as { fields: readonly Field[] }).fields, n, ids)]\n    default:\n      // slug (made from another field), upload, blocks, ui, and field types from packages.\n      return undefined\n  }\n}\n\nfunction docFor(fields: readonly Field[], n: number, ids: Map<string, Id[]>): Doc {\n  const doc: Doc = {}\n  for (const field of fields) {\n    if (!('name' in field) || !field.name) continue\n    const value = valueFor(field, n, ids)\n    if (value !== undefined) doc[field.name] = value\n  }\n  return doc\n}\n\n/** Collections a relationship of `collection` points to, inside `slugs`. */\nfunction targetsOf(collection: SeedCollection, slugs: Set<string>): string[] {\n  const out: string[] = []\n  const walk = (fields: readonly Field[]) => {\n    for (const field of fields) {\n      const to = (field as { to?: unknown }).to\n      if (field.type === 'relationship' && typeof to === 'string' && slugs.has(to)) out.push(to)\n      const inner = (field as { fields?: readonly Field[] }).fields\n      if (inner) walk(inner)\n    }\n  }\n  walk(collection.fields)\n  return out\n}\n\n/** Seeds the collections that are empty; returns how many documents were made, and problems. */\n/**\n * A template's documents per collection, in the order to make them. A string `@slug:n` stands\n * for the id of the n-th document made in `slug` (a relationship), anywhere in a document,\n * `@role:<role>` for the first user with that role (its \"my deals\"), and `@day:<offset>:<hour>`\n * for that hour (UTC) `offset` days from the day it is seeded, so dates stay near today.\n */\nexport type Samples = Readonly<Record<string, readonly Doc[]>>\n\nconst REF = /^@([a-z0-9_-]+):(\\d+)$/\nconst ROLE = /^@role:([a-z0-9_-]+)$/\nconst DAY = /^@day:(-?\\d+):(\\d+)$/\n\nfunction resolve(value: unknown, ids: Map<string, Id[]>, people: Map<string, Id>): unknown {\n  if (typeof value === 'string') {\n    const day = DAY.exec(value)\n    if (day) {\n      const date = new Date()\n      date.setUTCDate(date.getUTCDate() + Number(day[1]))\n      date.setUTCHours(Number(day[2]), 0, 0, 0)\n      return date.toISOString()\n    }\n    const role = ROLE.exec(value)\n    if (role) return people.get(role[1] as string)\n    const ref = REF.exec(value)\n    return ref ? ids.get(ref[1] as string)?.[Number(ref[2])] : value\n  }\n  if (Array.isArray(value)) return value.map((v) => resolve(v, ids, people))\n  if (value && typeof value === 'object')\n    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, resolve(v, ids, people)]))\n  return value\n}\n\n/** A user per role named as `@role:<role>` in the samples: the first with that role. */\nasync function peopleFor(cms: SeedTarget, samples: Samples): Promise<Map<string, Id>> {\n  const roles = new Set<string>()\n  const walk = (value: unknown): void => {\n    if (typeof value === 'string') {\n      const role = ROLE.exec(value)?.[1]\n      if (role) roles.add(role)\n    } else if (Array.isArray(value)) value.forEach(walk)\n    else if (value && typeof value === 'object') Object.values(value).forEach(walk)\n  }\n  walk(samples)\n  const people = new Map<string, Id>()\n  for (const role of roles) {\n    const found = await cms.find('users', { limit: 1, where: { role: { equals: role } } })\n    const id = found.docs[0]?.id\n    if (id !== undefined) people.set(role, id as Id)\n  }\n  return people\n}\n\nexport async function seed(\n  cms: SeedTarget,\n  collections: readonly SeedCollection[],\n  samples: Samples = {},\n): Promise<{ created: number; problems: string[] }> {\n  const slugs = new Set(collections.map((c) => c.slug))\n  // A template's collections first, in its order; then the rest, those others point to first.\n  const order = Object.keys(samples)\n  const rank = (c: SeedCollection) => {\n    const i = order.indexOf(c.slug)\n    return i === -1 ? order.length + targetsOf(c, slugs).length : i\n  }\n  const ordered = [...collections].sort((a, b) => rank(a) - rank(b))\n  const ids = new Map<string, Id[]>()\n  const people = await peopleFor(cms, samples)\n  const problems: string[] = []\n  let created = 0\n  for (const collection of ordered) {\n    const existing = await cms.find(collection.slug, { limit: PER_COLLECTION })\n    ids.set(\n      collection.slug,\n      existing.docs.map((d) => d.id as Id),\n    )\n    if (existing.totalDocs > 0) continue\n    const own = samples[collection.slug]\n    if (own) {\n      for (const sample of own) {\n        try {\n          const doc = await cms.create(collection.slug, resolve(sample, ids, people) as Doc)\n          ids.get(collection.slug)?.push(doc.id as Id)\n          created++\n        } catch (error) {\n          problems.push(`${collection.slug}: ${(error as Error).message}`)\n          break\n        }\n      }\n      continue\n    }\n    // The media library's documents are made by uploading files (a config may name it itself).\n    if (collection.slug === 'media') continue\n    for (let n = 0; n < PER_COLLECTION; n++) {\n      const data = docFor(collection.fields, n, ids)\n      if (collection.drafts) data.status = n === PER_COLLECTION - 1 ? 'draft' : 'published'\n      try {\n        const doc = await cms.create(collection.slug, data)\n        ids.get(collection.slug)?.push(doc.id as Id)\n        created++\n      } catch (error) {\n        problems.push(`${collection.slug}: ${(error as Error).message}`)\n        break\n      }\n    }\n  }\n  return { created, problems }\n}\n",
+  "templates": [
+    {
+      "id": "blog",
+      "name": "Blog",
+      "description": "Posts with drafts, in categories, with SEO fields.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\nimport { seoPlugin } from '@easy-cms/plugin-seo'\n\n// A blog: posts with drafts, in categories. Edit anything; the admin on the right follows.\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  collections: [\n    {\n      slug: 'posts',\n      drafts: true,\n      useAsTitle: 'title',\n      access: {\n        // Anyone reads what is published; editors see drafts too.\n        read: ({ user }) => (user ? true : { status: { equals: 'published' } }),\n      },\n      fields: [\n        { name: 'title', type: 'text', required: true },\n        { name: 'slug', type: 'slug', from: 'title', unique: true },\n        { name: 'excerpt', type: 'textarea' },\n        { name: 'body', type: 'richText' },\n        { name: 'category', type: 'relationship', to: 'categories' },\n        { name: 'tags', type: 'select', options: ['news', 'guide', 'story'], hasMany: true },\n        { name: 'featured', type: 'boolean' },\n        { name: 'publishedAt', type: 'date' },\n      ],\n    },\n    {\n      slug: 'categories',\n      useAsTitle: 'name',\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'slug', type: 'slug', from: 'name' },\n      ],\n    },\n  ],\n  plugins: [seoPlugin({ collections: ['posts'] })],\n})\n",
+      "samples": {
+        "categories": [
+          {
+            "name": "Product"
+          },
+          {
+            "name": "Engineering"
+          },
+          {
+            "name": "Stories"
+          }
+        ],
+        "posts": [
+          {
+            "status": "published",
+            "title": "Getting started with Easy CMS",
+            "excerpt": "From an empty folder to a working admin in five minutes.",
+            "body": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Write the content model in code; the admin, the API and the types follow."
+                    }
+                  ]
+                }
+              ]
+            },
+            "category": "@categories:0",
+            "tags": ["guide"],
+            "featured": true,
+            "publishedAt": "@day:-6:10"
+          },
+          {
+            "status": "published",
+            "title": "Ten small things that make a site fast",
+            "excerpt": "Most speed comes from things you leave out.",
+            "body": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Fewer requests, smaller images, and caching the pages that rarely change."
+                    }
+                  ]
+                }
+              ]
+            },
+            "category": "@categories:1",
+            "tags": ["guide"],
+            "publishedAt": "@day:-4:10"
+          },
+          {
+            "status": "published",
+            "title": "How a bakery moved its menu online",
+            "excerpt": "A story about prices that change every morning.",
+            "body": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "The staff edit the menu from a phone before the shop opens."
+                    }
+                  ]
+                }
+              ]
+            },
+            "category": "@categories:2",
+            "tags": ["story"],
+            "publishedAt": "@day:-2:10"
+          },
+          {
+            "status": "draft",
+            "title": "What is new this month",
+            "excerpt": "A draft: only signed-in editors see it.",
+            "category": "@categories:0",
+            "tags": ["news"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "company",
+      "name": "Company website",
+      "description": "Pages laid out from blocks, services, the team and company details.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\nimport { seoPlugin } from '@easy-cms/plugin-seo'\n\n// A company website: pages that editors lay out from blocks, the team, services, and the\n// company's details in one place (a global).\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  collections: [\n    {\n      slug: 'pages',\n      useAsTitle: 'title',\n      drafts: true,\n      access: { read: () => true },\n      fields: [\n        { name: 'title', type: 'text', required: true },\n        { name: 'slug', type: 'slug', from: 'title', unique: true },\n        {\n          name: 'layout',\n          type: 'blocks',\n          blocks: [\n            {\n              slug: 'hero',\n              fields: [\n                { name: 'heading', type: 'text', required: true },\n                { name: 'text', type: 'textarea' },\n              ],\n            },\n            { slug: 'content', fields: [{ name: 'body', type: 'richText' }] },\n            {\n              slug: 'cta',\n              fields: [\n                { name: 'label', type: 'text', required: true },\n                { name: 'link', type: 'text' },\n              ],\n            },\n          ],\n        },\n      ],\n    },\n    {\n      slug: 'services',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'summary', type: 'textarea' },\n        { name: 'order', type: 'number' },\n      ],\n    },\n    {\n      slug: 'team',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'role', type: 'text' },\n        { name: 'email', type: 'email' },\n      ],\n    },\n  ],\n  globals: [\n    {\n      slug: 'company',\n      access: { read: () => true },\n      fields: [\n        { name: 'name', type: 'text' },\n        { name: 'phone', type: 'text' },\n        { name: 'address', type: 'textarea' },\n      ],\n    },\n  ],\n  plugins: [seoPlugin({ collections: ['pages'] })],\n})\n",
+      "samples": {
+        "pages": [
+          {
+            "status": "published",
+            "title": "Home",
+            "layout": [
+              {
+                "blockType": "hero",
+                "heading": "Software that fits how you work",
+                "text": "We design and build web apps for growing teams."
+              },
+              {
+                "blockType": "cta",
+                "label": "Talk to us",
+                "link": "/contact"
+              }
+            ]
+          },
+          {
+            "status": "published",
+            "title": "About us",
+            "layout": [
+              {
+                "blockType": "content",
+                "body": {
+                  "type": "doc",
+                  "content": [
+                    {
+                      "type": "paragraph",
+                      "content": [
+                        {
+                          "type": "text",
+                          "text": "Founded in 2015, a team of twelve in Bangkok."
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "status": "draft",
+            "title": "Careers"
+          }
+        ],
+        "services": [
+          {
+            "name": "Web apps",
+            "summary": "From the first sketch to running in production.",
+            "order": 1
+          },
+          {
+            "name": "Design systems",
+            "summary": "One set of parts for every screen.",
+            "order": 2
+          },
+          {
+            "name": "Support",
+            "summary": "Updates, monitoring and fixes, every month.",
+            "order": 3
+          }
+        ],
+        "team": [
+          {
+            "name": "Ann Lee",
+            "role": "Founder",
+            "email": "ann@example.com"
+          },
+          {
+            "name": "Somchai Dee",
+            "role": "Lead developer",
+            "email": "somchai@example.com"
+          },
+          {
+            "name": "Maya Chen",
+            "role": "Designer",
+            "email": "maya@example.com"
+          }
+        ]
+      }
+    },
+    {
+      "id": "shop",
+      "name": "Online shop",
+      "description": "Products in categories, customers, and orders with their lines.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\n\n// An online shop: products in categories, customers, and orders with their lines. Customers\n// place orders; staff see and fulfil them, starting on the orders to ship.\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  auth: { roles: ['admin', 'staff'] },\n  admin: {\n    brand: { name: 'Doi Chang Coffee', color: '#7c2d12' },\n    nav: [\n      { id: 'sales', label: { en: 'Sales', th: 'งานขาย' }, icon: 'shopping-cart', order: 0 },\n      { id: 'catalog', label: { en: 'Catalog', th: 'สินค้า' }, icon: 'package', order: 1 },\n    ],\n    dashboard: [\n      {\n        type: 'stat',\n        label: { en: 'To ship', th: 'รอส่ง' },\n        collection: 'orders',\n        where: { status: { equals: 'paid' } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'Awaiting payment', th: 'รอชำระ' },\n        collection: 'orders',\n        where: { status: { equals: 'pending' } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'Sales this month', th: 'ยอดขายเดือนนี้' },\n        collection: 'orders',\n        sum: 'total',\n        where: { status: { in: ['paid', 'shipped'] }, createdAt: { gte: '$startOfMonth' } },\n        roles: ['admin'],\n      },\n      {\n        type: 'list',\n        label: { en: 'To ship', th: 'รอส่ง' },\n        collection: 'orders',\n        where: { status: { equals: 'paid' } },\n        sort: 'createdAt',\n        fields: ['customer', 'total'],\n      },\n      { panel: 'recent', roles: ['admin'] },\n      'collections',\n    ],\n    // Staff start on what to pack.\n    home: ({ user }) =>\n      user.role === 'staff' ? '/collections/orders?view=config:to-ship' : undefined,\n  },\n  collections: [\n    {\n      slug: 'categories',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      admin: { group: 'catalog', icon: 'tags' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'slug', type: 'slug', from: 'name' },\n      ],\n    },\n    {\n      slug: 'products',\n      useAsTitle: 'name',\n      drafts: true,\n      access: { read: () => true },\n      admin: { group: 'catalog', icon: 'package' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'slug', type: 'slug', from: 'name', unique: true },\n        { name: 'price', type: 'number', required: true, min: 0 },\n        { name: 'stock', type: 'number', min: 0 },\n        { name: 'category', type: 'relationship', to: 'categories' },\n        { name: 'description', type: 'richText' },\n      ],\n    },\n    {\n      slug: 'customers',\n      useAsTitle: 'name',\n      admin: { group: 'sales', icon: 'users' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'email', type: 'email', required: true, unique: true },\n        { name: 'phone', type: 'text' },\n      ],\n    },\n    {\n      slug: 'orders',\n      useAsTitle: 'number',\n      admin: {\n        group: 'sales',\n        icon: 'shopping-bag',\n        board: { groupBy: 'status', fields: ['customer', 'total'] },\n        views: [\n          {\n            id: 'to-ship',\n            label: { en: 'To ship', th: 'รอส่ง' },\n            where: { status: { equals: 'paid' } },\n            sort: 'createdAt',\n          },\n        ],\n      },\n      fields: [\n        { name: 'number', type: 'text', required: true, unique: true },\n        { name: 'customer', type: 'relationship', to: 'customers', required: true },\n        {\n          name: 'lines',\n          type: 'array',\n          fields: [\n            { name: 'product', type: 'relationship', to: 'products', required: true },\n            { name: 'quantity', type: 'number', required: true, min: 1 },\n          ],\n        },\n        { name: 'total', type: 'number' },\n        { name: 'status', type: 'select', options: ['pending', 'paid', 'shipped', 'cancelled'] },\n      ],\n    },\n    // The media library: under Settings.\n    { slug: 'media', admin: { group: 'settings' }, fields: [] },\n  ],\n})\n",
+      "samples": {
+        "categories": [
+          {
+            "name": "Coffee"
+          },
+          {
+            "name": "Equipment"
+          }
+        ],
+        "products": [
+          {
+            "status": "published",
+            "name": "Doi Chang single origin",
+            "price": 420,
+            "stock": 35,
+            "category": "@categories:0",
+            "description": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Medium roast from northern Thailand; notes of cocoa and plum."
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "status": "published",
+            "name": "House espresso blend",
+            "price": 350,
+            "stock": 60,
+            "category": "@categories:0"
+          },
+          {
+            "status": "published",
+            "name": "Pour-over kettle",
+            "price": 1290,
+            "stock": 8,
+            "category": "@categories:1"
+          },
+          {
+            "status": "published",
+            "name": "Hand grinder",
+            "price": 1850,
+            "stock": 0,
+            "category": "@categories:1"
+          },
+          {
+            "status": "draft",
+            "name": "Cold brew bottles",
+            "price": 490,
+            "category": "@categories:1"
+          }
+        ],
+        "customers": [
+          {
+            "name": "Nok Suda",
+            "email": "nok@example.com",
+            "phone": "081 234 5678"
+          },
+          {
+            "name": "Lukas Weber",
+            "email": "lukas@example.com"
+          }
+        ],
+        "orders": [
+          {
+            "number": "A-1001",
+            "customer": "@customers:0",
+            "lines": [
+              {
+                "product": "@products:0",
+                "quantity": 2
+              },
+              {
+                "product": "@products:2",
+                "quantity": 1
+              }
+            ],
+            "total": 2130,
+            "status": "shipped"
+          },
+          {
+            "number": "A-1002",
+            "customer": "@customers:1",
+            "lines": [
+              {
+                "product": "@products:1",
+                "quantity": 1
+              }
+            ],
+            "total": 350,
+            "status": "paid"
+          },
+          {
+            "number": "A-1003",
+            "customer": "@customers:0",
+            "lines": [
+              {
+                "product": "@products:3",
+                "quantity": 1
+              }
+            ],
+            "total": 1850,
+            "status": "pending"
+          },
+          {
+            "number": "A-1004",
+            "customer": "@customers:1",
+            "lines": [
+              {
+                "product": "@products:0",
+                "quantity": 3
+              }
+            ],
+            "total": 1260,
+            "status": "paid"
+          }
+        ]
+      }
+    },
+    {
+      "id": "booking",
+      "name": "Booking",
+      "description": "Services, staff and appointments for a clinic or a salon.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\n\n// Bookings for a clinic or salon: services with a length and price, staff, and bookings.\n// Anyone may book; only signed-in staff see the bookings. The front desk opens on today's\n// calendar; view the admin as each role with \"View as\".\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  timeZone: 'Asia/Bangkok',\n  auth: { roles: ['admin', 'reception'] },\n  admin: {\n    brand: { name: 'Lotus Salon', color: '#9d174d' },\n    nav: [\n      { id: 'bookings', label: { en: 'Bookings', th: 'การจอง' }, icon: 'calendar-days', order: 0 },\n      {\n        id: 'salon',\n        label: { en: 'Services & staff', th: 'บริการและพนักงาน' },\n        icon: 'store',\n        order: 1,\n      },\n    ],\n    dashboard: [\n      {\n        type: 'stat',\n        label: { en: 'To confirm', th: 'รอยืนยัน' },\n        collection: 'bookings',\n        where: { status: { equals: 'requested' }, startsAt: { gte: '$today' } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'Coming up', th: 'ตั้งแต่วันนี้' },\n        collection: 'bookings',\n        where: { startsAt: { gte: '$today' }, status: { not_in: ['cancelled'] } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'Done this month', th: 'เสร็จเดือนนี้' },\n        collection: 'bookings',\n        where: { status: { equals: 'done' }, startsAt: { gte: '$startOfMonth' } },\n        roles: ['admin'],\n      },\n      {\n        type: 'list',\n        label: { en: 'Queue from today', th: 'คิวตั้งแต่วันนี้' },\n        collection: 'bookings',\n        where: { startsAt: { gte: '$today' }, status: { not_in: ['cancelled'] } },\n        sort: 'startsAt',\n        limit: 8,\n        fields: ['startsAt', 'service', 'staff', 'status'],\n        width: 'full',\n      },\n      { panel: 'recent', roles: ['admin'] },\n      'collections',\n    ],\n    // The front desk starts on today's bookings.\n    home: ({ user }) =>\n      user.role === 'reception' ? '/collections/bookings?calendar=day' : undefined,\n  },\n  collections: [\n    {\n      slug: 'services',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      admin: { group: 'salon', icon: 'star' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'minutes', type: 'number', required: true, min: 15 },\n        { name: 'price', type: 'number', min: 0 },\n      ],\n    },\n    {\n      slug: 'staff',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      admin: { group: 'salon', icon: 'users' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'services', type: 'relationship', to: 'services', hasMany: true },\n      ],\n    },\n    {\n      slug: 'bookings',\n      useAsTitle: 'customer',\n      access: {\n        // The booking form on the site creates them; only staff read them.\n        create: () => true,\n        read: ({ user }) => !!user,\n      },\n      admin: {\n        group: 'bookings',\n        icon: 'calendar',\n        calendar: { start: 'startsAt', color: 'status' },\n        views: [\n          {\n            id: 'to-confirm',\n            label: { en: 'To confirm', th: 'รอยืนยัน' },\n            where: { status: { equals: 'requested' }, startsAt: { gte: '$today' } },\n            sort: 'startsAt',\n          },\n        ],\n      },\n      fields: [\n        { name: 'customer', type: 'text', required: true },\n        { name: 'phone', type: 'text', required: true },\n        { name: 'service', type: 'relationship', to: 'services', required: true },\n        { name: 'staff', type: 'relationship', to: 'staff' },\n        { name: 'startsAt', type: 'date', required: true },\n        {\n          name: 'status',\n          type: 'select',\n          options: ['requested', 'confirmed', 'done', 'cancelled'],\n          defaultValue: 'requested',\n        },\n        { name: 'notes', type: 'textarea' },\n      ],\n    },\n    // The media library: under Settings; a salon rarely opens it.\n    { slug: 'media', admin: { group: 'settings' }, fields: [] },\n  ],\n})\n",
+      "samples": {
+        "services": [
+          {
+            "name": "Haircut",
+            "minutes": 45,
+            "price": 400
+          },
+          {
+            "name": "Colour",
+            "minutes": 120,
+            "price": 1800
+          },
+          {
+            "name": "Head massage",
+            "minutes": 30,
+            "price": 300
+          }
+        ],
+        "staff": [
+          {
+            "name": "Maya Chen",
+            "services": ["@services:0", "@services:1"]
+          },
+          {
+            "name": "Sam Rivera",
+            "services": ["@services:0", "@services:2"]
+          }
+        ],
+        "bookings": [
+          {
+            "customer": "Pim Arun",
+            "phone": "086 777 1212",
+            "service": "@services:0",
+            "staff": "@staff:1",
+            "startsAt": "@day:0:3",
+            "status": "confirmed"
+          },
+          {
+            "customer": "Tom Baker",
+            "phone": "091 404 2020",
+            "service": "@services:2",
+            "staff": "@staff:0",
+            "startsAt": "@day:0:7",
+            "status": "requested"
+          },
+          {
+            "customer": "Nok Suda",
+            "phone": "081 234 5678",
+            "service": "@services:0",
+            "staff": "@staff:0",
+            "startsAt": "@day:1:3",
+            "status": "confirmed"
+          },
+          {
+            "customer": "Ann Lee",
+            "phone": "089 555 0101",
+            "service": "@services:1",
+            "staff": "@staff:0",
+            "startsAt": "@day:1:6",
+            "status": "requested",
+            "notes": "First visit; would like a consultation first."
+          },
+          {
+            "customer": "Lukas Weber",
+            "phone": "062 111 2233",
+            "service": "@services:2",
+            "staff": "@staff:1",
+            "startsAt": "@day:-1:4",
+            "status": "done"
+          }
+        ]
+      }
+    },
+    {
+      "id": "crm",
+      "name": "CRM",
+      "description": "Companies, their people, and deals moving through a pipeline.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\n\n// A small CRM: companies, the people in them, and deals moving through a pipeline (a state\n// machine, on a board). Salespeople open on the board and see their own numbers; managers see\n// the whole pipeline. View the admin as each role with \"View as\".\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  auth: { roles: ['admin', 'manager', 'sales'] },\n  admin: {\n    brand: { name: 'Northwind CRM', color: '#1d4ed8' },\n    // The menu by work, not \"Content\"; the media library under Settings.\n    nav: [\n      { id: 'sales', label: { en: 'Sales', th: 'งานขาย' }, icon: 'briefcase', order: 0 },\n      { id: 'customers', label: { en: 'Customers', th: 'ลูกค้า' }, icon: 'building', order: 1 },\n    ],\n    dashboard: [\n      {\n        type: 'stat',\n        label: { en: 'My open deals', th: 'ดีลของฉันที่ยังเปิด' },\n        collection: 'deals',\n        where: { owner: { equals: '$me' }, stage: { not_in: ['won', 'lost'] } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'Pipeline value', th: 'มูลค่า pipeline' },\n        collection: 'deals',\n        sum: 'value',\n        where: { stage: { not_in: ['won', 'lost'] } },\n        roles: ['admin', 'manager'],\n      },\n      {\n        type: 'stat',\n        label: { en: 'Won this month', th: 'ปิดได้เดือนนี้' },\n        collection: 'deals',\n        where: { stage: { equals: 'won' }, updatedAt: { gte: '$startOfMonth' } },\n        roles: ['admin', 'manager'],\n      },\n      {\n        type: 'list',\n        label: { en: 'My deals, closing next', th: 'ดีลของฉันที่ใกล้ปิด' },\n        collection: 'deals',\n        where: { owner: { equals: '$me' }, closeDate: { gte: '$today' } },\n        sort: 'closeDate',\n        fields: ['company', 'closeDate', 'stage'],\n        roles: ['sales'],\n      },\n      {\n        type: 'list',\n        label: { en: 'Closing next', th: 'ใกล้ปิด' },\n        collection: 'deals',\n        where: { closeDate: { gte: '$today' } },\n        sort: 'closeDate',\n        fields: ['company', 'owner', 'closeDate', 'stage'],\n        roles: ['admin', 'manager'],\n      },\n      { panel: 'recent', roles: ['admin', 'manager'] },\n      'collections',\n    ],\n    // Salespeople start on the pipeline itself.\n    home: ({ user }) => (user.role === 'sales' ? '/collections/deals?board=1' : undefined),\n  },\n  collections: [\n    {\n      slug: 'companies',\n      useAsTitle: 'name',\n      admin: { group: 'customers', icon: 'building' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'website', type: 'text' },\n        {\n          name: 'industry',\n          type: 'select',\n          options: ['retail', 'software', 'health', 'education'],\n        },\n      ],\n    },\n    {\n      slug: 'contacts',\n      useAsTitle: 'name',\n      admin: { group: 'customers', icon: 'users' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'email', type: 'email' },\n        { name: 'company', type: 'relationship', to: 'companies' },\n        { name: 'title', type: 'text' },\n      ],\n    },\n    {\n      slug: 'deals',\n      useAsTitle: 'name',\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'company', type: 'relationship', to: 'companies', required: true },\n        { name: 'contact', type: 'relationship', to: 'contacts' },\n        { name: 'value', type: 'number', min: 0 },\n        { name: 'closeDate', type: 'date' },\n        { name: 'owner', type: 'relationship', to: 'users', admin: { position: 'sidebar' } },\n      ],\n      hooks: {\n        // A new deal is its maker's unless they pick someone.\n        beforeChange: [\n          ({ data, operation, user }) =>\n            operation === 'create' && !data.owner && user ? { ...data, owner: user.id } : data,\n        ],\n      },\n      // The pipeline: a stage changes only by these transitions (a button each in the admin).\n      stateMachine: {\n        field: 'stage',\n        initial: 'lead',\n        states: {\n          lead: {},\n          qualified: {},\n          proposal: { lock: ['value'] },\n          won: { lock: true, final: true },\n          lost: {},\n        },\n        transitions: {\n          qualify: { from: 'lead', to: 'qualified' },\n          propose: { from: 'qualified', to: 'proposal', requires: ['value', 'contact'] },\n          win: { from: 'proposal', to: 'won', confirm: true },\n          lose: { from: ['lead', 'qualified', 'proposal'], to: 'lost', confirm: { danger: true } },\n          reopen: { from: 'lost', to: 'lead' },\n        },\n      },\n      admin: {\n        group: 'sales',\n        icon: 'briefcase',\n        board: { groupBy: 'stage', fields: ['company', 'value', 'owner'] },\n        views: [\n          {\n            id: 'mine',\n            label: { en: 'Mine', th: 'ของฉัน' },\n            where: { owner: { equals: '$me' } },\n            board: true,\n          },\n        ],\n      },\n    },\n    // The media library: under Settings, where a CRM keeps it.\n    { slug: 'media', admin: { group: 'settings' }, fields: [] },\n  ],\n})\n",
+      "samples": {
+        "companies": [
+          {
+            "name": "Northwind Retail",
+            "website": "https://northwind.example",
+            "industry": "retail"
+          },
+          {
+            "name": "Bluebird Clinics",
+            "website": "https://bluebird.example",
+            "industry": "health"
+          },
+          {
+            "name": "Acorn Learning",
+            "industry": "education"
+          }
+        ],
+        "contacts": [
+          {
+            "name": "Ann Lee",
+            "email": "ann@northwind.example",
+            "company": "@companies:0",
+            "title": "COO"
+          },
+          {
+            "name": "Somchai Dee",
+            "email": "somchai@bluebird.example",
+            "company": "@companies:1",
+            "title": "IT lead"
+          },
+          {
+            "name": "Maya Chen",
+            "email": "maya@acorn.example",
+            "company": "@companies:2",
+            "title": "Founder"
+          }
+        ],
+        "deals": [
+          {
+            "name": "Online store rebuild",
+            "company": "@companies:0",
+            "contact": "@contacts:0",
+            "value": 480000,
+            "stage": "proposal",
+            "closeDate": "@day:21:10",
+            "owner": "@role:sales"
+          },
+          {
+            "name": "Patient booking portal",
+            "company": "@companies:1",
+            "contact": "@contacts:1",
+            "value": 320000,
+            "stage": "qualified",
+            "closeDate": "@day:45:10",
+            "owner": "@role:manager"
+          },
+          {
+            "name": "Course platform",
+            "company": "@companies:2",
+            "contact": "@contacts:2",
+            "value": 150000,
+            "stage": "won",
+            "owner": "@role:sales"
+          },
+          {
+            "name": "Loyalty app",
+            "company": "@companies:0",
+            "value": 90000,
+            "stage": "lead",
+            "closeDate": "@day:7:10",
+            "owner": "@role:sales"
+          }
+        ]
+      }
+    },
+    {
+      "id": "jobs",
+      "name": "Job board",
+      "description": "Open positions at companies, and the applications candidates send.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\n\n// A job board: companies post positions; candidates apply. Positions are public once\n// published; applications are for signed-in staff only. Recruiters start on the applications.\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  auth: { roles: ['admin', 'recruiter'] },\n  admin: {\n    brand: { name: 'Hire Board', color: '#0e7490' },\n    nav: [\n      { id: 'hiring', label: { en: 'Hiring', th: 'รับสมัคร' }, icon: 'briefcase', order: 0 },\n      { id: 'employers', label: { en: 'Companies', th: 'บริษัท' }, icon: 'building', order: 1 },\n    ],\n    dashboard: [\n      {\n        type: 'stat',\n        label: { en: 'New applications', th: 'ใบสมัครใหม่' },\n        collection: 'applications',\n        where: { stage: { equals: 'new' } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'In interview', th: 'นัดสัมภาษณ์' },\n        collection: 'applications',\n        where: { stage: { equals: 'interview' } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'Open positions', th: 'ตำแหน่งที่เปิด' },\n        collection: 'positions',\n        where: { status: { equals: 'published' } },\n      },\n      {\n        type: 'list',\n        label: { en: 'Latest applications', th: 'ใบสมัครล่าสุด' },\n        collection: 'applications',\n        sort: '-createdAt',\n        fields: ['position', 'stage'],\n      },\n      { panel: 'drafts', roles: ['admin'] },\n      'collections',\n    ],\n    home: ({ user }) =>\n      user.role === 'recruiter' ? '/collections/applications?board=1' : undefined,\n  },\n  collections: [\n    {\n      slug: 'companies',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      admin: { group: 'employers', icon: 'building' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'location', type: 'text' },\n      ],\n    },\n    {\n      slug: 'positions',\n      useAsTitle: 'title',\n      drafts: true,\n      admin: { group: 'hiring', icon: 'briefcase' },\n      access: { read: ({ user }) => (user ? true : { status: { equals: 'published' } }) },\n      fields: [\n        { name: 'title', type: 'text', required: true },\n        { name: 'slug', type: 'slug', from: 'title', unique: true },\n        { name: 'company', type: 'relationship', to: 'companies', required: true },\n        { name: 'type', type: 'select', options: ['full-time', 'part-time', 'contract'] },\n        { name: 'remote', type: 'boolean' },\n        { name: 'salaryFrom', type: 'number', min: 0 },\n        { name: 'description', type: 'richText' },\n      ],\n    },\n    {\n      slug: 'applications',\n      useAsTitle: 'name',\n      access: { create: () => true, read: ({ user }) => !!user },\n      admin: {\n        group: 'hiring',\n        icon: 'file-text',\n        board: { groupBy: 'stage', fields: ['position', 'email'] },\n      },\n      fields: [\n        { name: 'position', type: 'relationship', to: 'positions', required: true },\n        { name: 'name', type: 'text', required: true },\n        { name: 'email', type: 'email', required: true },\n        { name: 'coverLetter', type: 'textarea' },\n        {\n          name: 'stage',\n          type: 'select',\n          options: ['new', 'interview', 'offer', 'rejected'],\n          defaultValue: 'new',\n        },\n      ],\n    },\n    { slug: 'media', admin: { group: 'settings' }, fields: [] },\n  ],\n})\n",
+      "samples": {
+        "companies": [
+          {
+            "name": "Northwind Retail",
+            "location": "Bangkok"
+          },
+          {
+            "name": "Bluebird Clinics",
+            "location": "Chiang Mai"
+          }
+        ],
+        "positions": [
+          {
+            "status": "published",
+            "title": "Frontend developer",
+            "company": "@companies:0",
+            "type": "full-time",
+            "remote": true,
+            "salaryFrom": 60000,
+            "description": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Build the store our customers use every day, in React and TypeScript."
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "status": "published",
+            "title": "Clinic coordinator",
+            "company": "@companies:1",
+            "type": "full-time",
+            "remote": false,
+            "salaryFrom": 30000
+          },
+          {
+            "status": "published",
+            "title": "Content writer",
+            "company": "@companies:0",
+            "type": "contract",
+            "remote": true
+          },
+          {
+            "status": "draft",
+            "title": "Data analyst",
+            "company": "@companies:1",
+            "type": "part-time"
+          }
+        ],
+        "applications": [
+          {
+            "position": "@positions:0",
+            "name": "Lukas Weber",
+            "email": "lukas@example.com",
+            "stage": "interview"
+          },
+          {
+            "position": "@positions:0",
+            "name": "Nok Suda",
+            "email": "nok@example.com",
+            "coverLetter": "Five years of React, and I shop at Northwind every week.",
+            "stage": "new"
+          },
+          {
+            "position": "@positions:2",
+            "name": "Sam Rivera",
+            "email": "sam@example.com",
+            "stage": "offer"
+          },
+          {
+            "position": "@positions:1",
+            "name": "Maya Chen",
+            "email": "maya@example.com",
+            "stage": "new"
+          }
+        ]
+      }
+    },
+    {
+      "id": "restaurant",
+      "name": "Restaurant",
+      "description": "A menu in Thai and English, its categories, and branches.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\n\n// A restaurant in Thai and English: the menu, its categories, and branches. Names and\n// descriptions have a version per language; prices and opening hours are shared.\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  localization: { locales: ['th', 'en'], defaultLocale: 'th' },\n  collections: [\n    {\n      slug: 'categories',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      fields: [\n        { name: 'name', type: 'text', required: true, localized: true },\n        { name: 'order', type: 'number' },\n      ],\n    },\n    {\n      slug: 'dishes',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      fields: [\n        { name: 'name', type: 'text', required: true, localized: true },\n        { name: 'description', type: 'textarea', localized: true },\n        { name: 'price', type: 'number', required: true, min: 0 },\n        { name: 'category', type: 'relationship', to: 'categories' },\n        { name: 'spicy', type: 'boolean' },\n        { name: 'available', type: 'boolean' },\n      ],\n    },\n    {\n      slug: 'branches',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      fields: [\n        { name: 'name', type: 'text', required: true, localized: true },\n        { name: 'phone', type: 'text' },\n        { name: 'hours', type: 'text' },\n      ],\n    },\n  ],\n})\n",
+      "samples": {
+        "categories": [
+          {
+            "name": "อาหารจานเดียว",
+            "order": 1
+          },
+          {
+            "name": "ต้มและแกง",
+            "order": 2
+          },
+          {
+            "name": "ของหวาน",
+            "order": 3
+          }
+        ],
+        "dishes": [
+          {
+            "name": "ผัดไทยกุ้งสด",
+            "description": "เส้นจันท์ผัดซอสมะขาม กุ้งแม่น้ำ ถั่วงอก กุยช่าย",
+            "price": 120,
+            "category": "@categories:0",
+            "spicy": false,
+            "available": true
+          },
+          {
+            "name": "ข้าวกะเพราหมูสับไข่ดาว",
+            "description": "กะเพราแดง พริกสด ไข่ดาวกรอบ",
+            "price": 80,
+            "category": "@categories:0",
+            "spicy": true,
+            "available": true
+          },
+          {
+            "name": "ต้มยำกุ้งน้ำข้น",
+            "description": "ข่า ตะไคร้ ใบมะกรูด น้ำพริกเผา",
+            "price": 180,
+            "category": "@categories:1",
+            "spicy": true,
+            "available": true
+          },
+          {
+            "name": "ข้าวเหนียวมะม่วง",
+            "description": "มะม่วงน้ำดอกไม้ ราดกะทิ",
+            "price": 90,
+            "category": "@categories:2",
+            "spicy": false,
+            "available": false
+          }
+        ],
+        "branches": [
+          {
+            "name": "สาขาสยาม",
+            "phone": "02 123 4567",
+            "hours": "10:00–21:00"
+          },
+          {
+            "name": "สาขาอารีย์",
+            "phone": "02 765 4321",
+            "hours": "11:00–22:00"
+          }
+        ]
+      }
+    },
+    {
+      "id": "courses",
+      "name": "Online courses",
+      "description": "Courses made of lessons, instructors, and enrolled students.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\n\n// Online courses: courses made of lessons, instructors, and students enrolled in courses.\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  admin: {\n    brand: { name: 'Learn TypeScript', color: '#6d28d9' },\n    nav: [\n      { id: 'teaching', label: { en: 'Teaching', th: 'การสอน' }, icon: 'graduation-cap', order: 0 },\n      { id: 'learners', label: { en: 'Students', th: 'นักเรียน' }, icon: 'users', order: 1 },\n    ],\n    dashboard: [\n      { type: 'stat', label: { en: 'Students', th: 'นักเรียน' }, collection: 'students' },\n      {\n        type: 'stat',\n        label: { en: 'Published courses', th: 'คอร์สที่เปิด' },\n        collection: 'courses',\n        where: { status: { equals: 'published' } },\n      },\n      { type: 'stat', label: { en: 'Lessons', th: 'บทเรียน' }, collection: 'lessons' },\n      {\n        type: 'list',\n        label: { en: 'Newest students', th: 'นักเรียนล่าสุด' },\n        collection: 'students',\n        sort: '-createdAt',\n        fields: ['courses'],\n      },\n      'drafts',\n      'collections',\n    ],\n  },\n  collections: [\n    {\n      slug: 'instructors',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      admin: { group: 'teaching', icon: 'user', order: 2 },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'bio', type: 'textarea' },\n      ],\n    },\n    {\n      slug: 'courses',\n      useAsTitle: 'title',\n      drafts: true,\n      access: { read: () => true },\n      admin: { group: 'teaching', icon: 'graduation-cap', order: 0 },\n      fields: [\n        { name: 'title', type: 'text', required: true },\n        { name: 'slug', type: 'slug', from: 'title', unique: true },\n        { name: 'instructor', type: 'relationship', to: 'instructors' },\n        { name: 'level', type: 'select', options: ['beginner', 'intermediate', 'advanced'] },\n        { name: 'price', type: 'number', min: 0 },\n        { name: 'summary', type: 'textarea' },\n      ],\n    },\n    {\n      slug: 'lessons',\n      useAsTitle: 'title',\n      access: { read: ({ user }) => !!user },\n      admin: { group: 'teaching', icon: 'book-open', order: 1 },\n      fields: [\n        { name: 'title', type: 'text', required: true },\n        { name: 'course', type: 'relationship', to: 'courses', required: true },\n        { name: 'order', type: 'number' },\n        { name: 'minutes', type: 'number' },\n        { name: 'content', type: 'richText' },\n      ],\n    },\n    {\n      slug: 'students',\n      useAsTitle: 'name',\n      admin: { group: 'learners', icon: 'users' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'email', type: 'email', required: true },\n        { name: 'courses', type: 'relationship', to: 'courses', hasMany: true },\n      ],\n    },\n    { slug: 'media', admin: { group: 'settings' }, fields: [] },\n  ],\n})\n",
+      "samples": {
+        "instructors": [
+          {
+            "name": "Maya Chen",
+            "bio": "Designer for ten years; teaches interface design."
+          },
+          {
+            "name": "Somchai Dee",
+            "bio": "Backend developer; teaches TypeScript and databases."
+          }
+        ],
+        "courses": [
+          {
+            "status": "published",
+            "title": "TypeScript from zero",
+            "instructor": "@instructors:1",
+            "level": "beginner",
+            "price": 1490,
+            "summary": "Types, functions and modules, with a small project at the end."
+          },
+          {
+            "status": "published",
+            "title": "Designing calm interfaces",
+            "instructor": "@instructors:0",
+            "level": "intermediate",
+            "price": 1990,
+            "summary": "Layout, type and colour for screens people use all day."
+          },
+          {
+            "status": "draft",
+            "title": "Databases in practice",
+            "instructor": "@instructors:1",
+            "level": "advanced"
+          }
+        ],
+        "lessons": [
+          {
+            "title": "Why types?",
+            "course": "@courses:0",
+            "order": 1,
+            "minutes": 12,
+            "content": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "What a type checker catches before your users do."
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "title": "Your first function",
+            "course": "@courses:0",
+            "order": 2,
+            "minutes": 18
+          },
+          {
+            "title": "Modules and imports",
+            "course": "@courses:0",
+            "order": 3,
+            "minutes": 15
+          },
+          {
+            "title": "A grid you can trust",
+            "course": "@courses:1",
+            "order": 1,
+            "minutes": 20
+          }
+        ],
+        "students": [
+          {
+            "name": "Nok Suda",
+            "email": "nok@example.com",
+            "courses": ["@courses:0"]
+          },
+          {
+            "name": "Lukas Weber",
+            "email": "lukas@example.com",
+            "courses": ["@courses:0", "@courses:1"]
+          }
+        ]
+      }
+    },
+    {
+      "id": "real-estate",
+      "name": "Real estate",
+      "description": "Homes for sale or rent, their agents, and enquiries.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\n\n// Property listings: homes for sale or rent, the agents who list them, and enquiries from\n// visitors. Listings are public; enquiries are for staff, newest on the dashboard.\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  admin: {\n    brand: { name: 'Riverside Homes', color: '#166534' },\n    nav: [\n      { id: 'listings', label: { en: 'Listings', th: 'ประกาศ' }, icon: 'house', order: 0 },\n      { id: 'leads', label: { en: 'Leads', th: 'ผู้สนใจ' }, icon: 'message-square', order: 1 },\n    ],\n    dashboard: [\n      {\n        type: 'stat',\n        label: { en: 'New enquiries this week', th: 'ผู้สนใจใหม่สัปดาห์นี้' },\n        collection: 'enquiries',\n        where: { createdAt: { gte: '$startOfWeek' } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'For sale', th: 'ขาย' },\n        collection: 'listings',\n        where: { deal: { equals: 'sale' }, status: { equals: 'published' } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'For rent', th: 'เช่า' },\n        collection: 'listings',\n        where: { deal: { equals: 'rent' }, status: { equals: 'published' } },\n      },\n      {\n        type: 'list',\n        label: { en: 'Latest enquiries', th: 'ผู้สนใจล่าสุด' },\n        collection: 'enquiries',\n        sort: '-createdAt',\n        fields: ['listing', 'phone'],\n      },\n      'drafts',\n      'collections',\n    ],\n  },\n  collections: [\n    {\n      slug: 'agents',\n      useAsTitle: 'name',\n      access: { read: () => true },\n      admin: { group: 'listings', icon: 'user' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'phone', type: 'text' },\n        { name: 'email', type: 'email' },\n      ],\n    },\n    {\n      slug: 'listings',\n      useAsTitle: 'title',\n      drafts: true,\n      access: { read: () => true },\n      admin: { group: 'listings', icon: 'house', order: 0 },\n      fields: [\n        { name: 'title', type: 'text', required: true },\n        { name: 'slug', type: 'slug', from: 'title', unique: true },\n        { name: 'deal', type: 'select', required: true, options: ['sale', 'rent'] },\n        { name: 'price', type: 'number', required: true, min: 0 },\n        { name: 'bedrooms', type: 'number', min: 0 },\n        { name: 'area', type: 'number', min: 0 },\n        {\n          name: 'location',\n          type: 'group',\n          fields: [\n            { name: 'district', type: 'text' },\n            { name: 'city', type: 'text' },\n          ],\n        },\n        { name: 'agent', type: 'relationship', to: 'agents' },\n        { name: 'description', type: 'richText' },\n      ],\n    },\n    {\n      slug: 'enquiries',\n      useAsTitle: 'name',\n      access: { create: () => true, read: ({ user }) => !!user },\n      admin: { group: 'leads', icon: 'message-square' },\n      fields: [\n        { name: 'listing', type: 'relationship', to: 'listings', required: true },\n        { name: 'name', type: 'text', required: true },\n        { name: 'phone', type: 'text' },\n        { name: 'message', type: 'textarea' },\n      ],\n    },\n    { slug: 'media', admin: { group: 'settings' }, fields: [] },\n  ],\n})\n",
+      "samples": {
+        "agents": [
+          {
+            "name": "Ann Lee",
+            "phone": "081 000 1111",
+            "email": "ann@example.com"
+          },
+          {
+            "name": "Sam Rivera",
+            "phone": "082 000 2222",
+            "email": "sam@example.com"
+          }
+        ],
+        "listings": [
+          {
+            "status": "published",
+            "title": "Two-bedroom condo near the BTS",
+            "deal": "sale",
+            "price": 5900000,
+            "bedrooms": 2,
+            "area": 68,
+            "location": {
+              "district": "Ari",
+              "city": "Bangkok"
+            },
+            "agent": "@agents:0",
+            "description": {
+              "type": "doc",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Five minutes on foot to Ari station; pool and gym on the roof."
+                    }
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "status": "published",
+            "title": "Garden house for rent",
+            "deal": "rent",
+            "price": 45000,
+            "bedrooms": 3,
+            "area": 180,
+            "location": {
+              "district": "Hang Dong",
+              "city": "Chiang Mai"
+            },
+            "agent": "@agents:1"
+          },
+          {
+            "status": "published",
+            "title": "Studio by the river",
+            "deal": "rent",
+            "price": 16000,
+            "bedrooms": 1,
+            "area": 32,
+            "location": {
+              "district": "Khlong San",
+              "city": "Bangkok"
+            },
+            "agent": "@agents:0"
+          },
+          {
+            "status": "draft",
+            "title": "Shophouse in the old town",
+            "deal": "sale",
+            "price": 12500000,
+            "agent": "@agents:1"
+          }
+        ],
+        "enquiries": [
+          {
+            "listing": "@listings:0",
+            "name": "Lukas Weber",
+            "phone": "062 111 2233",
+            "message": "Can I see it on Saturday?"
+          },
+          {
+            "listing": "@listings:1",
+            "name": "Nok Suda",
+            "message": "Are pets allowed?"
+          }
+        ]
+      }
+    },
+    {
+      "id": "saas",
+      "name": "Multi-tenant SaaS",
+      "description": "Each customer sees only its own projects and tasks.",
+      "config": "import { defineConfig } from '@easy-cms/core'\nimport { sqlite } from '@easy-cms/db-sqlite'\nimport { multiTenantPlugin } from '@easy-cms/plugin-multi-tenant'\n\n// A multi-tenant SaaS: each customer (a tenant) sees only its own projects and tasks. Switch\n// tenants at the top of the admin's menu; tenants are under Settings. The dashboard counts the\n// tenant chosen.\nexport default defineConfig({\n  secret: process.env.EASY_CMS_SECRET ?? '',\n  db: sqlite({ url: 'file:./cms.db' }),\n  auth: { rbac: true },\n  admin: {\n    brand: { name: 'Taskflow', color: '#0f766e' },\n    nav: [{ id: 'work', label: { en: 'Work', th: 'งาน' }, icon: 'layout-grid', order: 0 }],\n    dashboard: [\n      {\n        type: 'stat',\n        label: { en: 'Active projects', th: 'โปรเจกต์ที่ทำอยู่' },\n        collection: 'projects',\n        where: { status: { equals: 'active' } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'Open tasks', th: 'งานที่ค้าง' },\n        collection: 'tasks',\n        where: { done: { not_equals: true } },\n      },\n      {\n        type: 'stat',\n        label: { en: 'High priority open', th: 'งานด่วนที่ค้าง' },\n        collection: 'tasks',\n        where: { done: { not_equals: true }, priority: { equals: 'high' } },\n      },\n      {\n        type: 'list',\n        label: { en: 'Due soon', th: 'ใกล้กำหนด' },\n        collection: 'projects',\n        where: { dueDate: { gte: '$today' } },\n        sort: 'dueDate',\n        fields: ['dueDate', 'status'],\n      },\n      'collections',\n    ],\n  },\n  collections: [\n    {\n      slug: 'projects',\n      useAsTitle: 'name',\n      admin: { group: 'work', icon: 'folder' },\n      fields: [\n        { name: 'name', type: 'text', required: true },\n        { name: 'status', type: 'select', options: ['active', 'paused', 'done'] },\n        { name: 'dueDate', type: 'date' },\n      ],\n    },\n    {\n      slug: 'tasks',\n      useAsTitle: 'title',\n      admin: { group: 'work', icon: 'layers' },\n      fields: [\n        { name: 'title', type: 'text', required: true },\n        { name: 'project', type: 'relationship', to: 'projects', required: true },\n        { name: 'done', type: 'boolean' },\n        { name: 'priority', type: 'select', options: ['low', 'medium', 'high'] },\n      ],\n    },\n  ],\n  plugins: [multiTenantPlugin({ collections: ['projects', 'tasks'] })],\n})\n",
+      "samples": {
+        "tenants": [
+          {
+            "name": "Northwind",
+            "domains": [
+              {
+                "domain": "northwind.example"
+              }
+            ]
+          },
+          {
+            "name": "Bluebird",
+            "domains": [
+              {
+                "domain": "bluebird.example"
+              }
+            ]
+          }
+        ],
+        "projects": [
+          {
+            "tenant": "@tenants:0",
+            "name": "Spring campaign",
+            "status": "active",
+            "dueDate": "@day:30:10"
+          },
+          {
+            "tenant": "@tenants:0",
+            "name": "New checkout",
+            "status": "paused"
+          },
+          {
+            "tenant": "@tenants:1",
+            "name": "Clinic website",
+            "status": "active",
+            "dueDate": "@day:14:10"
+          }
+        ],
+        "tasks": [
+          {
+            "tenant": "@tenants:0",
+            "project": "@projects:0",
+            "title": "Write the landing page",
+            "priority": "high"
+          },
+          {
+            "tenant": "@tenants:0",
+            "project": "@projects:0",
+            "title": "Book the photo shoot",
+            "done": true,
+            "priority": "medium"
+          },
+          {
+            "tenant": "@tenants:0",
+            "project": "@projects:1",
+            "title": "Compare payment providers",
+            "priority": "low"
+          },
+          {
+            "tenant": "@tenants:1",
+            "project": "@projects:2",
+            "title": "Collect doctor profiles",
+            "priority": "high"
+          }
+        ]
+      }
+    }
+  ]
+}

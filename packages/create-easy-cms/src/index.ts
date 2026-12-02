@@ -17,10 +17,12 @@ import {
   runScript,
 } from './commands.js'
 import { decodeStudioLink, packagesIn, type StudioConfig, StudioLinkError } from './studio-link.js'
+import { findTemplate, seedFile, type Template, templateList } from './studio-templates.js'
 import { configTemplate, type DatabaseChoice, nextAdminRoute, nextApiRoute } from './templates.js'
 
 export * from './commands.js'
 export * from './studio-link.js'
+export { TEMPLATES } from './studio-templates.js'
 
 export type Framework = 'nuxt' | 'next'
 /** Where Easy CMS runs: inside a Nuxt or Next.js app, or as its own server. */
@@ -85,6 +87,7 @@ Options:
   --standalone            Set up a standalone server even in an existing project
   --db <sqlite|postgres>  Database (default: ask, or sqlite with --yes)
   --from <link>           easy-cms.config.ts from a Studio link (studio.easycms.dev)
+  --template <name>       A Studio template (crm, booking…) with its sample data
   --yes, -y               Accept the defaults without asking
   --pm <npm|pnpm|yarn|bun>  Package manager (default: the project's, or the one running this)
   --skip-install          Write files only; install the packages yourself
@@ -218,6 +221,7 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
   let values: {
     db?: string
     from?: string
+    template?: string
     yes?: boolean
     pm?: string
     standalone?: boolean
@@ -232,6 +236,7 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
       options: {
         db: { type: 'string' },
         from: { type: 'string' },
+        template: { type: 'string' },
         yes: { type: 'boolean', short: 'y' },
         pm: { type: 'string' },
         standalone: { type: 'boolean' },
@@ -249,8 +254,24 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
     return 0
   }
 
-  // Read first: a bad link stops before anything is written.
+  // Read first: a bad link or template stops before anything is written.
   let studio: StudioConfig | undefined
+  let template: Template | undefined
+  if (values.from !== undefined && values.template !== undefined) {
+    io.err('Choose one: --from or --template.')
+    return 1
+  }
+  if (values.template !== undefined) {
+    template = findTemplate(values.template)
+    if (!template) {
+      io.err(
+        `${values.template ? `No template "${values.template}"` : '--template needs a name'}. The templates:\n${templateList()}`,
+      )
+      return 1
+    }
+    // A template is a config from Studio, made with this version.
+    studio = { code: template.config }
+  }
   if (values.from !== undefined) {
     try {
       studio = await decodeStudioLink(values.from)
@@ -332,7 +353,9 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
     // Never over a config already there: beside it, to compare.
     const file = existsSync(configFile) ? join(dir, 'easy-cms.config.studio.ts') : configFile
     await writeFile(file, studio.code.endsWith('\n') ? studio.code : `${studio.code}\n`)
-    changes.push(`created ${relative(dir, file)} from the Studio link`)
+    changes.push(
+      `created ${relative(dir, file)} from ${template ? `the ${template.name} template` : 'the Studio link'}`,
+    )
     if (file !== configFile)
       notes.push('easy-cms.config.ts already exists: the config from Studio is beside it.')
     if (!studioDb)
@@ -385,6 +408,7 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
   if (target === 'nuxt') await setupNuxt(dir, changes, notes)
   else if (target === 'next') await setupNext(dir, changes, notes)
   else await setupStandalone(dir, changes)
+  if (template) await addSeed(dir, template, changes, notes)
 
   // Yarn 2+: node_modules instead of Plug'n'Play, which native packages (libsql) and the
   // frameworks don't fully work with.
@@ -425,12 +449,19 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
 
   const devCommand = runScript(pm, 'dev')
   const cms = (command: string) => execBin(pm, `easy-cms ${command}`)
+  // A template's sample data comes with a user per role, so no first admin to create.
+  const seedStep = `${runScript(pm, 'seed')}   (sample data, and a user per role: it prints the password)`
   if (target === 'standalone') {
-    const cd = relative(process.cwd(), dir)
+    const cd = relative(process.cwd(), dir) ? `cd ${relative(process.cwd(), dir)} && ` : ''
     io.out(`
 Done. Next:
-  1. ${cd ? `cd ${cd} && ` : ''}${devCommand}   (http://localhost:4000/admin)
-  2. Create the first admin there (or run: ${cms('admin:create')})
+${
+  template
+    ? `  1. ${cd}${seedStep}
+  2. ${devCommand}   (http://localhost:4000/admin), and sign in as admin@example.com`
+    : `  1. ${cd}${devCommand}   (http://localhost:4000/admin)
+  2. Create the first admin there (or run: ${cms('admin:create')})`
+}
   3. Point your frontend at http://localhost:4000/api/cms and list its origin in \`cors\`
      in easy-cms.config.ts.
   4. Before deploying: ${cms('migrate:create init')}, commit easy-cms/migrations,
@@ -439,8 +470,13 @@ Done. Next:
   }
   io.out(`
 Done. Next:
-  1. ${devCommand}
-  2. Open /admin and create the first admin (or run: ${cms('admin:create')})
+${
+  template
+    ? `  1. ${seedStep}
+  2. ${devCommand}, open /admin and sign in as admin@example.com`
+    : `  1. ${devCommand}
+  2. Open /admin and create the first admin (or run: ${cms('admin:create')})`
+}
   3. Before deploying: ${cms('migrate:create init')}, commit easy-cms/migrations,
      and run ${cms('migrate')} where you deploy.
   4. Set EASY_CMS_SECRET in the production environment.${
@@ -487,6 +523,27 @@ async function setupStandalone(dir: string, changes: string[]) {
       ? `added ${added.map(([name]) => name).join(', ')} scripts to package.json`
       : 'created package.json',
   )
+}
+
+/** A template's sample data: easy-cms/seed.ts, and a `seed` script that runs it. */
+async function addSeed(dir: string, template: Template, changes: string[], notes: string[]) {
+  const file = join(dir, 'easy-cms', 'seed.ts')
+  if (existsSync(file)) {
+    notes.push(
+      `easy-cms/seed.ts already exists; left unchanged (the ${template.name} sample data is not in it).`,
+    )
+  } else {
+    await mkdir(dirname(file), { recursive: true })
+    await writeFile(file, seedFile(template))
+    changes.push(`created easy-cms/seed.ts (the ${template.name} sample data)`)
+  }
+  const pkgFile = join(dir, 'package.json')
+  const pkg = JSON.parse(await readFile(pkgFile, 'utf8')) as Record<string, unknown>
+  const scripts = { ...(pkg.scripts as Record<string, string> | undefined) }
+  if ('seed' in scripts) return
+  scripts.seed = 'easy-cms seed'
+  await writeFile(pkgFile, `${JSON.stringify({ ...pkg, scripts }, null, 2)}\n`)
+  changes.push('added the seed script to package.json')
 }
 
 async function setupNuxt(dir: string, changes: string[], notes: string[]) {

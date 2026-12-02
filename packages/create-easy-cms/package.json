@@ -27,7 +27,14 @@
     "build": "tsup",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "sync:templates": "node scripts/sync-studio-templates.ts",
     "prepack": "node ../../scripts/check-publish.mjs"
+  },
+  "devDependencies": {
+    "@easy-cms/core": "workspace:^",
+    "@easy-cms/db-sqlite": "workspace:^",
+    "@easy-cms/plugin-multi-tenant": "workspace:^",
+    "@easy-cms/plugin-seo": "workspace:^"
   },
   "publishConfig": {
     "access": "public"
