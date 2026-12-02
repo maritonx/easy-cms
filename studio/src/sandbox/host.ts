@@ -182,18 +182,24 @@ function showAdmin() {
 async function answer(request: ApiRequest): Promise<ApiResponse> {
   if (!current) return json(503, { errors: [{ message: 'Studio is starting' }] })
   const headers = new Headers(request.headers)
-  headers.delete('cookie')
   headers.set(
     'authorization',
     `Bearer ${current.tokens.get(viewAs) ?? current.tokens.get('admin')}`,
   )
-  const response = await current.handle(
-    new Request(request.url, {
-      method: request.method,
-      headers,
-      ...(request.body ? { body: request.body } : {}),
-    }),
-  )
+  const cmsRequest = new Request(request.url, {
+    method: request.method,
+    headers,
+    ...(request.body ? { body: request.body } : {}),
+  })
+  // A browser's Request leaves out a Cookie header (and Origin, Host...): the switcher's cookie
+  // goes in a copy of its headers the CMS reads instead, the request otherwise as it was.
+  const choice = switcherCookie(current.cms)
+  if (choice) {
+    const withChoice = new Headers(cmsRequest.headers)
+    withChoice.set('cookie', choice)
+    Object.defineProperty(cmsRequest, 'headers', { value: withChoice })
+  }
+  const response = await current.handle(cmsRequest)
   // Live updates stream for as long as the admin is open; Studio's admin reloads instead.
   if (response.headers.get('content-type')?.startsWith('text/event-stream')) {
     await response.body?.cancel()
@@ -204,6 +210,23 @@ async function answer(request: ApiRequest): Promise<ApiResponse> {
     headers: [...response.headers],
     body: await response.arrayBuffer(),
   }
+}
+
+/**
+ * The cookie the admin's switcher keeps its choice in (`admin.switcher`, e.g. the tenant), as a
+ * `Cookie` header, or undefined. Browsers keep cookies off the requests a Service Worker sees, so
+ * the admin's cookies never reach this page with its requests; the admin sets the cookie on this
+ * origin, though, so this page reads it. Only that one: the admin is signed in with a token, not
+ * its session cookie.
+ */
+function switcherCookie(cms: Cms): string | undefined {
+  const switcher = cms.config.admin.switcher
+  if (!switcher) return undefined
+  const pair = document.cookie
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(`${switcher.cookie}=`))
+  return pair || undefined
 }
 
 function json(status: number, data: unknown): ApiResponse {

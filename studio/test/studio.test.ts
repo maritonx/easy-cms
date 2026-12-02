@@ -824,4 +824,35 @@ describe('Templates made for their work (#528)', () => {
     expect(new URL(reception.url()).pathname).toBe('/admin/collections/bookings')
     await page.context().close()
   })
+
+  it('lists and counts the tenant chosen in the switcher (SaaS)', async () => {
+    const page = await (
+      await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    ).newPage()
+    await page.goto(`${base}/?template=saas`)
+    await expect.poll(() => status(page).textContent(), { timeout: 60_000 }).toBe('Up to date')
+    // Full screen: the admin wide enough to show its menu, where the switcher is.
+    await page.locator('#full-screen').click()
+    const frame = await adminFrame(page)
+    const origin = new URL(frame.url()).origin
+    await frame.goto(`${origin}/admin/collections/projects`)
+    // All tenants at first.
+    await frame.getByText('Clinic website').first().waitFor({ timeout: 30_000 })
+    await frame.getByText('Spring campaign').first().waitFor()
+
+    // The switcher keeps its choice in a cookie; the admin reloads with it.
+    await frame.getByLabel('Tenant').selectOption({ label: 'Northwind' })
+    await frame.getByText('Spring campaign').first().waitFor({ timeout: 30_000 })
+    await expect.poll(() => frame.getByText('Clinic website').count()).toBe(0)
+    await frame.goto(`${origin}/admin/`)
+    await expect
+      .poll(() => stats(frame), { timeout: 30_000 })
+      .toEqual(expect.arrayContaining(['Active projects 1', 'Open tasks 2']))
+
+    await frame.getByLabel('Tenant').selectOption('*')
+    await expect
+      .poll(() => stats(frame), { timeout: 30_000 })
+      .toEqual(expect.arrayContaining(['Active projects 2', 'Open tasks 3']))
+    await page.context().close()
+  })
 })
