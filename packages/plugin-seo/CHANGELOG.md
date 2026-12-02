@@ -1,5 +1,12 @@
 # @easy-cms/plugin-seo
 
+## 1.59.0
+
+### Patch Changes
+
+- @easy-cms/core@1.59.0
+  - @easy-cms/richtext@1.59.0
+
 ## 1.58.0
 
 ### Patch Changes
