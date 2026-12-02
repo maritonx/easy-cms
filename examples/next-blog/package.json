@@ -31,7 +31,7 @@
     "@easy-cms/plugin-seo": "workspace:^",
     "@easy-cms/plugin-social": "workspace:^",
     "@easy-cms/richtext": "workspace:^",
-    "@electric-sql/pglite": "^0.5.8",
+    "@electric-sql/pglite": "^0.6.1",
     "graphql": "^17.0.2",
     "next": "^16.4.3",
     "react": "^19.3.0",

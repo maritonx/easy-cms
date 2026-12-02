@@ -22,7 +22,7 @@
     "@easy-cms/db-sqlite": "workspace:^",
     "@easy-cms/drizzle": "workspace:^",
     "@easy-cms/storage-s3": "workspace:^",
-    "@electric-sql/pglite": "^0.5.8",
+    "@electric-sql/pglite": "^0.6.1",
     "@libsql/client": "^0.18.0",
     "@opentelemetry/api": "~1.10.0",
     "@opentelemetry/sdk-metrics": "3.1.1",
