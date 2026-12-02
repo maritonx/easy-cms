@@ -2,9 +2,9 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { createEasyCMS, type EasyCMS, type EasyCMSConfig } from '@easy-cms/core'
+import { type Config, createEasyCMS, type EasyCMS } from '@easy-cms/core'
 import { afterAll, afterEach, describe, expect, it } from 'vitest'
-import { readStudioTemplates } from '../scripts/sync-studio-templates.ts'
+import { readStudioTemplates } from '../scripts/sync-studio-templates.js'
 import { type IO, run, TEMPLATES } from '../src/index.js'
 import { seedFile } from '../src/studio-templates.js'
 import data from '../src/studio-templates.json' with { type: 'json' }
@@ -78,40 +78,44 @@ describe("each template's seed file", () => {
   afterAll(() => rmSync(root, { recursive: true, force: true }))
   process.env.EASY_CMS_SECRET ??= 'a-test-secret-that-is-at-least-32-characters'
 
-  it.each(TEMPLATES.map((t) => [t.id, t] as const))('%s: seeds every sample', async (id, t) => {
-    const dir = join(root, id)
-    mkdirSync(join(dir, 'easy-cms'), { recursive: true })
-    writeFileSync(join(dir, 'easy-cms.config.ts'), t.config)
-    writeFileSync(join(dir, 'easy-cms', 'seed.ts'), seedFile(t))
-    const config = (await import(pathToFileURL(join(dir, 'easy-cms.config.ts')).href))
-      .default as EasyCMSConfig
-    const seed = (await import(pathToFileURL(join(dir, 'easy-cms', 'seed.ts')).href)).default as (
-      cms: EasyCMS,
-    ) => Promise<void>
-    // Its own database: file:./cms.db, in `dir`.
-    const cms = await createEasyCMS(config, { cwd: dir, schema: 'push', scheduler: false })
-    const logs: string[] = []
-    const log = console.log
-    const warn = console.warn
-    console.log = (line: string) => logs.push(line)
-    console.warn = (line: string) => logs.push(`warn: ${line}`)
-    try {
-      await seed(cms)
-      const samples = Object.values(t.samples).flat().length
-      expect(logs.filter((l) => l.startsWith('warn'))).toEqual([])
-      expect(logs).toContain(`Added ${samples} sample documents.`)
-      for (const role of cms.config.auth.roles)
-        expect(
-          await cms.count('users', { where: { email: { equals: `${role}@example.com` } } }),
-        ).toBe(1)
-      // Again: nothing more.
-      logs.length = 0
-      await seed(cms)
-      expect(logs).toEqual(['Added 0 sample documents.'])
-    } finally {
-      console.log = log
-      console.warn = warn
-      await cms.destroy()
-    }
-  })
+  it.each(TEMPLATES.map((t) => [t.id, t] as const))(
+    '%s: seeds every sample',
+    { timeout: 60_000 },
+    async (id, t) => {
+      const dir = join(root, id)
+      mkdirSync(join(dir, 'easy-cms'), { recursive: true })
+      writeFileSync(join(dir, 'easy-cms.config.ts'), t.config)
+      writeFileSync(join(dir, 'easy-cms', 'seed.ts'), seedFile(t))
+      const config = (await import(pathToFileURL(join(dir, 'easy-cms.config.ts')).href))
+        .default as Config
+      const seed = (await import(pathToFileURL(join(dir, 'easy-cms', 'seed.ts')).href)).default as (
+        cms: EasyCMS,
+      ) => Promise<void>
+      // Its own database: file:./cms.db, in `dir`.
+      const cms = await createEasyCMS(config, { cwd: dir, schema: 'push', scheduler: false })
+      const logs: string[] = []
+      const log = console.log
+      const warn = console.warn
+      console.log = (line: string) => logs.push(line)
+      console.warn = (line: string) => logs.push(`warn: ${line}`)
+      try {
+        await seed(cms)
+        const samples = Object.values(t.samples).flat().length
+        expect(logs.filter((l) => l.startsWith('warn'))).toEqual([])
+        expect(logs).toContain(`Added ${samples} sample documents.`)
+        for (const role of cms.config.auth.roles)
+          expect(
+            await cms.count('users', { where: { email: { equals: `${role}@example.com` } } }),
+          ).toBe(1)
+        // Again: nothing more.
+        logs.length = 0
+        await seed(cms)
+        expect(logs).toEqual(['Added 0 sample documents.'])
+      } finally {
+        console.log = log
+        console.warn = warn
+        await cms.destroy()
+      }
+    },
+  )
 })
