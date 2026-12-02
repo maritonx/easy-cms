@@ -41,6 +41,7 @@ interface NitroOptions {
   virtual?: Record<string, string | (() => string)>
   externals?: { inline?: string[]; traceInclude?: string[] }
   publicAssets?: { dir: string; baseURL?: string; maxAge?: number; fallthrough?: boolean }[]
+  exportConditions?: string[]
 }
 
 const SERVER = '#easy-cms-local-api'
@@ -199,6 +200,11 @@ export const reload = ${nuxt.options.dev ? JSON.stringify({ file: shellFile, opt
       addServerHandler({ route: adminPath, handler: adminHandler })
       addServerHandler({ route: `${adminPath}/**`, handler: adminHandler })
     }
+
+    // Node 22.12 and later (what Easy CMS needs) loads a package's `module-sync` export, so the
+    // traced output must have that file. Without the condition, Nitro 2.14's tracing ships only
+    // the `node` one (graphql 17's index.js) and the server can't find index.mjs at startup.
+    nitro.exportConditions = [...(nitro.exportConditions ?? []), 'module-sync']
 
     // Ship files the database adapter loads dynamically (e.g. libsql's native binary),
     // which Nitro's output tracing cannot find on its own.
