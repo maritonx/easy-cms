@@ -84,7 +84,8 @@ describe('Studio links', () => {
   it('read imports in linear time, whatever the spacing', () => {
     const started = performance.now()
     packagesIn(`from${' '.repeat(100_000)}x`)
-    expect(performance.now() - started).toBeLessThan(200)
+    // A quadratic regex takes many seconds here; a slow CI runner takes ~200 ms when linear.
+    expect(performance.now() - started).toBeLessThan(1000)
     expect(packagesIn("import ( '@easy-cms/fields' )")).toEqual(['@easy-cms/fields'])
   })
 
