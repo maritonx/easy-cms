@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { run } from 'create-easy-cms'
@@ -14,10 +14,11 @@ import { SAMPLES } from '../src/templates/samples.ts'
 let server: PreviewServer
 let browser: Browser
 let base = ''
+/** Where the site is built and served from: a test may change it, as a deploy would. */
+const outDir = join(resolve(import.meta.dirname, '..'), 'test/.tmp/studio')
 
 beforeAll(async () => {
   const root = resolve(import.meta.dirname, '..')
-  const outDir = join(root, 'test/.tmp/studio')
   await build({ root, logLevel: 'error', build: { outDir, emptyOutDir: true } })
   server = await preview({ root, build: { outDir }, preview: { port: 0 } })
   base = server.resolvedUrls?.local[0]?.replace(/\/$/, '') ?? ''
@@ -853,6 +854,30 @@ describe('Templates made for their work (#528)', () => {
     await expect
       .poll(() => stats(frame), { timeout: 30_000 })
       .toEqual(expect.arrayContaining(['Active projects 2', 'Open tasks 3']))
+    await page.context().close()
+  })
+})
+
+describe('Deploys while Studio is open', () => {
+  it("loads the admin's shell as deployed now, not as the worker first saw it", async () => {
+    const page = await (await browser.newContext()).newPage()
+    await page.goto(`${base}/`)
+    await expect.poll(() => status(page).textContent(), { timeout: 60_000 }).toBe('Up to date')
+    const frame = await adminFrame(page)
+    const shellFile = join(outDir, 'admin/shell.html')
+    const shell = readFileSync(shellFile, 'utf8')
+    try {
+      // A new deploy: the shell changes (its asset files would be new ones).
+      writeFileSync(shellFile, shell.replace('<head>', '<head><meta name="deployed" content="2">'))
+      await frame.goto(`${new URL(frame.url()).origin}/admin/`)
+      await expect
+        .poll(() => frame.locator('meta[name="deployed"]').getAttribute('content'), {
+          timeout: 30_000,
+        })
+        .toBe('2')
+    } finally {
+      writeFileSync(shellFile, shell)
+    }
     await page.context().close()
   })
 })
