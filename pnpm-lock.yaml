@@ -492,7 +492,7 @@ importers:
   packages/db-memory:
     dependencies:
       '@easy-cms/drizzle':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../drizzle
       drizzle-orm:
         specifier: 0.45.4
@@ -517,7 +517,7 @@ importers:
   packages/db-postgres:
     dependencies:
       '@easy-cms/drizzle':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../drizzle
       drizzle-kit:
         specifier: 0.31.11
@@ -539,7 +539,7 @@ importers:
   packages/db-sqlite:
     dependencies:
       '@easy-cms/drizzle':
-        specifier: workspace:^
+        specifier: workspace:*
         version: link:../drizzle
       '@libsql/client':
         specifier: ^0.18.0
