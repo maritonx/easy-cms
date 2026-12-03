@@ -311,6 +311,7 @@ Admins see, run and pause them on Settings → Jobs. [Jobs](/guide/jobs)
 | `hooks` | `CollectionHooks` | — | See [hooks](#hooks). |
 | `admin` | `CollectionAdmin` | — | See [admin components](#admin-components). |
 | `actions` | `CollectionAction[]` | — | Buttons that run your code on a document: `{ name, label, on?, when?, access?, disabled?, default?, fields?, confirm?, primary?, run }`. [Actions](/guide/actions) |
+| `listActions` | `ListAction[]` | — | Buttons above the list that run your code once, with the list's filter: `{ name, label, when?, access?, default?, fields?, confirm?, primary?, run({ where, input, user, cms }) }`. [Above the list](/guide/actions#list-actions) |
 | `stateMachine` | `StateMachineConfig` | — | States and the transitions between them: `{ field?, initial, states, transitions }`. Adds the state field and one action per transition. [State machines](/guide/state-machines) |
 
 <!-- api: VersionsConfig -->
@@ -350,7 +351,8 @@ Every hook also gets `user`, `cms` and `slug`.
 | `badge` | `{ where, tone?, label? }` | A number beside its menu item: the documents matching `where` that the user may read, e.g. orders to send. |
 | `count` | `boolean` | The number of documents beside its menu item. Default `true`. |
 | `empty` | `{ description?, link? }` | What the list says before it has documents, and a link (`{ label, href }`). |
-| `list` | `{ tree?, sort? }` | The list page: `tree` names a relationship to the same collection to show a tree (top-level documents first, children open below); `sort` is the default order, e.g. `'title'`. |
+| `list` | `{ tree?, sort?, header? }` | The list page: `tree` names a relationship to the same collection to show a tree (top-level documents first, children open below); `sort` is the default order, e.g. `'title'`; `header`, components above the table. [Above a list](/guide/plugins#list-header) |
+| `edit` | `{ header? }` | The edit page: `header`, components beside Save and Publish. [Admin components](/guide/plugins#admin-components) |
 | `calendar` | `{ start, end?, color? }` | A Calendar mode beside the list: `start` and `end` are top-level date fields, `color` a select or relationship field (not hasMany) that colours documents. [The admin](/guide/admin#calendar) |
 | `board` | `{ groupBy, fields? }` | A Board mode beside the list (Kanban): a column per option of a top-level select field, or per state of the state machine; `fields`, up to four shown on cards. [The admin](/guide/admin#board) |
 | `ownerField` | `string` | With `auth.rbac`: a relationship field to `users` naming the owner, e.g. `'author'`, for roles given "own documents only". Default: who created it (`createdBy`). [Roles](/guide/roles#own-documents-only) |
@@ -375,7 +377,7 @@ Every hook also gets `user`, `cms` and `slug`.
 | `access` | `{ read?, update? }` | logged in | |
 | `scope` | `({ context, user }) => string \| null \| undefined` | — | One value per scope, e.g. per tenant: a string keeps a value of its own, `undefined` the shared one, `null` none (reads give it empty, changes are refused). |
 | `hooks` | `GlobalHooks` | — | See below. |
-| `admin` | `ContainerAdmin` | — | `{ icon, order, group, sidebar, layout }`, as for collections. Default icon `settings`, group Settings › Site. |
+| `admin` | `ContainerAdmin` | — | `{ icon, order, group, sidebar, layout, edit }`, as for collections. Default icon `settings`, group Settings › Site. |
 
 <!-- api: GlobalHooks -->
 ### Global hooks

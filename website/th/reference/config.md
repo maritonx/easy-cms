@@ -308,6 +308,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `hooks` | `CollectionHooks` | — | ดู [hooks](#hooks) |
 | `admin` | `CollectionAdmin` | — | ดู [admin components](#admin-components) |
 | `actions` | `CollectionAction[]` | — | ปุ่มที่รันโค้ดของคุณกับเอกสาร: `{ name, label, on?, when?, access?, disabled?, default?, fields?, confirm?, primary?, run }` [Actions](/th/guide/actions) |
+| `listActions` | `ListAction[]` | — | ปุ่มเหนือรายการที่รันโค้ดของคุณครั้งเดียว พร้อมตัวกรองของรายการ: `{ name, label, when?, access?, default?, fields?, confirm?, primary?, run({ where, input, user, cms }) }` [ปุ่มเหนือรายการ](/th/guide/actions#list-actions) |
 | `stateMachine` | `StateMachineConfig` | — | สถานะและ transition ระหว่างสถานะ: `{ field?, initial, states, transitions }` เพิ่ม field สถานะและ action หนึ่งตัวต่อ transition [State machines](/th/guide/state-machines) |
 
 <!-- api: VersionsConfig -->
@@ -347,7 +348,8 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `badge` | `{ where, tone?, label? }` | ตัวเลขข้างรายการในเมนู: เอกสารที่ตรง `where` ที่ผู้ใช้อ่านได้ เช่น คำสั่งซื้อรอจัดส่ง |
 | `count` | `boolean` | จำนวนเอกสารข้างรายการในเมนู ค่าเริ่มต้น `true` |
 | `empty` | `{ description?, link? }` | ข้อความในหน้ารายการเมื่อยังไม่มีเอกสาร และลิงก์ (`{ label, href }`) |
-| `list` | `{ tree?, sort? }` | หน้ารายการ: `tree` คือชื่อ relationship ไปหา collection เดียวกัน เพื่อแสดงเป็นต้นไม้ (เอกสารระดับบนก่อน เอกสารลูกเปิดอยู่ข้างใต้) ส่วน `sort` คือลำดับเริ่มต้น เช่น `'title'` |
+| `list` | `{ tree?, sort?, header? }` | หน้ารายการ: `tree` คือชื่อ relationship ไปหา collection เดียวกัน เพื่อแสดงเป็นต้นไม้ (เอกสารระดับบนก่อน เอกสารลูกเปิดอยู่ข้างใต้) `sort` คือลำดับเริ่มต้น เช่น `'title'` ส่วน `header` คือ component เหนือตาราง [เหนือรายการ](/th/guide/plugins#list-header) |
+| `edit` | `{ header? }` | หน้าแก้ไข: `header` คือ component ข้างปุ่มบันทึกและเผยแพร่ [Admin components](/th/guide/plugins#admin-components) |
 | `calendar` | `{ start, end?, color? }` | โหมดปฏิทินข้างหน้ารายการ: `start` และ `end` เป็น field วันที่ระดับบนสุด `color` เป็น field select หรือ relationship (ไม่ใช่ hasMany) ที่ใช้แยกสีเอกสาร [ระบบจัดการ](/th/guide/admin#calendar) |
 | `board` | `{ groupBy, fields? }` | โหมดบอร์ดข้างหน้ารายการ (Kanban): คอลัมน์ละหนึ่งตัวเลือกของ field select ระดับบนสุด หรือหนึ่งสถานะของ state machine ส่วน `fields` คือ field ที่แสดงบนการ์ดได้สูงสุดสี่ตัว [ระบบจัดการ](/th/guide/admin#board) |
 | `ownerField` | `string` | เมื่อเปิด `auth.rbac`: relationship ไปที่ `users` ที่บอกเจ้าของ เช่น `'author'` สำหรับบทบาทที่ได้ "เฉพาะเอกสารของตัวเอง" ค่าเริ่มต้น: ผู้สร้าง (`createdBy`) [บทบาทและสิทธิ์](/th/guide/roles#own-documents-only) |
@@ -372,7 +374,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `access` | `{ read?, update? }` | ต้อง login | |
 | `scope` | `({ context, user }) => string \| null \| undefined` | — | เก็บค่าแยกตาม scope เช่นต่อ tenant: string ได้ค่าของตัวเอง `undefined` ใช้ค่ากลาง `null` ไม่มี (อ่านได้ค่าว่าง แก้ไม่ได้) |
 | `hooks` | `GlobalHooks` | — | ดูด้านล่าง |
-| `admin` | `ContainerAdmin` | — | `{ icon, order, group, sidebar, layout }` เหมือน collection ไอคอนเริ่มต้นคือ `settings` และกลุ่มเริ่มต้นคือ ตั้งค่า › เว็บไซต์ |
+| `admin` | `ContainerAdmin` | — | `{ icon, order, group, sidebar, layout, edit }` เหมือน collection ไอคอนเริ่มต้นคือ `settings` และกลุ่มเริ่มต้นคือ ตั้งค่า › เว็บไซต์ |
 
 <!-- api: GlobalHooks -->
 ### Hook ของ global {#global-hooks}

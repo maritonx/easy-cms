@@ -232,6 +232,7 @@ const en = {
   'bulk.action': '{action}: {label}',
   'bulk.actionDone': '{action} done: {label}',
   'actions.menu': 'Actions',
+  'actions.more': 'More',
   'roles.actions': 'Actions it may run:',
   'actions.done': '{action}: done',
   'actions.doneMany': '{action}: done on {count}',
@@ -1204,6 +1205,8 @@ const en = {
   'common.confirm': 'Confirm',
   'common.loading': 'Loading…',
   'plugin.missing': 'Component <{tag}> is not available. Check admin.modules in the config.',
+  'plugin.studio':
+    'Component <{tag}> shows once the project is exported: Studio runs only the admin modules of its own packages.',
   'apiKey.createdTitle': 'Copy your new API key',
   'apiKey.createdText':
     "This is the only time the key is shown: only a hash is stored. Keep it in a password manager or your app's secret settings.",
@@ -1726,6 +1729,7 @@ const th: Record<MessageKey, string> = {
   'bulk.action': '{action}: {label}',
   'bulk.actionDone': '{action} เสร็จแล้ว: {label}',
   'actions.menu': 'การทำงาน',
+  'actions.more': 'เพิ่มเติม',
   'roles.actions': 'การทำงานที่ทำได้:',
   'actions.done': '{action}: เสร็จแล้ว',
   'actions.doneMany': '{action}: เสร็จแล้ว {count} รายการ',
@@ -2669,6 +2673,8 @@ const th: Record<MessageKey, string> = {
   'common.confirm': 'ยืนยัน',
   'common.loading': 'กำลังโหลด…',
   'plugin.missing': 'ไม่พบคอมโพเนนต์ <{tag}> ตรวจสอบ admin.modules ใน config',
+  'plugin.studio':
+    'คอมโพเนนต์ <{tag}> จะแสดงหลัง export โปรเจกต์ เพราะ Studio รันได้เฉพาะ admin module ของแพ็กเกจที่มีมาให้',
   'apiKey.createdTitle': 'คัดลอก API key ใหม่',
   'apiKey.createdText':
     'key จะแสดงครั้งนี้ครั้งเดียว ระบบเก็บไว้แค่ค่า hash เก็บ key ไว้ในโปรแกรมจัดการรหัสผ่าน หรือค่าลับของแอปคุณ',

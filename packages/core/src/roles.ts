@@ -132,7 +132,9 @@ export const rolesCollection: CollectionConfig = {
 
 /** A collection's actions that are rights of their own in Settings → Roles (#386). */
 const rightActions = (c: CollectionConfig) =>
-  (c.actions ?? []).filter((a) => (a.default ?? 'admins') === 'admins')
+  [...(c.actions ?? []), ...(c.listActions ?? [])].filter(
+    (a) => (a.default ?? 'admins') === 'admins',
+  )
 
 /** Roles can be given `publish`: with drafts, or when the collection asks for it (`admin.permissions`). */
 const publishes = (c: CollectionConfig) =>

@@ -271,6 +271,9 @@ onBeforeUnmount(() => {
         <span v-if="pendingChanges" class="badge badge-changed">{{ t('status.changed') }}</span>
       </div>
       <div class="actions">
+        <div v-if="global.editHeader?.length" class="edit-header" data-ecms="edit-header">
+          <PluginElement v-for="component in global.editHeader" :key="component.tag" :component="component" :read-only="readOnly" />
+        </div>
         <LocaleSwitcher v-if="localized" :missing="untranslated" @change="switchLocale" />
         <button v-if="global.preview && !readOnly" type="button" class="btn" :aria-pressed="previewing" @click="previewing = !previewing">
           <component :is="previewing ? EyeOff : Eye" :size="16" aria-hidden="true" />
@@ -471,6 +474,12 @@ form {
   align-items: center;
   flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 0.5rem;
+}
+.edit-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 .local-draft {

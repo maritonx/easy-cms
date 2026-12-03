@@ -1,7 +1,7 @@
 // Actions (#386): a collection's own buttons. Pressing one asks for its form or a confirmation
 // when it has one, runs it on the server, and says what it did. Shared by the edit page, the
-// list's row menu and the bar of selected documents.
-import type { AdminAction } from '@easy-cms/core'
+// list's row menu, the bar of selected documents and the list's header (list actions, #508).
+import type { AdminAction, AdminListAction } from '@easy-cms/core'
 import { ref, shallowRef } from 'vue'
 import { ApiError, api, type Id } from './api'
 import { type BulkOperation, type BulkResult, trackBulk } from './bulk-tasks'
@@ -9,18 +9,28 @@ import { label, t } from './i18n'
 import { notify } from './toast'
 
 type Where = Record<string, unknown>
-/** What an action runs on: a document, selected ones, or every document matching a list. */
-export type ActionTarget = { id: Id } | { ids: Id[] } | { where: Where; count: number }
+/**
+ * What an action runs on: a document, selected ones, every document matching a list, or (a list
+ * action) the collection, with the list's filter.
+ */
+export type ActionTarget =
+  | { id: Id }
+  | { ids: Id[] }
+  | { where: Where; count: number }
+  | { list: Where }
+
+/** A document's action or a list action: what the dialog and the buttons need of either. */
+export type AnyAction = AdminAction | AdminListAction
 
 /** The action waiting for its form or confirmation. */
 export interface PendingAction {
-  action: AdminAction
+  action: AnyAction
   target: ActionTarget
   /** For bulk: how many documents it will run on. */
   count?: number
 }
 
-export const actionLabel = (action: AdminAction) => label(action.label, action.name)
+export const actionLabel = (action: AnyAction) => label(action.label, action.name)
 
 /** The open document's actions, for ⌘K: set by its edit page while it is shown. */
 export const pageActions = shallowRef<{ name: string; label: string; run: () => void }[]>([])
@@ -35,30 +45,33 @@ export function useActions(slug: () => string, after: () => void | Promise<void>
   const busy = ref(false)
 
   /** Presses an action: a dialog first when it has a form, asks to confirm, or runs in bulk. */
-  function start(action: AdminAction, target: ActionTarget) {
+  function start(action: AnyAction, target: ActionTarget) {
     errors.value = {}
-    const bulk = !('id' in target)
+    const bulk = 'ids' in target || 'count' in target
     if (action.fields?.length || action.confirm || bulk) {
       pending.value = {
         action,
         target,
-        ...(bulk ? { count: 'ids' in target ? target.ids.length : target.count } : {}),
+        ...('ids' in target ? { count: target.ids.length } : {}),
+        ...('count' in target ? { count: target.count } : {}),
       }
       return
     }
     void run(action, target, {})
   }
 
-  async function run(action: AdminAction, target: ActionTarget, input: Record<string, unknown>) {
+  async function run(action: AnyAction, target: ActionTarget, input: Record<string, unknown>) {
     busy.value = true
     errors.value = {}
     const name = encodeURIComponent(action.name)
     try {
-      if ('id' in target) {
+      if ('id' in target || 'list' in target) {
         const result = await api<{ message?: string; open?: string }>(
           'POST',
-          `/${slug()}/${encodeURIComponent(String(target.id))}/actions/${name}`,
-          { input },
+          'list' in target
+            ? `/${slug()}/list-actions/${name}`
+            : `/${slug()}/${encodeURIComponent(String(target.id))}/actions/${name}`,
+          'list' in target ? { where: target.list, input } : { input },
         )
         const open = result.open
         notify('success', result.message ?? t('actions.done', { action: actionLabel(action) }), {

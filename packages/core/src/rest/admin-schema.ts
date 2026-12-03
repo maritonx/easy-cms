@@ -6,7 +6,7 @@ import {
   type RequestContext,
 } from '../access.js'
 import { evaluateAccess, FieldAccessChecker } from '../access-control.js'
-import { placesOf, roleAllows } from '../actions.js'
+import { availableListActions, placesOf, roleAllows } from '../actions.js'
 import { API_KEYS } from '../api-keys.js'
 import type { SsoProviderRef } from '../auth/sso.js'
 import {
@@ -236,6 +236,22 @@ export interface AdminCollection {
    * comes with its permissions (`GET <api>/admin/ui/access/:collection/:id`).
    */
   actions?: AdminAction[]
+  /** The list actions this user may press now (#508), drawn in the list's header. */
+  listActions?: AdminListAction[]
+  /** Components above the list's table (`admin.list.header`). */
+  listHeader?: AdminComponentRef[]
+  /** Components in the edit page's header (`admin.edit.header`). */
+  editHeader?: AdminComponentRef[]
+}
+
+/** A list action's button (#508), as the admin draws it. */
+export interface AdminListAction {
+  name: string
+  label: Label
+  /** The form asked before running. */
+  fields?: AdminField[]
+  confirm?: { text?: Label; danger?: boolean }
+  primary?: boolean
 }
 
 /** An action's button, as the admin draws it. */
@@ -266,6 +282,8 @@ export interface AdminGlobal {
   sidebar?: AdminComponentRef[]
   /** Tabs, sections and rows of the edit page (`admin.layout`). */
   layout?: AdminLayoutNode[]
+  /** Components in the edit page's header (`admin.edit.header`). */
+  editHeader?: AdminComponentRef[]
   permissions: { read: boolean; update: boolean; publish: boolean }
 }
 
@@ -578,6 +596,8 @@ async function collection(
     result.searchMin = TRIGRAM_LIKE_MIN
   if (config.admin?.icon) result.icon = config.admin.icon
   if (config.admin?.sidebar?.length) result.sidebar = config.admin.sidebar.map(panelRef)
+  if (config.admin?.edit?.header?.length)
+    result.editHeader = config.admin.edit.header.map(componentRef)
   if (config.admin?.layout?.length) result.layout = layoutOf(config.admin.layout, fields)
   const badge = config.admin?.badge
   if (badge)
@@ -586,6 +606,8 @@ async function collection(
   if (config.admin?.empty) result.empty = JSON.parse(JSON.stringify(config.admin.empty))
   if (config.admin?.list?.tree) result.tree = config.admin.list.tree
   if (config.admin?.list?.sort) result.defaultSort = config.admin.list.sort
+  if (config.admin?.list?.header?.length)
+    result.listHeader = config.admin.list.header.map(componentRef)
   if (config.admin?.views?.length) result.views = JSON.parse(JSON.stringify(config.admin.views))
   if (config.admin?.export === false) result.noExport = true
   if (config.realtime === true) result.realtime = true
@@ -629,6 +651,28 @@ async function collection(
     })
   }
   if (actions.length) result.actions = actions
+  const listActions: AdminListAction[] = []
+  for (const action of await availableListActions(cms, config.slug, user, context)) {
+    const confirm = action.confirm
+    listActions.push({
+      name: action.name,
+      label: action.label,
+      ...(action.fields?.length
+        ? {
+            fields: await serializeFields(
+              action.fields,
+              await checkers(cms, user, context),
+              false,
+              undefined,
+              { user, context },
+            ),
+          }
+        : {}),
+      ...(confirm ? { confirm: confirm === true ? {} : JSON.parse(JSON.stringify(confirm)) } : {}),
+      ...(action.primary ? { primary: true } : {}),
+    })
+  }
+  if (listActions.length) result.listActions = listActions
   // Drafts, history and preview need the whole page.
   if (config.admin?.editIn === 'drawer' && !result.drafts && !result.versions && !result.preview)
     result.editIn = 'drawer'
@@ -671,6 +715,8 @@ async function global(
   if (config.label !== undefined) result.label = config.label
   if (config.admin?.icon) result.icon = config.admin.icon
   if (config.admin?.sidebar?.length) result.sidebar = config.admin.sidebar.map(panelRef)
+  if (config.admin?.edit?.header?.length)
+    result.editHeader = config.admin.edit.header.map(componentRef)
   if (config.admin?.layout?.length) result.layout = layoutOf(config.admin.layout, result.fields)
   return result
 }

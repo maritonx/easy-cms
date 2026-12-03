@@ -5,7 +5,7 @@ import {
   type RequestContext,
   type Where,
 } from '../access.js'
-import { bulkActionName, documentActions, runAction } from '../actions.js'
+import { bulkActionName, documentActions, runAction, runListAction } from '../actions.js'
 import { API_KEYS, type ApiKeyPermissions } from '../api-keys.js'
 import { auditContext } from '../audit.js'
 import { type Session, SIGNUP_HONEYPOT } from '../auth/auth.js'
@@ -1739,6 +1739,27 @@ async function route(
     return {
       status: 202,
       body: await startBulk(cms, collection, name, where as Where | undefined, options),
+    }
+  }
+  // A list action (#508): POST /:collection/list-actions/:name { where?, input? }, run once.
+  if (second === 'list-actions' && third !== undefined && segments.length === 3) {
+    if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+    const user = ctx.user
+    if (!user) throw new UnauthorizedError()
+    const body = (await readJson(ctx.request).catch(() => ({}))) as Record<string, unknown>
+    const where = body.where
+    if (
+      where !== undefined &&
+      (typeof where !== 'object' || where === null || Array.isArray(where))
+    )
+      throw new QueryError('where must be an object')
+    return {
+      body: await runListAction(cms, collection, third, {
+        user,
+        input: body.input,
+        ...(where ? { where: where as Where } : {}),
+        ...(access.context ? { context: access.context } : {}),
+      }),
     }
   }
   if (second !== undefined && third !== undefined) {

@@ -723,6 +723,9 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
         </div>
       </div>
       <div class="actions">
+        <div v-if="collection.editHeader?.length" class="edit-header" data-ecms="edit-header">
+          <PluginElement v-for="component in collection.editHeader" :key="component.tag" :component="component" :read-only="readOnly" />
+        </div>
         <button
           v-for="action in primaryActions"
           :key="action.name"
@@ -1138,6 +1141,12 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
   align-items: center;
   flex-wrap: wrap;
   justify-content: flex-end;
+  gap: 0.5rem;
+}
+.edit-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 .split {

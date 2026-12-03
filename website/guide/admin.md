@@ -226,6 +226,9 @@ admin: { sidebar: [{ tag: 'ecms-order-actions', position: 'top' }] }
   summary at the end (what was skipped and why). Closing the page doesn't stop it; **Cancel**
   stops it after the current 100.
 - Deleting more than 100 documents asks for their number to be typed first.
+- Buttons beside **New** run your code on the collection, with the list's filter
+  ([list actions](./actions#list-actions)). Your own components can sit above the table, e.g. a
+  filter of your own ([above a list](./plugins#list-header)).
 - `admin.empty` says what a collection is for before it has documents:
 
 ```ts

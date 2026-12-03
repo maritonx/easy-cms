@@ -199,8 +199,14 @@ fields: [
   // Below the field.
   { name: 'summary', type: 'textarea', admin: { after: [{ tag: 'ecms-word-count', props: { max: 80 } }] } },
 ],
-// Panels in the edit page's side column (collections and globals).
-admin: { sidebar: ['ecms-checklist'] },
+admin: {
+  // Panels in the edit page's side column (collections and globals).
+  sidebar: ['ecms-checklist'],
+  // Beside Save and Publish (collections and globals).
+  edit: { header: ['ecms-translate-button'] },
+  // Above a collection's list, e.g. a filter of your own.
+  list: { header: ['ecms-region-filter'] },
+},
 ```
 
 A component is a custom element name (lowercase, with a `-`, e.g. `acme-color-picker`), or
@@ -312,6 +318,7 @@ The admin sets these properties, and sets them again whenever the form changes:
 | `api(method, path, body?)` | Calls the REST API as the logged-in user (cookies and CSRF included), e.g. your plugin's endpoint. |
 | `user` | The logged-in user: `id`, `email`, `role`. |
 | `route` | On a page: `{ subpath, query }` after its path. Otherwise `undefined`. |
+| `query` | Above a list (`list.header`): `{ where, sort, search, page, limit }`. Otherwise `undefined`. |
 
 And listens for these events:
 
@@ -320,8 +327,30 @@ And listens for these events:
 | `change` | the new value | Sets the field (field components). |
 | `set-field` | `{ path, value }` | Sets any field of the form, e.g. `meta.title` from a Generate button. |
 | `navigate` | a path in the admin | Opens it, e.g. `/collections/posts` or `/p/site-stats?range=30`. |
+| `query` | `{ where?, sort?, search?, page? }` | Above a list: loads it, and the address follows. |
 
 Changes are not saved until the editor saves.
+
+### Above a list {#list-header}
+
+A component in `list.header` gets the list's `query`, and sends `query` to change it. `where` is
+the list's filter as its filter panel shows it: fields with their operators, joined in `and`
+(`{}` for none). The `where` you send **replaces** the filter and shows in the panel, so users see
+what filters the list and can remove it, and a saved view keeps it. Keep the user's conditions by
+adding yours to them:
+
+```js
+// A region filter: the user's conditions, without the old region, plus the new one.
+const others = (this.query.where.and ?? []).filter((c) => !('region' in c))
+this.dispatchEvent(
+  new CustomEvent('query', {
+    detail: { where: { and: [...others, { region: { equals: 'north' } }] } },
+  }),
+)
+```
+
+`or` can't be shown in the panel, so it is left out. Changing the filter, sort or search goes back
+to the first page unless you send `page`.
 
 ### Vue, React or Svelte {#frameworks}
 

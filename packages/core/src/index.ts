@@ -3,7 +3,9 @@ export type { AdminComponentProps } from './admin-component.js'
 export {
   ADMIN_API_VERSION,
   type AdminElementProps,
+  type AdminListQuery,
   type AdminPageRoute,
+  type QueryDetail,
   type SetFieldDetail,
 } from './admin-elements.js'
 export {
@@ -117,6 +119,7 @@ export type {
   DashboardPanelName,
   DashboardStat,
   DashboardWidget,
+  EditAdmin,
   Endpoint,
   EndpointAccessArgs,
   EndpointRequest,
@@ -125,6 +128,8 @@ export type {
   ImageSize,
   JobConfig,
   LayoutNode,
+  ListAction,
+  ListActionArgs,
   LocalizationConfig,
   MembersConfig,
   MembersSignup,
@@ -295,6 +300,7 @@ export type {
   AdminField,
   AdminGlobal,
   AdminLayoutNode,
+  AdminListAction,
   AdminNavGroup,
   AdminNavItem,
   AdminNavNode,

@@ -1,6 +1,6 @@
-import type { CollectionView, Where } from '@easy-cms/core'
+import type { CollectionView } from '@easy-cms/core'
 import { api } from './api'
-import { type Condition, writeConditions } from './list-filters'
+import { conditionsOfWhere, writeConditions } from './list-filters'
 
 /** What a saved view restores (#87): the list's URL query, and what the browser keeps per list. */
 export interface ViewState {
@@ -52,25 +52,10 @@ export function sameState(a: ViewState, b: ViewState): boolean {
   return norm(a) === norm(b)
 }
 
-/**
- * The filter panel's conditions in a `where` from the config: fields with their operators, at
- * the top or in `and`. Anything else (`or`) isn't a condition the panel can show.
- */
-function conditionsOf(where: Where | undefined): Condition[] {
-  if (!where) return []
-  const out: Condition[] = []
-  for (const [key, value] of Object.entries(where)) {
-    if (key === 'and' && Array.isArray(value)) out.push(...value.flatMap((w) => conditionsOf(w)))
-    else if (key !== 'or' && value && typeof value === 'object' && !Array.isArray(value))
-      out.push({ field: key, ops: value as Record<string, unknown> })
-  }
-  return out
-}
-
 /** A view from the config (`admin.views`) as a state. */
 export function configState(view: CollectionView): ViewState {
   const query: Record<string, string> = {}
-  for (const [key, value] of Object.entries(writeConditions(conditionsOf(view.where), {})))
+  for (const [key, value] of Object.entries(writeConditions(conditionsOfWhere(view.where), {})))
     if (value !== undefined) query[key] = value
   if (view.search) query.q = view.search
   if (view.sort) query.sort = view.sort

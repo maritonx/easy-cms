@@ -148,6 +148,11 @@ export function validateConfig(config: Config): ConfigIssue[] {
     )
       add(`${path}.admin.permissions`, "must be a list of operations: 'publish'")
     validateActions(collection.actions, `${path}.actions`, collectionSlugs, add)
+    validateActions(collection.listActions, `${path}.listActions`, collectionSlugs, add, {
+      taken: new Set(
+        (Array.isArray(collection.actions) ? collection.actions : []).map((a) => a?.name),
+      ),
+    })
     if (collection.stateMachine !== undefined)
       validateStateMachine(collection, `${path}.stateMachine`, add)
   })
@@ -1607,6 +1612,19 @@ function validateContainer(
     } else {
       const sidebar: unknown = (admin as { sidebar?: unknown }).sidebar
       if (sidebar !== undefined) validateComponents(sidebar, `${path}.admin.sidebar`, add)
+      const edit: unknown = (admin as { edit?: unknown }).edit
+      if (edit !== undefined) {
+        if (typeof edit !== 'object' || edit === null)
+          add(
+            `${path}.admin.edit`,
+            'must be an object',
+            "e.g. edit: { header: ['ecms-my-button'] }",
+          )
+        else {
+          const header: unknown = (edit as { header?: unknown }).header
+          if (header !== undefined) validateComponents(header, `${path}.admin.edit.header`, add)
+        }
+      }
       validateGroup((admin as { group?: unknown }).group, nav, `${path}.admin.group`, add)
       const layout: unknown = (admin as { layout?: unknown }).layout
       if (layout !== undefined) validateLayout(layout, container, `${path}.admin.layout`, add)
@@ -1896,7 +1914,8 @@ function validateList(
     add(path, 'must be an object', "e.g. list: { tree: 'parent' }")
     return
   }
-  const { tree, sort } = list as { tree?: unknown; sort?: unknown }
+  const { tree, sort, header } = list as { tree?: unknown; sort?: unknown; header?: unknown }
+  if (header !== undefined) validateComponents(header, `${path}.header`, add)
   if (sort !== undefined && (typeof sort !== 'string' || !sort.replace(/^-/, '')))
     add(`${path}.sort`, 'must be a field name, with - for descending', "e.g. sort: 'title'")
   if (tree === undefined) return
@@ -2760,7 +2779,12 @@ function validateStateMachine(collection: CollectionConfig, path: string, add: A
     add(`${path}.transitions`, 'must be an object of transitions', example)
     return
   }
-  const actions = new Set((collection.actions ?? []).map((a) => a?.name))
+  const actions = new Set(
+    [
+      ...(Array.isArray(collection.actions) ? collection.actions : []),
+      ...(Array.isArray(collection.listActions) ? collection.listActions : []),
+    ].map((a) => a?.name),
+  )
   for (const [name, raw] of Object.entries(transitions as Record<string, unknown>)) {
     const at = `${path}.transitions.${name}`
     const transition = (raw ?? {}) as Record<string, unknown>
@@ -2807,10 +2831,12 @@ function validateActions(
   path: string,
   collectionSlugs: Set<string>,
   add: (path: string, message: string, hint?: string) => void,
+  /** List actions (#508): names the collection's actions already use; no `on` or `disabled`. */
+  list?: { taken: ReadonlySet<string | undefined> },
 ) {
   if (value === undefined) return
   if (!Array.isArray(value)) {
-    add(path, 'must be a list of actions')
+    add(path, list ? 'must be a list of list actions' : 'must be a list of actions')
     return
   }
   const seen = new Set<string>()
@@ -2820,6 +2846,7 @@ function validateActions(
     if (!name || !ACTION_NAME.test(name))
       add(`${at}.name`, 'must be lowercase letters, digits and "-", starting with a letter')
     else if (seen.has(name)) add(`${at}.name`, `"${name}" is used by another action`)
+    else if (list?.taken.has(name)) add(`${at}.name`, `"${name}" is also an action's name`)
     else seen.add(name)
     if (action?.label === undefined) add(`${at}.label`, 'is required')
     if (typeof action?.run !== 'function') add(`${at}.run`, 'must be a function')
@@ -2827,7 +2854,9 @@ function validateActions(
       if (action?.[key] !== undefined && typeof action[key] !== 'function')
         add(`${at}.${key}`, 'must be a function')
     const on = action?.on
-    if (
+    if (list && on !== undefined)
+      add(`${at}.on`, 'a list action has no places: it is drawn above the list')
+    else if (
       on !== undefined &&
       !(
         Array.isArray(on) &&

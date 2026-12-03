@@ -190,8 +190,14 @@ fields: [
   // ต่อท้าย field
   { name: 'summary', type: 'textarea', admin: { after: [{ tag: 'ecms-word-count', props: { max: 80 } }] } },
 ],
-// กล่องในแถบข้างของหน้าแก้ไข (ทั้ง collection และ global)
-admin: { sidebar: ['ecms-checklist'] },
+admin: {
+  // กล่องในแถบข้างของหน้าแก้ไข (ทั้ง collection และ global)
+  sidebar: ['ecms-checklist'],
+  // ข้างปุ่มบันทึกและเผยแพร่ (ทั้ง collection และ global)
+  edit: { header: ['ecms-translate-button'] },
+  // เหนือรายการของ collection เช่น ตัวกรองของคุณเอง
+  list: { header: ['ecms-region-filter'] },
+},
 ```
 
 component คือชื่อ custom element (ตัวพิมพ์เล็ก มี `-` เช่น `acme-color-picker`) หรือ `{ tag, props }` โดย `props` ต้องเป็น JSON ธรรมดา
@@ -299,6 +305,7 @@ customElements.define('ecms-color-picker', ColorPicker)
 | `api(method, path, body?)` | เรียก REST API ในนามผู้ใช้ที่ login อยู่ (แนบ cookie และ CSRF ให้แล้ว) เช่น endpoint ของ plugin |
 | `user` | ผู้ใช้ที่ login อยู่: `id`, `email`, `role` |
 | `route` | บนหน้าของ plugin: `{ subpath, query }` ที่อยู่ต่อจาก path ของหน้า ที่อื่นเป็น `undefined` |
+| `query` | เหนือรายการ (`list.header`): `{ where, sort, search, page, limit }` ที่อื่นเป็น `undefined` |
 
 และฟัง event เหล่านี้:
 
@@ -307,8 +314,27 @@ customElements.define('ecms-color-picker', ColorPicker)
 | `change` | ค่าใหม่ | ตั้งค่าให้ field (สำหรับ component ของ field) |
 | `set-field` | `{ path, value }` | ตั้งค่าให้ field ใดก็ได้ในฟอร์ม เช่น `meta.title` จากปุ่มสร้างให้ |
 | `navigate` | path ภายใน admin | เปิดหน้านั้น เช่น `/collections/posts` หรือ `/p/site-stats?range=30` |
+| `query` | `{ where?, sort?, search?, page? }` | เหนือรายการ: โหลดรายการใหม่ และ URL เปลี่ยนตาม |
 
 การเปลี่ยนแปลงจะยังไม่ถูกบันทึกจนกว่าผู้แก้จะกดบันทึก
+
+### เหนือรายการ {#list-header}
+
+component ใน `list.header` ได้ `query` ของรายการ และส่ง `query` เพื่อเปลี่ยนได้ `where` คือตัวกรองของรายการตามที่แผงตัวกรอง
+แสดง: field พร้อมตัวดำเนินการ รวมกันใน `and` (`{}` ถ้าไม่มี) `where` ที่ส่งไป**แทนที่**ตัวกรองเดิมและแสดงในแผงตัวกรอง
+ผู้ใช้จึงเห็นว่าอะไรกรองรายการอยู่ ลบออกได้ และบันทึกเป็น saved view ได้ ถ้าจะเก็บเงื่อนไขของผู้ใช้ไว้ ให้เพิ่มของคุณต่อท้าย:
+
+```js
+// ตัวกรองภูมิภาค: เงื่อนไขของผู้ใช้ ไม่รวมภูมิภาคเดิม แล้วเพิ่มภูมิภาคใหม่
+const others = (this.query.where.and ?? []).filter((c) => !('region' in c))
+this.dispatchEvent(
+  new CustomEvent('query', {
+    detail: { where: { and: [...others, { region: { equals: 'north' } }] } },
+  }),
+)
+```
+
+แผงตัวกรองแสดง `or` ไม่ได้ จึงไม่นำมาใช้ การเปลี่ยนตัวกรอง การเรียง หรือคำค้น จะกลับไปหน้าแรก ยกเว้นส่ง `page` มาด้วย
 
 ### Vue, React หรือ Svelte {#frameworks}
 

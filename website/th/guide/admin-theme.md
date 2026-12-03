@@ -149,6 +149,8 @@ admin ตั้งสีของโหมดมืดไว้สองที�
 | `[data-ecms="main"]` | เนื้อหาของหน้า `data-ecms-view` บอกว่าเป็นหน้าไหน: `dashboard`, `list`, `create`, `edit`, `global`, `page` (หน้า admin ของคุณเอง) |
 | `[data-ecms="page-header"]` | ส่วนหัวของ dashboard, รายการ, หน้าแก้ไข, global, ปฏิทิน และหน้า admin ของคุณเอง |
 | `[data-ecms="edit-sidebar"]` | คอลัมน์ข้างของหน้าแก้ไขและ global |
+| `[data-ecms="edit-header"]` | component ของคุณข้างปุ่มบันทึก (`admin.edit.header`) |
+| `[data-ecms="list-header"]` | component ของคุณเหนือรายการ (`admin.list.header`) |
 | `[data-ecms="auth"]` | หน้าเข้าสู่ระบบและหน้าอื่นก่อนเข้าสู่ระบบ `data-ecms-view`: `login`, `setup`, `forgot-password`, `reset-password` |
 
 ```css
@@ -161,8 +163,8 @@ admin ตั้งสีของโหมดมืดไว้สองที�
 }
 ```
 
-พื้นที่สำหรับใส่ component ของคุณเองในส่วนหัวและหน้ารายการอยู่ในแผน
-([#508](https://github.com/maritonx/easy-cms/issues/508))
+component ของคุณเองใส่ในส่วนหัวของหน้าแก้ไขและเหนือรายการได้:
+[Admin components](./plugins#list-header)
 
 ## Tailwind CSS {#tailwind}
 

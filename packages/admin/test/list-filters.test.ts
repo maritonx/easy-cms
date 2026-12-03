@@ -2,6 +2,7 @@ import type { AdminField } from '@easy-cms/core'
 import { describe, expect, it } from 'vitest'
 import {
   conditionOf,
+  conditionsOfWhere,
   dayOf,
   dayStart,
   filterFields,
@@ -129,5 +130,21 @@ describe('list filters (#88)', () => {
     expect(
       readConditions({ 'where[and][0][status][equals]': 'published', status: 'draft' }),
     ).toEqual([{ field: 'status', ops: { equals: 'published' } }])
+  })
+
+  it('reads a where from the config or a component as the panel’s conditions (#508)', () => {
+    expect(
+      conditionsOfWhere({
+        status: { equals: 'new' },
+        and: [{ total: { greater_than: 10 } }, { and: [{ title: { like: 'x' } }] }],
+        or: [{ title: { equals: 'skipped' } }],
+      }),
+    ).toEqual([
+      { field: 'status', ops: { equals: 'new' } },
+      { field: 'total', ops: { greater_than: 10 } },
+      { field: 'title', ops: { like: 'x' } },
+    ])
+    expect(conditionsOfWhere({})).toEqual([])
+    expect(conditionsOfWhere(undefined)).toEqual([])
   })
 })

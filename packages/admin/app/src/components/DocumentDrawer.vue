@@ -299,6 +299,9 @@ onMounted(() => {
           {{ t('edit.delete') }}
         </button>
         <span class="spacer" />
+        <div v-if="collection?.editHeader?.length" class="edit-header" data-ecms="edit-header">
+          <PluginElement v-for="component in collection.editHeader" :key="component.tag" :component="component" :read-only="!canSave" />
+        </div>
         <button type="button" class="btn" @click="close">{{ t('common.cancel') }}</button>
         <button v-if="canSave" type="submit" class="btn btn-primary" :disabled="saving || loading || !!liveGone">{{ t('edit.save') }}</button>
       </footer>
@@ -400,6 +403,12 @@ onMounted(() => {
   padding: 0.75rem 1.4rem;
   background: var(--surface);
   border-top: 1px solid var(--border);
+}
+.edit-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 .spacer {
   flex-grow: 1;

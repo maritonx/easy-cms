@@ -335,3 +335,21 @@ export function writeConditions(
 export function whereOf(conditions: readonly Condition[]): Record<string, unknown>[] {
   return conditions.map((c) => ({ [c.field]: c.ops }))
 }
+
+/**
+ * The filter panel's conditions in a `where` from the config or a component: fields with their operators, at
+ * the top or in `and`. Anything else (`or`) isn't a condition the panel can show.
+ */
+export function conditionsOfWhere(
+  where: Readonly<Record<string, unknown>> | undefined,
+): Condition[] {
+  if (!where) return []
+  const out: Condition[] = []
+  for (const [key, value] of Object.entries(where)) {
+    if (key === 'and' && Array.isArray(value))
+      out.push(...value.flatMap((w) => conditionsOfWhere(w as Record<string, unknown>)))
+    else if (key !== 'or' && value && typeof value === 'object' && !Array.isArray(value))
+      out.push({ field: key, ops: value as Record<string, unknown> })
+  }
+  return out
+}

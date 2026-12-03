@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import type { AdminAction, AdminField } from '@easy-cms/core'
+import type {
+  AdminAction,
+  AdminField,
+  AdminListAction,
+  AdminListQuery,
+  QueryDetail,
+} from '@easy-cms/core'
 import {
   ArrowDown,
   ArrowUp,
@@ -88,6 +94,7 @@ import {
 import { formatBytes, formatDate, humanize, label, locale, singularize, t } from '../lib/i18n'
 import {
   type Condition,
+  conditionsOfWhere,
   whereOf as conditionsWhere,
   filterFields as filterableFields,
   readConditions,
@@ -254,6 +261,40 @@ const actions = useActions(
     await reload()
   },
 )
+// --- List actions and components above the table (#508) ----------------------------------------
+/** The list actions this user may press: two as buttons, the rest (all, on small screens) in More. */
+const listActions = computed(() => collection?.listActions ?? [])
+const listActionsMenu = ref(false)
+async function pressList(action: AdminListAction) {
+  listActionsMenu.value = false
+  actions.start(action, { list: (await listWhere()) ?? {} })
+}
+/** The list's query for components above it: its filter as the panel shows it, sort, search, page. */
+const headerQuery = computed<AdminListQuery>(() => {
+  const and = conditionsWhere(conditions.value)
+  return {
+    where: and.length ? { and } : {},
+    sort: sort.value,
+    search: search.value,
+    page: page.value,
+    limit: pageSize.value,
+  }
+})
+/** A component's `query`: its filter replaces the list's (and shows in it); back to page 1. */
+function onHeaderQuery(detail: QueryDetail) {
+  const patch: Record<string, string | undefined> = {}
+  if (detail.where !== undefined && typeof detail.where === 'object' && detail.where !== null)
+    Object.assign(patch, writeConditions(conditionsOfWhere(detail.where), route.query))
+  if (typeof detail.sort === 'string') patch.sort = detail.sort || undefined
+  if (typeof detail.search === 'string') {
+    search.value = detail.search
+    patch.q = detail.search || undefined
+  }
+  const next = Number(detail.page)
+  patch.page = Number.isInteger(next) && next > 1 ? String(next) : undefined
+  setQuery(patch)
+}
+
 function pressRow(action: AdminAction, id: Doc['id']) {
   rowMenu.value = null
   actions.start(action, { id })
@@ -270,6 +311,8 @@ function onDocumentClick(event: MouseEvent) {
     rowMenu.value = null
   if (folderMenu.value !== null && !(event.target as Element).closest?.('.folder-menu'))
     folderMenu.value = null
+  if (listActionsMenu.value && !(event.target as Element).closest?.('.list-actions-more'))
+    listActionsMenu.value = false
 }
 
 /**
@@ -1633,6 +1676,43 @@ async function deleteSelected(query = '') {
           <Download :size="16" aria-hidden="true" />
           {{ t('export.button') }}
         </button>
+        <!-- List actions (#508): two as buttons, the rest in More; on small screens all in More. -->
+        <button
+          v-for="(action, i) in listActions"
+          :key="action.name"
+          type="button"
+          :class="['btn', 'list-action', { 'btn-primary': action.primary, 'btn-danger': action.confirm?.danger, overflow: i >= 2 }]"
+          :disabled="actions.busy.value"
+          @click="pressList(action)"
+        >
+          {{ actionLabel(action) }}
+        </button>
+        <div v-if="listActions.length" :class="['list-actions-more', { needed: listActions.length > 2 }]">
+          <button
+            type="button"
+            class="btn btn-icon"
+            :aria-label="t('actions.more')"
+            :title="t('actions.more')"
+            :aria-expanded="listActionsMenu"
+            aria-haspopup="menu"
+            @click="listActionsMenu = !listActionsMenu"
+          >
+            <Ellipsis :size="16" aria-hidden="true" />
+          </button>
+          <div v-if="listActionsMenu" class="menu" role="menu">
+            <button
+              v-for="(action, i) in listActions"
+              :key="action.name"
+              type="button"
+              :class="['menu-item', { danger: action.confirm?.danger, inline: i < 2 }]"
+              role="menuitem"
+              :disabled="actions.busy.value"
+              @click="pressList(action)"
+            >
+              {{ actionLabel(action) }}
+            </button>
+          </div>
+        </div>
         <!-- Media is created by uploading, below. -->
         <RouterLink v-if="collection.permissions.create && !isMedia" :to="newLink" class="btn btn-primary">
           <Plus :size="16" aria-hidden="true" />
@@ -1665,6 +1745,16 @@ async function deleteSelected(query = '') {
       @remove="removeView"
       @set-default="chooseDefault"
     />
+    <div v-if="collection.listHeader?.length" class="list-header" data-ecms="list-header">
+      <PluginElement
+        v-for="component in collection.listHeader"
+        :key="component.tag"
+        :component="component"
+        :collection="slug"
+        :query="headerQuery"
+        @query="onHeaderQuery"
+      />
+    </div>
     <div :class="{ library: useFolders }">
     <aside v-if="useFolders" class="library-tree card">
       <FolderTree :tree="tree" :current="currentFolder" :label="t('folders.tree')" @select="openFolder" @drop="onFolderDrop" />
@@ -2601,6 +2691,25 @@ button.menu-item {
   align-items: center;
   gap: 0.6rem;
 }
+/* List actions: after two, in More; More's copies of the first two show on small screens only. */
+.list-action.overflow,
+.list-actions-more:not(.needed),
+.list-actions-more .menu-item.inline {
+  display: none;
+}
+.list-actions-more {
+  position: relative;
+}
+.list-actions-more .menu {
+  min-width: 12rem;
+}
+.list-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 0.9rem;
+}
 .filters {
   display: flex;
   align-items: center;
@@ -3130,6 +3239,13 @@ button.tree-toggle:hover {
 
 /* Phones: each row becomes a card. */
 @media (max-width: 640px) {
+  .list-action {
+    display: none;
+  }
+  .toolbar-actions .list-actions-more,
+  .list-actions-more .menu-item.inline {
+    display: flex;
+  }
   .search {
     max-width: none;
   }
