@@ -51,7 +51,7 @@ const empty = computed(() => !nodes.value.length && !dashboard.value && !pinned.
 </script>
 
 <template>
-  <div class="panel">
+  <div class="panel" data-ecms="nav">
     <div class="panel-head">
       <div class="panel-title">
         <h2>{{ group?.label }}</h2>

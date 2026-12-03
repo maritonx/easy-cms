@@ -50,23 +50,64 @@ export function textOn(hex: string): string {
   return 1.05 / (luminance(hex) + 0.05) >= 4.5 ? '#ffffff' : '#18181b'
 }
 
-/** The brand from the config: main color (other shades derive from it in CSS), tab title, icon. */
+/**
+ * The brand from the config: main color (other shades derive from it in CSS), font, tab title
+ * and icon. Its variables go in a stylesheet before `admin.css`, so `admin.css` can still
+ * change them.
+ */
 export function applyBrand() {
-  const { color } = settings.brand
+  const { color, font, favicon } = settings.brand
+  // After an inline style of older admins (Studio keeps a page open across releases).
   const root = document.documentElement
-  // Without one (or after the config dropped it): the stylesheet's colors.
   root.style.removeProperty('--brand')
   root.style.removeProperty('--accent-text')
-  if (color && HEX.test(color)) {
-    root.style.setProperty('--brand', color)
-    root.style.setProperty('--accent-text', textOn(color))
-    const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
-    if (icon) {
-      const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${color}"/><path d="M10 10h12M10 16h9M10 22h12" stroke="${textOn(color)}" stroke-width="3" stroke-linecap="round"/></svg>`
-      icon.href = `data:image/svg+xml,${encodeURIComponent(svg)}`
-    }
+  const rules: string[] = []
+  if (color && HEX.test(color)) rules.push(`--brand: ${color}`, `--accent-text: ${textOn(color)}`)
+  const family = font?.family?.replace(/[^\p{L}\p{N} _-]/gu, '').trim()
+  if (family) rules.push(`--font: "${family}", var(--font-base)`)
+  brandStyle().textContent = rules.length ? `:root { ${rules.join('; ')} }` : ''
+  const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+  if (icon && favicon) {
+    if (icon.getAttribute('href') !== favicon) icon.href = favicon
+  } else if (icon && color && HEX.test(color)) {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="${color}"/><path d="M10 10h12M10 16h9M10 22h12" stroke="${textOn(color)}" stroke-width="3" stroke-linecap="round"/></svg>`
+    icon.href = `data:image/svg+xml,${encodeURIComponent(svg)}`
   }
   document.title = brandName()
+}
+
+/** The `<style>` with the brand's variables: after the admin's CSS, before `admin.css`. */
+function brandStyle(): HTMLStyleElement {
+  let style = document.querySelector<HTMLStyleElement>('style[data-ecms-brand]')
+  if (!style) {
+    style = document.createElement('style')
+    style.dataset.ecmsBrand = ''
+    const first = document.querySelector('link[data-ecms-css]')
+    if (first) first.before(style)
+    else document.head.append(style)
+  }
+  return style
+}
+
+/**
+ * Links the stylesheets of `admin.css` (URLs under the API) that the page doesn't have yet:
+ * the server links them in the page, Studio's page doesn't.
+ */
+export function applyStylesheets(urls: readonly string[]) {
+  const have = new Set(
+    [...document.querySelectorAll<HTMLLinkElement>('link[data-ecms-css]')].map((link) =>
+      link.getAttribute('href'),
+    ),
+  )
+  for (const url of urls) {
+    const href = `${settings.apiPath}${url}`
+    if (have.has(href)) continue
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = href
+    link.dataset.ecmsCss = ''
+    document.head.append(link)
+  }
 }
 
 /** The name shown in the menu and on the login page. */

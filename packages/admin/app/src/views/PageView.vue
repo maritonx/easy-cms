@@ -42,7 +42,7 @@ onBeforeUnmount(() => {
       </template>
       <span class="current">{{ title }}</span>
     </nav>
-    <header class="page-header">
+    <header class="page-header" data-ecms="page-header">
       <h1>{{ title }}</h1>
     </header>
     <!-- A new element per page: one page's state never leaks into another's. -->

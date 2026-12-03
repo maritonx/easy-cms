@@ -1607,7 +1607,7 @@ async function deleteSelected(query = '') {
       </template>
       <span class="current">{{ label(collection.labels?.plural, collection.slug) }}</span>
     </nav>
-    <header class="toolbar">
+    <header class="toolbar" data-ecms="page-header">
       <div class="heading">
         <h1>{{ label(collection.labels?.plural, collection.slug) }}</h1>
         <button

@@ -1,0 +1,13 @@
+/*
+ * The admin's look (`admin.css`): loaded after the admin's own CSS, on the login page too.
+ * CSS variables and `data-ecms` hooks are a contract; other selectors may change in any release.
+ * See https://easycms.dev/docs/admin-theme
+ */
+:root {
+  --radius: 10px;
+  --radius-sm: 6px;
+}
+
+[data-ecms="page-header"] h1 {
+  letter-spacing: -0.01em;
+}

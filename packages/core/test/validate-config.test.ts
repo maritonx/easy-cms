@@ -186,6 +186,55 @@ describe('validateConfig', () => {
     ])
   })
 
+  it("checks the brand's font and favicon, and admin.css (#389)", () => {
+    const valid = baseConfig({
+      admin: {
+        css: ['./admin/theme.css', '@acme/theme/admin.css'],
+        brand: {
+          favicon: '/favicon.svg',
+          font: {
+            family: 'IBM Plex Sans Thai',
+            stylesheet: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai&display=swap',
+            origins: ['https://fonts.gstatic.com'],
+          },
+        },
+      },
+    })
+    expect(validateConfig(valid)).toEqual([])
+    expect(
+      validateConfig(baseConfig({ admin: { brand: { font: { family: 'Brand Sans' } } } })),
+    ).toEqual([])
+    const issues = validateConfig(
+      baseConfig({
+        admin: {
+          // @ts-expect-error not an array
+          css: './theme.css',
+          brand: {
+            favicon: '//evil.test/x.ico',
+            font: {
+              family: 'X"; } body { display: none',
+              stylesheet: 'http://fonts.test/a.css',
+              origins: ["https://fonts.test; script-src 'unsafe-inline'", 'https://fonts.test/x'],
+            },
+          },
+        },
+      }),
+    )
+    expect(issues.map((i) => i.path)).toEqual([
+      'admin.css',
+      'admin.brand.favicon',
+      'admin.brand.font.family',
+      'admin.brand.font.stylesheet',
+      'admin.brand.font.origins[0]',
+      'admin.brand.font.origins[1]',
+    ])
+    expect(
+      validateConfig(baseConfig({ admin: { css: ['https://cdn.test/a.css', ''] } })).map(
+        (i) => i.path,
+      ),
+    ).toEqual(['admin.css[0]', 'admin.css[1]'])
+  })
+
   it("checks integrations' logos: SVG paths and colors only (#363)", () => {
     const hook = (icon: unknown) =>
       validateConfig(

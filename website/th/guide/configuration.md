@@ -53,8 +53,9 @@ export default defineConfig({
 | `admin.path` | `/admin` | ตำแหน่งที่ให้บริการหน้า admin |
 | `admin.locale` | `en` | ภาษาเริ่มต้นของหน้า admin: `en` หรือ `th` |
 | `admin.siteURL` | `/` (Nuxt, Next.js) | เว็บไซต์สาธารณะ สำหรับปุ่ม "ดูเว็บไซต์" ในหน้า admin: path หรือ URL แบบ `https://` |
-| `admin.brand` | — | `{ name, logo, color }`: แบรนด์ของคุณหรือลูกค้าในหน้า admin ดู[ใส่แบรนด์ให้หน้า admin](#branding-the-admin) |
+| `admin.brand` | — | `{ name, logo, color, font, favicon }`: แบรนด์ของคุณหรือลูกค้าในหน้า admin ดู[ใส่แบรนด์ให้หน้า admin](#branding-the-admin) |
 | `admin.modules` | `[]` | ไฟล์ JavaScript ที่มี Web Components สำหรับหน้า admin ระบุเป็น export ของแพ็กเกจหรือ path ส่วนใหญ่ [plugin](./plugins#admin-components) เป็นคนเพิ่มให้ |
+| `admin.css` | `[]` | stylesheet ที่โหลดหลัง CSS ของ admin ระบุเป็น export ของแพ็กเกจหรือ path ดู[ธีมของหน้า admin](./admin-theme#admin-css) |
 | `auth` | | ดู [ผู้ใช้และการยืนยันตัวตน](./auth) |
 | `upload` | | ดู [การอัปโหลดและ media](./uploads) |
 | `collections` | `[]` | ดูด้านล่าง |
@@ -135,6 +136,7 @@ globals: [{ slug: 'site', admin: { icon: 'house' }, fields: [/* … */] }],
 ```
 
 ตัวอักษรบนสีแบรนด์จะเปลี่ยนเป็นสีเข้มเมื่อสีขาวอ่านยาก ผู้ใช้แต่ละคนเลือกธีมสว่าง มืด หรือตามระบบได้จากเมนู
+ฟอนต์ favicon และ stylesheet ของคุณเองอยู่ใน[ธีมของหน้า admin](./admin-theme)
 
 ไอคอน ([Lucide](https://lucide.dev)): `file-text`, `newspaper`, `book-open`, `notebook`, `folder`, `tag`, `tags`, `image`, `images`, `video`, `music`, `file`, `users`, `user`, `building`, `store`, `shopping-bag`, `shopping-cart`, `package`, `box`, `calendar`, `calendar-days`, `map-pin`, `globe`, `house`, `layout-grid`, `layers`, `star`, `heart`, `message-square`, `mail`, `phone`, `briefcase`, `graduation-cap`, `utensils`, `car`, `settings`, `sliders-horizontal`, `palette`, `megaphone`, `bell`, `link`, `quote`, `circle-help`, `award`, `ticket`, `camera`, `key`, `chart-column`, `chart-line`
 

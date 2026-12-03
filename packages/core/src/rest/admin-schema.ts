@@ -48,7 +48,7 @@ import { type StateGraph, stateGraph } from '../state-diagram.js'
 import { fromStates, stateFieldOf, transitionOfAction } from '../state-machine.js'
 import { type AdminDashboard, adminDashboard } from './admin-dashboard.js'
 import { hasCalendarPage, hasJobsPage } from './admin-jobs.js'
-import { adminModuleUrls } from './admin-modules.js'
+import { adminCssUrls, adminModuleUrls } from './admin-modules.js'
 
 /** Built-in collections listed under Settings › Users & access in the menu. */
 const PEOPLE = new Set([USERS, API_KEYS])
@@ -305,6 +305,8 @@ export interface AdminSchema {
   globals: AdminGlobal[]
   /** URLs under the API of the admin modules to load (`admin.modules`). */
   modules: string[]
+  /** URLs under the API of the admin stylesheets (`admin.css`), for an admin whose page doesn't link them (Studio). */
+  css: string[]
   /** Files can be uploaded from links (`upload.fromURL`). */
   uploadFromURL: boolean
   /** What the media library takes (`upload.maxFileSize`, `upload.mimeTypes` with groups expanded). */
@@ -738,6 +740,7 @@ export async function adminSchema(
     collections: adminCollections,
     globals: adminGlobals,
     modules: adminModuleUrls(cms),
+    css: adminCssUrls(cms),
     uploadFromURL: cms.config.upload.fromURL !== undefined,
     upload: {
       maxFileSize: cms.config.upload.maxFileSize,

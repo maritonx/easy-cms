@@ -57,6 +57,7 @@ const resolved = new WeakSet<object>()
  */
 export async function applyPlugins(input: Config): Promise<Config> {
   let config = input
+  const ownCss = Array.isArray(input?.admin?.css) ? input.admin.css : []
   const plugins = Array.isArray(config?.plugins) ? config.plugins : []
   for (const [i, plugin] of plugins.entries()) {
     if (typeof plugin !== 'function') break // reported by validateConfig
@@ -74,6 +75,16 @@ export async function applyPlugins(input: Config): Promise<Config> {
       ])
     config = await plugin(config)
   }
+  // The config's own stylesheets after the plugins', so they win.
+  const css = config.admin?.css
+  if (ownCss.length > 0 && Array.isArray(css))
+    config = {
+      ...config,
+      admin: {
+        ...config.admin,
+        css: [...new Set([...css.filter((file) => !ownCss.includes(file)), ...ownCss])],
+      },
+    }
   // The admin modules of field types (their inputs and list cells), after the plugins' own.
   const modules = fieldTypeModules(config)
   if (modules.length > 0)
@@ -127,6 +138,7 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       messages: config.admin?.messages ?? {},
       siteURL: config.admin?.siteURL ?? '',
       modules: config.admin?.modules ?? [],
+      css: config.admin?.css ?? [],
       pages: config.admin?.pages ?? [],
       dashboard: config.admin?.dashboard ?? [],
       home: config.admin?.home ?? '',

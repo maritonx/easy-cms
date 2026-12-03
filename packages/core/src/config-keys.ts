@@ -21,7 +21,7 @@ const CONFIG =
   audit logs countCacheSeconds maxPage httpCache outbox realtime rateLimit search telemetry plugins
   tasks workflows taskRetentionDays`)
 const ADMIN = keys(
-  'enabled path locale brand messages siteURL nav commands modules pages dashboard home switcher',
+  'enabled path locale brand messages siteURL nav commands modules css pages dashboard home switcher',
 )
 const AUTH = keys(`roles rbac tokenExpiration maxLoginAttempts lockWindow trustedOrigins
   resetPasswordExpiration inviteExpiration providers providerSignUp password setupCode members emails`)

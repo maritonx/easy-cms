@@ -87,8 +87,8 @@ function onMenuKey(event: KeyboardEvent) {
 
 <template>
   <a class="skip-link" href="#main">{{ t('nav.skip') }}</a>
-  <div class="layout" :class="{ 'menu-open': menuOpen, rail }">
-    <header class="topbar">
+  <div class="layout" :class="{ 'menu-open': menuOpen, rail }" data-ecms="app">
+    <header class="topbar" data-ecms="topbar">
       <button
         type="button"
         class="btn btn-ghost btn-icon"
@@ -109,7 +109,7 @@ function onMenuKey(event: KeyboardEvent) {
     </header>
     <div v-if="menuOpen" class="backdrop" aria-hidden="true" @click="menuOpen = false" />
 
-    <nav class="sidebar" :aria-label="t('nav.main')">
+    <nav class="sidebar" :aria-label="t('nav.main')" data-ecms="sidebar">
       <RailMenu :collapsed="rail" @pick="showGroup" @expand="navState.rail = false" @keydown="onMenuKey" />
       <NavPanel
         v-show="!rail"
@@ -120,7 +120,7 @@ function onMenuKey(event: KeyboardEvent) {
         @keydown="onMenuKey"
       />
     </nav>
-    <main id="main" ref="main" class="content" tabindex="-1">
+    <main id="main" ref="main" class="content" tabindex="-1" data-ecms="main" :data-ecms-view="String($route.name ?? '')">
       <!-- Keyed by path: query changes (filters, an open drawer) keep the page. Studio's reloads
            mount it again, with the new schema. -->
       <RouterView :key="`${$route.path}#${studioReloads}`" />

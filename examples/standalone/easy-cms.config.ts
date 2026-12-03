@@ -20,8 +20,19 @@ export default defineConfig({
   // The admin menu: posts first; users are listed under Settings. `modules`: the admin's own
   // components, here the reading time beside a post.
   // reading-time.js is written by hand; admin/dist/components.js is built from the Svelte
-  // components in admin/components/ by `easy-cms build:admin`.
-  admin: { locale: 'th', modules: ['./admin/reading-time.js', './admin/dist/components.js'] },
+  // components in admin/components/ by `easy-cms build:admin`. `brand.font` and `css`: the
+  // admin's look (a Thai font from Google Fonts, and admin/theme.css).
+  admin: {
+    locale: 'th',
+    modules: ['./admin/reading-time.js', './admin/dist/components.js'],
+    css: ['./admin/theme.css'],
+    brand: {
+      font: {
+        family: 'Sarabun',
+        stylesheet: 'https://fonts.googleapis.com/css2?family=Sarabun:wght@400;600&display=swap',
+      },
+    },
+  },
   // API keys for scripts and AI assistants, managed under Settings → API keys.
   apiKeys: true,
   // Posts and the site name in Thai and English; the slug and other fields are shared.

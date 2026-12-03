@@ -703,7 +703,7 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
   <FormSkeleton v-else-if="showSkeleton" :fields="mainFields" header />
   <template v-else-if="loading" />
   <form v-else class="editor" novalidate @submit.prevent="save(collection.drafts ? (draftOnly ? 'draft' : 'published') : undefined)">
-    <header class="editor-header">
+    <header class="editor-header" data-ecms="page-header">
       <div class="title-block">
         <RouterLink :to="listPath(slug)" class="btn btn-ghost btn-sm btn-icon back" :aria-label="label(collection.labels?.plural, collection.slug)">
           <ChevronLeft :size="18" aria-hidden="true" />
@@ -917,7 +917,7 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
         :collection="slug"
         :query="localeQuery({ editing: true })"
       />
-      <aside v-else-if="hasSidebar" class="sidebar">
+      <aside v-else-if="hasSidebar" class="sidebar" data-ecms="edit-sidebar">
         <section v-if="doc" class="card side-card" :aria-label="collection.drafts ? t('edit.publishing') : t('edit.manage')">
           <h2>{{ collection.drafts ? t('edit.publishing') : t('edit.manage') }}</h2>
           <dl class="facts">

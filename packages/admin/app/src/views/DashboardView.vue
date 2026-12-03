@@ -593,7 +593,7 @@ const time = (value: string) =>
     </template>
   </DefinePanel>
 
-  <header class="page-header">
+  <header class="page-header" data-ecms="page-header">
     <div>
       <h1>{{ greeting }}<template v-if="name">, {{ name }}</template></h1>
       <p class="muted">{{ t('dashboard.subtitle') }}</p>

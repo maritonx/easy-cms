@@ -157,7 +157,7 @@ const wide = typeof matchMedia === 'function' ? matchMedia('(min-width: 641px)')
 
 <template>
   <div class="page">
-    <header class="page-header">
+    <header class="page-header" data-ecms="page-header">
       <div>
         <h1>{{ t('calendar.title') }}</h1>
         <p class="muted">{{ t('calendar.lead') }}</p>

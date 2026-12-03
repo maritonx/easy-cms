@@ -447,6 +447,7 @@ const ADMIN_UI_ROUTES = new Set([
   'counts',
   'search',
   'modules',
+  'css',
   'scheduled',
   'access',
   'bulk',
@@ -1417,6 +1418,15 @@ async function route(
     throw new HttpError('Not found', 404)
   }
 
+  // /admin/ui/css/:n.css → an admin stylesheet (`admin.css`): also before login, so the login
+  // page is themed too. Only what the config names is served.
+  if (first === 'admin' && second === 'css' && third !== undefined && segments.length === 3) {
+    if (method !== 'GET') throw methodNotAllowed(ctx, 'GET')
+    const index = /^(\d+)\.css$/.exec(third)?.[1]
+    const file = index === undefined ? undefined : await readAdminModule(cms, Number(index), 'css')
+    return adminFile(ctx.request, file, 'text/css; charset=utf-8')
+  }
+
   // Admin UI metadata
   if (first === 'admin') {
     if (method !== 'GET') throw methodNotAllowed(ctx, 'GET')
@@ -1446,20 +1456,11 @@ async function route(
           ),
         },
       }
-    // /admin/ui/modules/:n.js → an admin module's code (`admin.modules`)
+    // /admin/ui/modules/:n.js → an admin module's code (`admin.modules`), after login
     if (second === 'modules' && third !== undefined && segments.length === 3) {
       const index = /^(\d+)\.js$/.exec(third)?.[1]
       const file = index === undefined ? undefined : await readAdminModule(cms, Number(index))
-      if (!file) throw new HttpError('Not found', 404)
-      const headers = {
-        'content-type': 'text/javascript; charset=utf-8',
-        'cache-control': 'private, no-cache',
-        etag: file.etag,
-        'x-content-type-options': 'nosniff',
-      }
-      if (ctx.request.headers.get('if-none-match') === file.etag)
-        return { body: new Response(null, { status: 304, headers }) }
-      return { body: new Response(file.body, { headers }) }
+      return adminFile(ctx.request, file, 'text/javascript; charset=utf-8')
     }
     // /admin/status → the system and what needs attention (dashboard: admins, roles given it)
     if (second === 'status' && third === undefined) {
@@ -2599,4 +2600,22 @@ function errorResponse(
   const message = !production && error instanceof Error ? error.message : 'Internal Server Error'
   const body = { errors: [{ message, code: 'INTERNAL_SERVER_ERROR' }] }
   return new Response(JSON.stringify(body), { status: 500, headers })
+}
+
+/** An admin module's or stylesheet's file, with an ETag; 404 when there is none. */
+function adminFile(
+  request: Request,
+  file: { body: string; etag: string } | undefined,
+  type: string,
+): Result {
+  if (!file) throw new HttpError('Not found', 404)
+  const headers = {
+    'content-type': type,
+    'cache-control': 'private, no-cache',
+    etag: file.etag,
+    'x-content-type-options': 'nosniff',
+  }
+  if (request.headers.get('if-none-match') === file.etag)
+    return { body: new Response(null, { status: 304, headers }) }
+  return { body: new Response(file.body, { headers }) }
 }

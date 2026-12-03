@@ -369,6 +369,13 @@
           }
         },
         {
+          "path": "guide/admin-theme",
+          "title": {
+            "en": "Admin theme",
+            "th": "ธีมของหน้า admin"
+          }
+        },
+        {
           "path": "guide/ecommerce",
           "title": {
             "en": "Shop (ecommerce)",

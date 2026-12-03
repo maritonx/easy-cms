@@ -466,6 +466,7 @@ export default defineConfig({
 
 ## Next steps
 
+- [Admin theme](./admin-theme): a font, a favicon and a stylesheet of your own.
 - [Plugins](./plugins): give a plugin's collections and pages their own group.
 - [Fields](./fields): the fields these layouts arrange.
 - [Roles](./roles): what each person sees in the menu.

@@ -137,6 +137,44 @@ test('shows Thai by default and asks for the first admin (FR-ADM-02, FR-ADM-11)'
   await shot(page, '02-dashboard')
 })
 
+test('themes the admin with brand.font and admin.css, the login page too (#389)', async ({
+  page,
+}) => {
+  test.skip(!standalone(), 'The standalone example has a theme')
+  const response = await page.goto('/admin/login')
+  const csp = response?.headers()['content-security-policy'] ?? ''
+  expect(csp).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;")
+  expect(csp).toContain("font-src 'self' data: https://fonts.gstatic.com;")
+  await expect(page.locator('[data-ecms="auth"]')).toBeVisible()
+  const variables = () =>
+    page.evaluate(() => {
+      const style = getComputedStyle(document.documentElement)
+      return {
+        radius: style.getPropertyValue('--radius').trim(),
+        font: style.getPropertyValue('--font').trim(),
+      }
+    })
+  // admin/theme.css, and the font in front of the admin's own (Thai still drawn).
+  expect(await variables()).toEqual({
+    radius: '10px',
+    font: expect.stringMatching(/^"Sarabun", "Anuphan Variable"/),
+  })
+
+  // The hooks the docs promise, on the pages they name.
+  await english(page)
+  await login(page, ADMIN)
+  for (const hook of ['app', 'sidebar', 'nav', 'main', 'page-header'])
+    await expect(page.locator(`[data-ecms="${hook}"]`).first()).toBeAttached()
+  await expect(page.locator('[data-ecms="main"]')).toHaveAttribute('data-ecms-view', 'dashboard')
+  await page.goto('/admin/collections/posts')
+  await expect(page.locator('[data-ecms="main"]')).toHaveAttribute('data-ecms-view', 'list')
+  await expect(page.locator('[data-ecms="page-header"]')).toBeVisible()
+  await page.goto('/admin/collections/posts/new')
+  await expect(page.locator('[data-ecms="main"]')).toHaveAttribute('data-ecms-view', 'create')
+  await expect(page.locator('[data-ecms="edit-sidebar"]')).toBeVisible()
+  expect((await variables()).radius).toBe('10px')
+})
+
 test.describe('logged in as admin', () => {
   test.beforeEach(async ({ page }) => {
     await english(page)

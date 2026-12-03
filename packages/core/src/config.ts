@@ -504,6 +504,44 @@ export interface AdminBrand {
   readonly logo?: string
   /** Main color as `#rrggbb`; lighter and darker shades are derived from it. */
   readonly color?: string
+  /**
+   * The admin's font. It comes before the admin's own fonts, which still draw any letter it
+   * lacks (Thai included). See {@link AdminFont}.
+   */
+  readonly font?: AdminFont
+  /**
+   * The browser tab's icon: a path on your site (`/favicon.svg`) or an `https://` address, SVG,
+   * PNG or ICO. Default: the admin's icon, in `color` when set.
+   */
+  readonly favicon?: string
+}
+
+/**
+ * A font for the admin (`admin.brand.font`), e.g. from Google Fonts:
+ *
+ * ```ts
+ * font: {
+ *   family: 'IBM Plex Sans Thai',
+ *   stylesheet: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600&display=swap',
+ * }
+ * ```
+ *
+ * Only the origins named here are added to the admin's Content Security Policy.
+ */
+export interface AdminFont {
+  /** Its `font-family` name, e.g. `'IBM Plex Sans Thai'`. */
+  readonly family: string
+  /**
+   * The stylesheet with its `@font-face` rules: an `https://` URL or a path on your site. Its
+   * origin joins the CSP's `style-src`. Leave it out when `admin.css` has the `@font-face` rules
+   * (files on your own site need no CSP change).
+   */
+  readonly stylesheet?: string
+  /**
+   * Origins the font files come from, for the CSP's `font-src`, e.g. `['https://fonts.bunny.net']`.
+   * `https://fonts.gstatic.com` is added by itself for a Google Fonts stylesheet.
+   */
+  readonly origins?: readonly string[]
 }
 
 /** A group of the admin menu (`admin.nav`). */
@@ -679,6 +717,14 @@ export interface AdminConfig {
    * module file. Remote URLs are not allowed.
    */
   readonly modules?: readonly string[]
+  /**
+   * Stylesheets for the admin, loaded after its own (login page included), to restyle it: a
+   * package export or a file path relative to the project root, like `modules`. The admin's CSS
+   * variables (`--brand`, `--surface`, `--radius`, `--font`…) and `data-ecms="…"` hooks are a
+   * contract that changes only with a changelog note; other selectors work but may change in any
+   * release. Plugins' stylesheets come first, the config's own last, so yours win.
+   */
+  readonly css?: readonly string[]
   /** Pages of their own, e.g. from plugins, at `<admin>/p/<path>`. */
   readonly pages?: readonly AdminPage[]
   /**

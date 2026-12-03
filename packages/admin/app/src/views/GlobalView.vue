@@ -262,7 +262,7 @@ onBeforeUnmount(() => {
   <FormSkeleton v-else-if="showSkeleton" :fields="mainFields" header />
   <template v-else-if="loading" />
   <form v-else novalidate @submit.prevent="save(global.drafts ? (draftOnly ? 'draft' : 'published') : undefined)">
-    <header class="editor-header">
+    <header class="editor-header" data-ecms="page-header">
       <div class="title-row">
         <h1>{{ label(global.label, global.slug) }}</h1>
         <span v-if="meta.updatedAt && global.drafts" :class="['badge', `badge-${liveStatus}`]">
@@ -311,7 +311,7 @@ onBeforeUnmount(() => {
         :global="slug"
         :query="localeQuery({ editing: true })"
       />
-      <aside v-else class="sidebar">
+      <aside v-else class="sidebar" data-ecms="edit-sidebar">
         <section class="card side-card" :aria-label="global.drafts ? t('edit.publishing') : t('edit.manage')">
           <h2>{{ global.drafts ? t('edit.publishing') : t('edit.manage') }}</h2>
           <dl class="facts">

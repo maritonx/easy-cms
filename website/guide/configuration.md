@@ -53,8 +53,9 @@ and how to fix it.
 | `admin.path` | `/admin` | Where the admin UI is served. |
 | `admin.locale` | `en` | Default admin language: `en` or `th`. |
 | `admin.siteURL` | `/` (Nuxt, Next.js) | The public site, for the admin's "View site" button: a path or an `https://` URL. |
-| `admin.brand` | — | `{ name, logo, color }`: your or your client's brand in the admin. See [Branding the admin](#branding-the-admin). |
+| `admin.brand` | — | `{ name, logo, color, font, favicon }`: your or your client's brand in the admin. See [Branding the admin](#branding-the-admin). |
 | `admin.modules` | `[]` | JavaScript modules with Web Components for the admin, by package export or path; usually added by [plugins](./plugins#admin-components). |
+| `admin.css` | `[]` | Stylesheets loaded after the admin's own, by package export or path. See [Admin theme](./admin-theme#admin-css). |
 | `auth` | | See [Users & auth](./auth). |
 | `upload` | | See [Uploads & media](./uploads). |
 | `collections` | `[]` | See below. |
@@ -136,7 +137,8 @@ globals: [{ slug: 'site', admin: { icon: 'house' }, fields: [/* … */] }],
 ```
 
 Text on the brand color turns dark when white would be hard to read. Each user picks light,
-dark or their system's theme in the menu.
+dark or their system's theme in the menu. A font, a favicon and a stylesheet of your own are in
+[Admin theme](./admin-theme).
 
 Icons ([Lucide](https://lucide.dev)): `file-text`, `newspaper`, `book-open`, `notebook`, `folder`, `tag`, `tags`, `image`, `images`, `video`, `music`, `file`, `users`, `user`, `building`, `store`, `shopping-bag`, `shopping-cart`, `package`, `box`, `calendar`, `calendar-days`, `map-pin`, `globe`, `house`, `layout-grid`, `layers`, `star`, `heart`, `message-square`, `mail`, `phone`, `briefcase`, `graduation-cap`, `utensils`, `car`, `settings`, `sliders-horizontal`, `palette`, `megaphone`, `bell`, `link`, `quote`, `circle-help`, `award`, `ticket`, `camera`, `key`, `chart-column`, `chart-line`.
 

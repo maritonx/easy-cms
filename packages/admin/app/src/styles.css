@@ -27,7 +27,10 @@
   --radius-sm: 8px;
   --shadow: 0 12px 32px rgb(24 24 27 / 10%), 0 2px 6px rgb(24 24 27 / 6%);
   --shadow-sm: 0 1px 2px rgb(24 24 27 / 8%);
-  --font: "Anuphan Variable", "Noto Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* The admin's own fonts; `admin.brand.font` goes in front of them (Thai stays readable). */
+  --font-base:
+    "Anuphan Variable", "Noto Sans Thai", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: var(--font-base);
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
   /* File types in the media library. */
   --kind-pdf: #c0362c;
