@@ -1551,6 +1551,40 @@ onBeforeUnmount(() => {
 function toggleSort(field: string) {
   setQuery({ sort: sort.value === field ? `-${field}` : field, page: undefined })
 }
+/**
+ * A layout has no column headers to sort by: its toolbar offers the title, the sortable columns
+ * and the last change, each both ways (and the list's own sort, if it is none of these).
+ */
+const sortOptions = computed(() => {
+  const ways = (name: string, field: string, type: string) => {
+    const [up, down] =
+      type === 'number'
+        ? (['list.sortLow', 'list.sortHigh'] as const)
+        : type === 'date'
+          ? (['list.sortOld', 'list.sortNew'] as const)
+          : (['list.sortAz', 'list.sortZa'] as const)
+    return [
+      { value: name, label: t(up, { field }) },
+      { value: `-${name}`, label: t(down, { field }) },
+    ]
+  }
+  const title = titleField ? collection?.fields.find((f) => f.name === titleField) : undefined
+  const options = [
+    ...(title && SORTABLE_TYPES.has(title.type)
+      ? ways(title.name, titleLabel.value, title.type)
+      : []),
+    ...columnFields.value
+      .filter((f) => SORTABLE_TYPES.has(f.type) && !f.hasMany)
+      .flatMap((f) => ways(f.name, label(f.label, humanize(f.name)), f.type)),
+    ...ways('updatedAt', t('list.updated'), 'date'),
+  ]
+  if (!options.some((o) => o.value === sort.value))
+    options.unshift({ value: sort.value, label: sort.value })
+  return options
+})
+function setSort(value: string) {
+  setQuery({ sort: value, page: undefined })
+}
 function sortState(field: string): 'ascending' | 'descending' | 'none' {
   if (sort.value === field) return 'ascending'
   if (sort.value === `-${field}`) return 'descending'
@@ -2033,6 +2067,28 @@ async function deleteSelected(query = '') {
       @open="(to: string) => router.push(to)"
     />
     <div v-else-if="activeLayout" class="list-layout" data-ecms="list-layout" :data-layout="activeLayout.name" :aria-busy="loading">
+      <!-- What the table's header does: select the page, and sort. -->
+      <div class="layout-bar">
+        <label v-if="rows.length" class="grid-all">
+          <input type="checkbox" :checked="allSelected" @change="toggleAll" />
+          {{ t('list.selectAll') }}
+        </label>
+        <label class="layout-sort">
+          <span>{{ t('list.sortBy') }}</span>
+          <select :value="sort" @change="setSort(($event.target as HTMLSelectElement).value)">
+            <option v-for="o in sortOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+        </label>
+      </div>
+      <p v-if="allMatching && total" class="select-matching" role="status">
+        {{ t('list.allMatchingSelected', { count: total.total.toLocaleString() }) }}
+        <button type="button" class="link-btn" @click="selected = new Set()">{{ t('list.clearSelection') }}</button>
+      </p>
+      <p v-else-if="moreMatch" class="select-matching" role="status">
+        {{ t('list.pageSelected', { count: rows.length.toLocaleString() }) }}
+        <span v-if="tooManyMatch">{{ t('list.tooManyToSelect') }}</span>
+        <button v-else-if="total" type="button" class="link-btn" @click="allMatching = true">{{ t('list.selectAllMatching', { count: total.total.toLocaleString() }) }}</button>
+      </p>
       <PluginElement
         :key="activeLayout.name"
         :component="activeLayout.component"
@@ -2760,6 +2816,41 @@ button.menu-item {
 /* A layout of your own (`admin.list.layouts`) in place of the table. */
 .list-layout {
   min-width: 0;
+}
+.layout-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.layout-bar .grid-all {
+  margin: 0;
+}
+.layout-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.layout-sort select {
+  min-height: 2.25rem;
+  padding: 0 2.25rem 0 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  /* The color only: the arrow is the global select's background image. */
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.list-layout .select-matching {
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
 }
 
 /* List actions: after two, in More; More's copies of the first two show on small screens only. */

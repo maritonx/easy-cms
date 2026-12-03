@@ -274,6 +274,18 @@ test('a layout of the list of your own: cards in place of the table (#387)', asy
   await expect(layout.getByText('Page 1 of 2')).toBeVisible()
   await shot(page, 'list-layout')
 
+  // No column headers: the sort is a menu above the layout, and the page can be selected.
+  const order = layout.getByRole('combobox', { name: 'Sort' })
+  await expect(order).toHaveValue('title')
+  await order.selectOption('-title')
+  await expect(page).toHaveURL(/sort=-title/)
+  await expect(cards.first()).toContainText(`${token} post 13`)
+  await layout.getByRole('checkbox', { name: 'Select all on this page' }).check()
+  await expect(page.getByRole('toolbar')).toContainText('12 selected')
+  await layout.getByRole('checkbox', { name: 'Select all on this page' }).uncheck()
+  await order.selectOption('title')
+  await expect(cards.first()).toContainText(`${token} post 01`)
+
   // `query` with a page: the list loads it and the URL follows.
   await layout.getByRole('button', { name: 'Next' }).click()
   await expect(page).toHaveURL(/page=2/)

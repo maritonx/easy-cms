@@ -162,7 +162,8 @@ class PostCards extends HTMLElement {
       card.style.cssText = 'padding:0.9rem;display:grid;gap:0.4rem;align-content:start'
       const check = document.createElement('input')
       check.type = 'checkbox'
-      check.style.justifySelf = 'start'
+      // As large as the table's boxes, and easy to hit on a phone.
+      check.style.cssText = 'justify-self:start;width:1.125rem;height:1.125rem;margin:0'
       check.checked = chosen.has(String(doc.id))
       check.setAttribute('aria-label', `${say(this, 'select')} ${title}`)
       check.addEventListener('change', () => {
@@ -178,9 +179,16 @@ class PostCards extends HTMLElement {
         'color:var(--text);text-align:start;cursor:pointer'
       open.textContent = title
       open.addEventListener('click', () => this.send('open', doc.id))
+      // A badge as the table shows it, with the admin's colors (they follow its theme).
+      const published = doc.status === 'published'
       const status = document.createElement('span')
-      status.style.color = 'var(--text-muted)'
-      status.textContent = say(this, doc.status === 'published' ? 'isPublished' : 'isDraft')
+      status.style.cssText =
+        'justify-self:start;padding:0.1rem 0.6rem;border-radius:999px;font-size:0.8rem;' +
+        'font-weight:500;' +
+        (published
+          ? 'background:var(--success-soft);color:var(--ok)'
+          : 'background:var(--surface-2);color:var(--text-muted)')
+      status.textContent = say(this, published ? 'isPublished' : 'isDraft')
       card.append(check, open, status)
       list.append(card)
     }
@@ -194,13 +202,14 @@ class PostCards extends HTMLElement {
       const button = (key, to, disabled) => {
         const b = document.createElement('button')
         b.type = 'button'
-        b.className = 'btn btn-sm'
+        b.className = 'btn'
         b.textContent = say(this, key)
         b.disabled = disabled
         b.addEventListener('click', () => this.send('query', { page: to }))
         return b
       }
       const where = document.createElement('span')
+      where.style.color = 'var(--text-muted)'
       where.textContent = `${say(this, 'page')} ${page}${last ? ` ${say(this, 'of')} ${last}` : ''}`
       pager.append(
         button('previous', page - 1, page <= 1),
