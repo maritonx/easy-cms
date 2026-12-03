@@ -144,6 +144,8 @@ export interface ContainerAdmin {
   readonly sidebar?: readonly SidebarPanel[]
   /** Tabs, collapsible sections and rows of the edit page. See `LayoutNode`. */
   readonly layout?: readonly LayoutNode[]
+  /** The edit page: components in its header. See `EditAdmin`. */
+  readonly edit?: EditAdmin
   /**
    * Its menu group: a group's id (`admin.nav`), e.g. `shop` or `shop.catalog`; `settings` for
    * Settings; or a label, which makes a group of that name. Default: Content for collections,
@@ -263,6 +265,24 @@ export interface CollectionListAdmin {
   readonly tree?: string
   /** The list's default order, e.g. `title` or `-updatedAt` (the default). */
   readonly sort?: string
+  /**
+   * Components from admin modules above the list's table (#508), e.g. a filter of your own. They
+   * get `collection`, `user`, `api` and the list's `query`, and may send a `query` event
+   * (`detail`: `{ where?, sort?, search?, page? }`): the list loads it and the URL follows. A
+   * `where` replaces the list's filter and shows in it, so combine it with `query.where` to keep
+   * the user's.
+   */
+  readonly header?: readonly AdminComponent[]
+}
+
+/** The edit page of a collection's documents or of a global. */
+export interface EditAdmin {
+  /**
+   * Components from admin modules beside Save and Publish (#508). They get the usual element
+   * properties (`doc` is the form as edited, not yet saved) and may send `set-field` and
+   * `navigate`.
+   */
+  readonly header?: readonly AdminComponent[]
 }
 
 export interface CollectionConfig {
@@ -309,6 +329,12 @@ export interface CollectionConfig {
    * documents (#386). Also `POST <api>/<collection>/<id>/actions/<name>` and `cms.runAction()`.
    */
   readonly actions?: readonly CollectionAction[]
+  /**
+   * Buttons above the list that run your code on the collection, not on chosen documents (#508),
+   * e.g. "Sync now". Also `POST <api>/<collection>/list-actions/<name>` and
+   * `cms.runListAction()`.
+   */
+  readonly listActions?: readonly ListAction[]
   /**
    * States and the transitions between them, e.g. draft → pending → approved (ADR-0076). Adds the
    * state field and one action per transition; the state changes only through
@@ -384,6 +410,54 @@ export interface CollectionAction {
   readonly run: (
     args: ActionArgs & { readonly input: Readonly<Record<string, unknown>> },
     // `void`: a `run` that returns nothing, as most do.
+    // biome-ignore lint/suspicious/noConfusingVoidType: a function returning nothing is `void`
+  ) => ActionResult | undefined | Promise<ActionResult | undefined | void> | void
+}
+
+/** What a list action's `run`, `when` and `access` get. */
+export interface ListActionArgs {
+  readonly user: AuthUser
+  readonly cms: EasyCMS
+  readonly collection: string
+}
+
+/**
+ * A button above a collection's list that runs your code on the collection (#508), not on chosen
+ * documents (those are `actions` with `on: ['bulk']`).
+ */
+export interface ListAction {
+  /**
+   * In URLs and the audit log. Lowercase letters, digits and `-`, unique among the collection's
+   * actions, list actions and transitions.
+   */
+  readonly name: string
+  readonly label: Label
+  /** Whether the button shows for this user, e.g. only while an integration is connected. */
+  readonly when?: (args: ListActionArgs) => boolean | Promise<boolean>
+  /**
+   * Who may press it. Default: whoever may update the collection (its `access.update`, asked
+   * without a document).
+   */
+  readonly access?: (args: ListActionArgs) => boolean | Promise<boolean>
+  /** With `auth.rbac`: as `CollectionAction.default`. */
+  readonly default?: 'admins' | 'editors'
+  /** A small form asked before running; its values are `input`. */
+  readonly fields?: readonly (Field & { readonly type: ActionFieldType })[]
+  /** Asked before running (a form counts as asking). `danger` makes the button red. */
+  readonly confirm?: boolean | { readonly text?: Label; readonly danger?: boolean }
+  /** A filled button; the others are outlined, and after two they go in a "More" menu. */
+  readonly primary?: boolean
+  /**
+   * Runs once. `where` is the list's filter when it was pressed (`{}` for none): the documents the
+   * user sees are `cms.find(collection, { where, user, overrideAccess: false })`, with
+   * `draft: true` in a collection with drafts (the list shows drafts). Throw
+   * `ActionError` to tell the user why it can't; other errors are logged and shown as a failure.
+   */
+  readonly run: (
+    args: ListActionArgs & {
+      readonly where: Where
+      readonly input: Readonly<Record<string, unknown>>
+    },
     // biome-ignore lint/suspicious/noConfusingVoidType: a function returning nothing is `void`
   ) => ActionResult | undefined | Promise<ActionResult | undefined | void> | void
 }

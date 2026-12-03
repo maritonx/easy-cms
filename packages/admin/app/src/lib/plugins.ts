@@ -1,4 +1,4 @@
-import type { AdminField, AdminLocale } from '@easy-cms/core'
+import type { AdminField, AdminListQuery, AdminLocale } from '@easy-cms/core'
 import { ADMIN_API_VERSION, type AdminElementProps } from '@easy-cms/core/plugin'
 import type { InjectionKey, Ref } from 'vue'
 import type { api } from './api'
@@ -12,6 +12,7 @@ import { settings } from './settings'
  * - `change` (a `CustomEvent` whose `detail` is the new value): sets the field's value.
  * - `set-field` (`detail: { path, value }`): sets another field, e.g. `meta.title`.
  * - `navigate` (`detail`: a path inside the admin, e.g. `/p/forms-overview?range=30`): goes there.
+ * - `query` (`detail`: `{ where?, sort?, search?, page? }`, above a list): changes its query.
  *
  * Bump `API_VERSION` only for changes that break existing components.
  */
@@ -45,6 +46,8 @@ export interface ElementContext {
   user: { id: string | number; email: string; role: string } | null
   /** On a page of its own (`admin.pages`): the rest of its path and the query; otherwise undefined. */
   route: PageRoute | undefined
+  /** Above a list (`admin.list.header`): the list's query; otherwise undefined. */
+  query: AdminListQuery | undefined
 }
 
 /** Where a page (`admin.pages`) is: what follows `/p/<path>/`, and the query's first values. */

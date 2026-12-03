@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { AdminComponentRef, AdminField } from '@easy-cms/core'
+import type { AdminComponentRef, AdminField, AdminListQuery, QueryDetail } from '@easy-cms/core'
 import { inject, onBeforeUnmount, onMounted, ref, watchEffect } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../lib/api'
@@ -13,6 +13,7 @@ import {
   type PageRoute,
 } from '../lib/plugins'
 import { session } from '../lib/session'
+import { settings } from '../lib/settings'
 
 /**
  * Shows a Web Component from an admin module and passes it the edit page's state (see
@@ -30,8 +31,12 @@ const props = defineProps<{
   doc?: Record<string, unknown>
   /** On a page of its own (`admin.pages`): the rest of its path and the query. */
   route?: PageRoute
+  /** Outside an edit page: the collection it is about, e.g. above a list. */
+  collection?: string
+  /** Above a list (`admin.list.header`): its query; the element may send `query` to change it. */
+  query?: AdminListQuery
 }>()
-const emit = defineEmits<{ change: [unknown] }>()
+const emit = defineEmits<{ change: [unknown]; query: [QueryDetail] }>()
 
 const form = inject(FORM, null)
 const router = useRouter()
@@ -49,6 +54,13 @@ function onNavigate(event: Event) {
   const to = event.detail
   if (typeof to === 'string' && to.startsWith('/') && !to.startsWith('//')) void router.push(to)
 }
+/** `query` above a list: what to change of its query. */
+function onQuery(event: Event) {
+  if (!(event instanceof CustomEvent) || event.target !== element || !props.query) return
+  const detail = event.detail
+  if (typeof detail === 'object' && detail !== null && !Array.isArray(detail))
+    emit('query', detail as QueryDetail)
+}
 function onSetField(event: Event) {
   if (!(event instanceof CustomEvent) || props.readOnly) return
   const { path, value } = (event.detail ?? {}) as { path?: unknown; value?: unknown }
@@ -63,7 +75,7 @@ function context(): ElementContext {
     field: props.field,
     label: props.label,
     doc: JSON.parse(JSON.stringify(props.doc ?? form?.doc.value ?? {})),
-    collection: form?.collection,
+    collection: props.collection ?? form?.collection,
     global: form?.global,
     id: form?.id.value ?? null,
     locale: contentLocale(),
@@ -76,6 +88,7 @@ function context(): ElementContext {
     route: props.route
       ? { subpath: props.route.subpath, query: { ...props.route.query } }
       : undefined,
+    query: props.query ? JSON.parse(JSON.stringify(props.query)) : undefined,
     api,
   }
 }
@@ -98,6 +111,7 @@ onMounted(async () => {
   element.addEventListener('change', onChange)
   element.addEventListener('set-field', onSetField)
   element.addEventListener('navigate', onNavigate)
+  element.addEventListener('query', onQuery)
   Object.assign(element, context())
   host.value.append(element)
 })
@@ -112,12 +126,14 @@ onBeforeUnmount(() => {
   element?.removeEventListener('change', onChange)
   element?.removeEventListener('set-field', onSetField)
   element?.removeEventListener('navigate', onNavigate)
+  element?.removeEventListener('query', onQuery)
 })
 </script>
 
 <template>
   <div ref="host" class="plugin-element" :data-component="component.tag">
-    <p v-if="missing" class="field-hint">{{ t('plugin.missing', { tag: component.tag }) }}</p>
+    <!-- Studio runs only its own packages' modules: yours show once the project is exported. -->
+    <p v-if="missing" class="field-hint">{{ t(settings.studio ? 'plugin.studio' : 'plugin.missing', { tag: component.tag }) }}</p>
   </div>
 </template>
 

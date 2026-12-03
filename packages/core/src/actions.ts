@@ -1,7 +1,15 @@
 // Actions (#386): buttons that run your code on a document, from its edit page, a list row, or
 // on several documents at once (through bulk operations), and over REST and `cms.runAction`.
-import type { AuthUser, ID, RequestContext } from './access.js'
-import type { ActionArgs, ActionPlace, ActionResult, CollectionAction } from './config.js'
+import type { AuthUser, ID, RequestContext, Where } from './access.js'
+import { evaluateAccess } from './access-control.js'
+import type {
+  ActionArgs,
+  ActionPlace,
+  ActionResult,
+  CollectionAction,
+  ListAction,
+  ListActionArgs,
+} from './config.js'
 import { validateFields } from './document.js'
 import {
   ActionError,
@@ -45,7 +53,7 @@ export async function roleAllows(
   cms: EasyCMS,
   user: AuthUser,
   collection: string,
-  action: CollectionAction,
+  action: Pick<CollectionAction | ListAction, 'name' | 'default'>,
 ): Promise<boolean> {
   if (!cms.roles.enabled) return true
   if ((action.default ?? 'admins') === 'editors')
@@ -137,7 +145,7 @@ export async function documentActions(
 
 /** Checks a form's values against the action's `fields`; the clean values. */
 export async function actionInput(
-  action: CollectionAction,
+  action: Pick<CollectionAction | ListAction, 'fields'>,
   collection: string,
   input: unknown,
 ): Promise<Record<string, unknown>> {
@@ -233,4 +241,118 @@ export function bulkActionName(cms: EasyCMS, collection: string, name: string): 
   if (!placesOf(action).includes('bulk'))
     throw new QueryError(`The action "${name}" doesn't run on several documents`)
   return `${ACTION_PREFIX}${name}`
+}
+
+/** The collection's list action by name; a 404 when there is none. */
+export function listActionOf(cms: EasyCMS, collection: string, name: string): ListAction {
+  const config = cms.config.collections.find((c) => c.slug === collection)
+  const action = config?.listActions?.find((a) => a.name === name)
+  if (!action) throw new EasyCMSError(`"${collection}" has no list action "${name}"`, 404)
+  return action
+}
+
+/** Why a list action can't run for this user, or `null` when it can. */
+async function listRefusal(
+  cms: EasyCMS,
+  action: ListAction,
+  args: ListActionArgs,
+  context: RequestContext | undefined,
+): Promise<'forbidden' | 'not-applicable' | null> {
+  if (!(await roleAllows(cms, args.user, args.collection, action))) return 'forbidden'
+  if (action.access) {
+    if (!(await action.access(args))) return 'forbidden'
+  } else {
+    // The collection's update access without a document: a `where` means some documents.
+    const config = cms.config.collections.find((c) => c.slug === args.collection)
+    const update = await evaluateAccess(config?.access?.update, {
+      user: args.user,
+      ...(context ? { context } : {}),
+    })
+    if (update === false) return 'forbidden'
+    if ((await cms.roles.allows(args.user, { collection: args.collection }, 'update')) === false)
+      return 'forbidden'
+  }
+  if (action.when && !(await action.when(args))) return 'not-applicable'
+  return null
+}
+
+/** The list actions the user may press now, for the list's header. */
+export async function availableListActions(
+  cms: EasyCMS,
+  collection: string,
+  user: AuthUser,
+  context?: RequestContext,
+): Promise<ListAction[]> {
+  const actions = cms.config.collections.find((c) => c.slug === collection)?.listActions ?? []
+  const out: ListAction[] = []
+  for (const action of actions) {
+    try {
+      if (!(await listRefusal(cms, action, { user, cms, collection }, context))) out.push(action)
+    } catch (error) {
+      // A failing `when` or `access` hides the button.
+      cms.logger.error(`List action ${collection}.${action.name}: ${(error as Error).message}`, {
+        error,
+      })
+    }
+  }
+  return out
+}
+
+export interface RunListActionOptions {
+  user: AuthUser
+  /** The list's filter when it was pressed. Default `{}`. */
+  where?: Where
+  input?: unknown
+  context?: RequestContext
+}
+
+/**
+ * Runs a list action once after checking who may, `when` and the form. Throws `ForbiddenError`,
+ * `ActionError` (the action's own words) or a general failure.
+ */
+export async function runListAction(
+  cms: EasyCMS,
+  collection: string,
+  name: string,
+  options: RunListActionOptions,
+): Promise<ActionResult> {
+  const action = listActionOf(cms, collection, name)
+  const { user, context } = options
+  const where = options.where ?? {}
+  if (typeof where !== 'object' || where === null || Array.isArray(where))
+    throw new QueryError('where must be an object')
+  const args: ListActionArgs = { user, cms, collection }
+  const why = await listRefusal(cms, action, args, context)
+  if (why === 'forbidden') throw new ForbiddenError('You may not do this')
+  if (why === 'not-applicable') throw new ActionError('This doesn’t apply now')
+  const input = await actionInput(action, collection, options.input)
+  let result: ActionResult | undefined
+  try {
+    result = (await action.run({ ...args, where, input })) ?? undefined
+  } catch (error) {
+    await cms.audit.record({
+      action: `action.${action.name}`,
+      target: collection,
+      user,
+      detail: { where, input, error: (error as Error).message },
+      ...(context ? { context } : {}),
+    })
+    if (error instanceof ActionError || error instanceof EasyCMSError) throw error
+    cms.logger.error(`List action ${collection}.${action.name}: ${(error as Error).message}`, {
+      error,
+    })
+    throw new EasyCMSError('The action failed: see the server log', 500)
+  }
+  const out: ActionResult = {
+    ...(typeof result?.message === 'string' ? { message: result.message } : {}),
+    ...(typeof result?.open === 'string' ? { open: result.open } : {}),
+  }
+  await cms.audit.record({
+    action: `action.${action.name}`,
+    target: collection,
+    user,
+    detail: { where, input, ...out },
+    ...(context ? { context } : {}),
+  })
+  return out
 }

@@ -33,19 +33,29 @@ const RATE_LIMIT = keys('window anonymous users apiKeys')
 const REALTIME = keys('retentionHours pollMs heartbeatMs maxPerUser maxConnections')
 const LOGS = keys('format requests')
 const COLLECTION = keys(`slug labels fields useAsTitle drafts versions schedule preview access hooks
-  admin httpCache search actions realtime stateMachine`)
+  admin httpCache search actions listActions realtime stateMachine`)
 const ACTION = keys('name label on when access disabled default fields confirm primary run')
+// `on` is checked by validate-config: a list action has no places.
+const LIST_ACTION = keys('name label on when access default fields confirm primary run')
 const GLOBAL = keys(
   'slug label fields drafts versions schedule preview access hooks scope admin httpCache',
 )
 // Typed against the interfaces, so an option added there and forgotten here doesn't compile: the
 // admin's `permissions` was warned about as unknown in 1.37–1.39.
-const CONTAINER_ADMIN = exactKeys<ContainerAdmin>()('icon', 'order', 'sidebar', 'layout', 'group')
+const CONTAINER_ADMIN = exactKeys<ContainerAdmin>()(
+  'icon',
+  'order',
+  'sidebar',
+  'layout',
+  'edit',
+  'group',
+)
 const COLLECTION_ADMIN = exactKeys<CollectionAdmin>()(
   'icon',
   'order',
   'sidebar',
   'layout',
+  'edit',
   'group',
   'editIn',
   'badge',
@@ -221,6 +231,20 @@ export function checkConfigKeys(config: Config, add: Add) {
               ACTION,
               add,
             )
+      if (collection && Array.isArray(item.listActions))
+        for (const [j, action] of item.listActions.entries())
+          if (isObject(action))
+            check(
+              action,
+              `${at}.listActions.${typeof action.name === 'string' ? action.name : `[${j}]`}`,
+              'list action',
+              LIST_ACTION,
+              add,
+            )
+      if (isObject(item.admin) && isObject(item.admin.edit))
+        check(item.admin.edit, `${at}.admin.edit`, 'edit', keys('header'), add)
+      if (isObject(item.admin) && isObject(item.admin.list))
+        check(item.admin.list, `${at}.admin.list`, 'list', keys('tree sort header'), add)
       checkFields(item.fields, `${at}.fields`, add)
     }
   }

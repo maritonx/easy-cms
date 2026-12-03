@@ -13,7 +13,9 @@ export type {
 export {
   ADMIN_API_VERSION,
   type AdminElementProps,
+  type AdminListQuery,
   type AdminPageRoute,
+  type QueryDetail,
   type SetFieldDetail,
 } from './admin-elements.js'
 export type {

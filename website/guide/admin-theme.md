@@ -151,6 +151,8 @@ system that is dark. Change dark colors in both:
 | `[data-ecms="main"]` | The page's content. `data-ecms-view` says which page: `dashboard`, `list`, `create`, `edit`, `global`, `page` (an admin page of your own). |
 | `[data-ecms="page-header"]` | The header of the dashboard, a list, an edit page, a global, the calendar and admin pages. |
 | `[data-ecms="edit-sidebar"]` | The side column of an edit page and a global. |
+| `[data-ecms="edit-header"]` | Your components beside Save (`admin.edit.header`). |
+| `[data-ecms="list-header"]` | Your components above a list (`admin.list.header`). |
 | `[data-ecms="auth"]` | The login page and the other pages before login. `data-ecms-view`: `login`, `setup`, `forgot-password`, `reset-password`. |
 
 ```css
@@ -163,8 +165,8 @@ system that is dark. Change dark colors in both:
 }
 ```
 
-Places to put your own components in the header and the list are planned
-([#508](https://github.com/maritonx/easy-cms/issues/508)).
+Your own components can go in the edit page's header and above a list:
+[Admin components](./plugins#list-header).
 
 ## Tailwind CSS {#tailwind}
 

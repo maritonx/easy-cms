@@ -14,6 +14,33 @@ export interface AdminPageRoute {
 }
 
 /**
+ * A list's query, for components above it (`admin.list.header`): its filter (fields with their
+ * operators, joined with `and`, as the filter panel shows them; `{}` for none), sort, search
+ * text, page and page size.
+ */
+export interface AdminListQuery {
+  readonly where: { readonly and?: readonly Record<string, unknown>[] }
+  readonly sort: string | undefined
+  readonly search: string
+  readonly page: number
+  readonly limit: number
+}
+
+/** The `detail` of a `query` event: what to change of the list's query. */
+export interface QueryDetail {
+  /**
+   * Replaces the list's filter, and shows in its filter panel: fields with their operators, at
+   * the top or in `and` (`or` can't be shown, and is left out). Keep the user's conditions by
+   * adding yours to `query.where.and`.
+   */
+  readonly where?: Record<string, unknown>
+  readonly sort?: string
+  readonly search?: string
+  /** Default: the first page when anything else changes. */
+  readonly page?: number
+}
+
+/**
  * The properties the admin sets on a component's element. Components may dispatch:
  *
  * - `change` (`CustomEvent`, `detail`: the new value): sets the field's value.
@@ -48,6 +75,11 @@ export interface AdminElementProps {
   user: { id: string | number; email: string; role: string } | null
   /** On a page of its own (`admin.pages`): the rest of its path and the query; otherwise undefined. */
   route: AdminPageRoute | undefined
+  /**
+   * Above a list (`admin.list.header`): the list's query; otherwise undefined. Such components may
+   * dispatch `query` (`detail`: a `QueryDetail`): the list loads it and the URL follows.
+   */
+  query: AdminListQuery | undefined
 }
 
 /** The `detail` of a `set-field` event. */

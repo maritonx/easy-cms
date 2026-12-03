@@ -175,6 +175,73 @@ test('themes the admin with brand.font and admin.css, the login page too (#389)'
   expect((await variables()).radius).toBe('10px')
 })
 
+test('list actions and components in the list’s and edit page’s headers (#508)', async ({
+  page,
+}) => {
+  test.skip(!standalone(), 'The standalone example has the posts’ headers')
+  await english(page)
+  await login(page, ADMIN)
+  const me = (await (await page.request.get('/api/cms/auth/me')).json()) as { csrfToken: string }
+  const headers = { 'x-csrf-token': me.csrfToken, origin: new URL(page.url()).origin }
+  const token = `hdr${Date.now()}`
+  const ids: number[] = []
+  for (const [n, status] of [
+    [1, 'draft'],
+    [2, 'draft'],
+    [3, 'published'],
+  ] as const) {
+    const created = await page.request.post('/api/cms/posts', {
+      headers,
+      data: { title: `${token} post ${n}`, status },
+    })
+    expect(created.ok()).toBe(true)
+    ids.push(((await created.json()) as { id: number }).id)
+  }
+
+  // Above the list: a status filter of its own, which keeps the search and shows in the filter.
+  await page.goto(`/admin/collections/posts?q=${token}`)
+  const header = page.locator('[data-ecms="list-header"]')
+  await header.getByRole('button', { name: 'Drafts' }).click()
+  await expect(page).toHaveURL(/where\[and\]\[0\]\[status\]\[equals\]=draft/)
+  await expect(page).toHaveURL(new RegExp(`q=${token}`))
+  await expect(header.getByRole('button', { name: 'Drafts' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await expect(page.locator('tbody tr')).toHaveCount(2)
+  await shot(page, 'list-header')
+
+  // A list action runs on the list as filtered.
+  await page.locator('[data-ecms="page-header"]').getByRole('button', { name: 'Summarize' }).click()
+  await expect(page.getByRole('status')).toHaveText('2 posts in this list, 0 published')
+  await header.getByRole('button', { name: 'All' }).click()
+  await expect(page.locator('tbody tr')).toHaveCount(3)
+  await page.locator('[data-ecms="page-header"]').getByRole('button', { name: 'Summarize' }).click()
+  await expect(page.getByRole('status')).toHaveText('3 posts in this list, 1 published')
+  // On a small screen, list actions are in More.
+  await page.setViewportSize({ width: 390, height: 800 })
+  const pageHeader = page.locator('[data-ecms="page-header"]')
+  await expect(pageHeader.getByRole('button', { name: 'Summarize' })).toBeHidden()
+  await pageHeader.getByRole('button', { name: 'More' }).click()
+  await expect(pageHeader.getByRole('menuitem', { name: 'Summarize' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 1280, height: 720 })
+
+  // Beside Save: a component that sets a field of the form.
+  await page.goto(`/admin/collections/posts/${ids[0]}`)
+  const publishedAt = page.getByLabel('Published at')
+  await expect(publishedAt).toHaveValue('')
+  await page
+    .locator('[data-ecms="edit-header"]')
+    .getByRole('button', { name: 'Publish date: now' })
+    .click()
+  await expect(publishedAt).not.toHaveValue('')
+  await shot(page, 'edit-header')
+  // The later list tests count the posts.
+  for (const id of ids)
+    expect((await page.request.delete(`/api/cms/posts/${id}`, { headers })).ok()).toBe(true)
+})
+
 test.describe('logged in as admin', () => {
   test.beforeEach(async ({ page }) => {
     await english(page)

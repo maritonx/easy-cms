@@ -18,13 +18,13 @@ export default defineConfig({
   secret: process.env.EASY_CMS_SECRET ?? '',
   db: sqlite({ url: process.env.DATABASE_URL ?? 'file:./cms.db' }),
   // The admin menu: posts first; users are listed under Settings. `modules`: the admin's own
-  // components, here the reading time beside a post.
-  // reading-time.js is written by hand; admin/dist/components.js is built from the Svelte
+  // components, here the reading time beside a post and the posts' headers.
+  // reading-time.js and list-tools.js are written by hand; admin/dist/components.js is built from the Svelte
   // components in admin/components/ by `easy-cms build:admin`. `brand.font` and `css`: the
   // admin's look (a Thai font from Google Fonts, and admin/theme.css).
   admin: {
     locale: 'th',
-    modules: ['./admin/reading-time.js', './admin/dist/components.js'],
+    modules: ['./admin/reading-time.js', './admin/list-tools.js', './admin/dist/components.js'],
     css: ['./admin/theme.css'],
     brand: {
       font: {
@@ -112,7 +112,30 @@ export default defineConfig({
         ownerField: 'author',
         // An editorial calendar: posts by publish date, coloured by category.
         calendar: { start: 'publishedAt', color: 'category' },
+        // Headers of their own (admin/list-tools.js): a status filter above the list, and
+        // "Publish date: now" beside Save.
+        list: { header: ['ecms-post-status-filter'] },
+        edit: { header: ['ecms-post-publish-now'] },
       },
+      // A button above the list that runs on the list as filtered, not on chosen posts.
+      listActions: [
+        {
+          name: 'summarize',
+          label: { en: 'Summarize', th: 'สรุป' },
+          primary: true,
+          default: 'editors',
+          run: async ({ cms, user, where }) => {
+            // What the list shows: drafts too, as far as this user may read.
+            const seen = { where, user, overrideAccess: false, draft: true }
+            const total = await cms.count('posts', seen)
+            const published = await cms.count('posts', {
+              ...seen,
+              where: { and: [where, { status: { equals: 'published' } }] },
+            })
+            return { message: `${total} posts in this list, ${published} published` }
+          },
+        },
+      ],
       useAsTitle: 'title',
       access: {
         // Visitors see published posts; logged-in editors see drafts too.

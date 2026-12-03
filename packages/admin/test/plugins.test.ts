@@ -5,6 +5,7 @@ import { computed, defineComponent, h, provide, ref } from 'vue'
 import PluginElement from '../app/src/components/PluginElement.vue'
 import FieldRenderer from '../app/src/fields/FieldRenderer.vue'
 import { API_VERSION, FORM, setPath } from '../app/src/lib/plugins'
+import { settings } from '../app/src/lib/settings'
 
 describe('setPath', () => {
   it('replaces nested values without touching the original', () => {
@@ -75,6 +76,60 @@ describe('PluginElement', () => {
     const wrapper = mount(PluginElement, { props: { component: { tag: 'ecms-nowhere' } } })
     await flushPromises()
     expect(wrapper.text()).toContain('ecms-nowhere')
+  })
+
+  it('in Studio, says the component shows once the project is exported', async () => {
+    settings.studio = { origin: 'https://studio.test' }
+    try {
+      const wrapper = mount(PluginElement, { props: { component: { tag: 'ecms-elsewhere' } } })
+      await flushPromises()
+      expect(wrapper.text()).toContain('shows once the project is exported')
+    } finally {
+      delete settings.studio
+    }
+  })
+
+  it('above a list: gives the collection and query, and passes query events on (#508)', async () => {
+    const query = {
+      where: { and: [{ status: { equals: 'new' } }] },
+      sort: '-updatedAt',
+      search: '',
+      page: 1,
+      limit: 25,
+    }
+    const wrapper = mount(PluginElement, {
+      props: { component: { tag: 'ecms-test' }, collection: 'orders', query },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const element = wrapper.element.querySelector('ecms-test') as TestElement & {
+      collection: string
+      query: typeof query
+    }
+    expect(element.collection).toBe('orders')
+    expect(element.query).toEqual(query)
+    // A copy: changing it doesn't change the list's.
+    element.query.where.and.push({ title: { like: 'x' } })
+    expect(query.where.and).toHaveLength(1)
+    element.dispatchEvent(new CustomEvent('query', { detail: { where: {}, page: 2 } }))
+    // Bubbling native events and details that aren't objects are ignored.
+    element.dispatchEvent(new CustomEvent('query', { detail: 'nope' }))
+    expect(wrapper.emitted('query')).toEqual([[{ where: {}, page: 2 }]])
+    await wrapper.setProps({ query: { ...query, page: 3 } })
+    expect(element.query.page).toBe(3)
+    wrapper.unmount()
+  })
+
+  it('ignores query events outside a list', async () => {
+    const wrapper = mount(PluginElement, {
+      props: { component: { tag: 'ecms-test' } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const element = wrapper.element.querySelector('ecms-test') as TestElement
+    element.dispatchEvent(new CustomEvent('query', { detail: { page: 2 } }))
+    expect(wrapper.emitted('query')).toBeUndefined()
+    wrapper.unmount()
   })
 })
 

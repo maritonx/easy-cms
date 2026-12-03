@@ -3,7 +3,7 @@
 ::: info What you'll learn
 Add buttons that run your code on a document, such as confirm a booking, send a quote or refund an
 order: on its edit page, a list row, or every selected document, with who may press them, a form,
-and what happened.
+and what happened. And buttons above a list that run on the collection, such as **Sync now**.
 
 **Before this page:** [Configuration](./configuration), [Access control](./access-control).
 :::
@@ -128,6 +128,50 @@ await cms.runAction('bookings', 'confirm', { id: 12 }, { user, input: { note: 'S
 The same checks apply: your site's own page (a guest's **Cancel booking**) can call the same action
 with the guest's session.
 
+## Above the list: `listActions` {#list-actions}
+
+Some work isn't about chosen documents: **Sync now** with a shop, **Email this month's report**, or
+**Recount** after an import. A list action is a button in the list's header, beside **New**, that
+runs once with the list's filter as it is:
+
+```ts
+{
+  slug: 'orders',
+  listActions: [
+    {
+      name: 'sync',
+      label: { en: 'Sync now', th: 'ซิงก์ตอนนี้' },
+      primary: true,
+      run: async ({ cms, user, where }) => {
+        // What the list shows this user: drafts too, in a collection with drafts.
+        const { totalDocs } = await cms.find('orders', {
+          where, user, overrideAccess: false, draft: true, limit: 0,
+        })
+        await shop.sync()
+        return { message: `Synced; ${totalDocs} orders in this list` }
+      },
+    },
+  ],
+}
+```
+
+- `run({ where, input, user, cms, collection })` runs once. `where` is the list's filter and search
+  when the button was pressed, or `{}`. It returns `{ message }`, `{ open }` or nothing, as above.
+- `fields`, `confirm` and `primary` are as for actions. `primary` makes a filled button; the others
+  are outlined. After two buttons the rest are in **More**, and on small screens all of them are.
+- `when({ user })` and `access({ user })` say whether the button shows and who may press it. By
+  default, whoever may update the collection: its `update` access asked without a document, so an
+  access rule that returns a `where` (some documents) lets them. With roles from the admin,
+  `default: 'admins' | 'editors'` works as above.
+- Names are unique among the collection's actions, list actions and transitions. A list action has
+  no `on`, and no `disabled`: hide it with `when` instead.
+- Over REST: `POST /api/cms/orders/list-actions/sync` with `{ "where": { … }, "input": { … } }`. From
+  code: `await cms.runListAction('orders', 'sync', { user, where })`. The same checks apply, and
+  each run is in the audit log as `action.<name>` with the filter.
+
+To act on each document of the list, use an action with `on: ['bulk']` and **Select all N
+matching** instead: it runs in the background, 100 at a time.
+
 ## Good to know
 
 - An action runs in the request. Work that takes long (more than about 10 seconds) is better put in
@@ -137,7 +181,7 @@ with the guest's session.
   'refunding' }, { where: { status: { equals: 'paid' } } })` saves only while it is still `paid`, and
   returns `null` for the second press.
 - Each run is in the audit log as `action.<name>`, with the form's values and the result.
-- Actions are on collections; globals don't have them yet.
+- Actions and list actions are on collections; globals don't have them yet.
 
 ## Next steps
 

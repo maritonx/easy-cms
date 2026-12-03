@@ -6,7 +6,7 @@ import {
   filterInput,
   stripFields,
 } from './access-control.js'
-import { ACTION_PREFIX, runAction } from './actions.js'
+import { ACTION_PREFIX, runAction, runListAction } from './actions.js'
 import { Ai } from './ai.js'
 import {
   API_KEYS,
@@ -2802,6 +2802,18 @@ export class EasyCMS<C extends Config = Config> {
     }
     if ('ids' in target) return bulkIds(cms, slug, `${ACTION_PREFIX}${name}`, target.ids, bulk)
     return startBulk(cms, slug, `${ACTION_PREFIX}${name}`, target.where, bulk)
+  }
+
+  /**
+   * Runs a collection's list action (#508) once as `user`, checking who may, `when` and its form.
+   * `where` is the list's filter, `{}` by default.
+   */
+  runListAction(
+    collection: Slug<C>,
+    name: string,
+    options: { user: AuthUser; where?: Where; input?: unknown; context?: RequestContext },
+  ): Promise<ActionResult> {
+    return runListAction(this as unknown as EasyCMS, collection as string, name, options)
   }
 
   /** Closes the database connection. */
