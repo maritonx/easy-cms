@@ -240,8 +240,22 @@ export interface AdminCollection {
   listActions?: AdminListAction[]
   /** Components above the list's table (`admin.list.header`). */
   listHeader?: AdminComponentRef[]
+  /** Ways of showing the list of your own (`admin.list.layouts`, #387). */
+  layouts?: AdminListLayout[]
+  /** No table: the list opens in a layout (`admin.list.table: false`). */
+  noTable?: boolean
   /** Components in the edit page's header (`admin.edit.header`). */
   editHeader?: AdminComponentRef[]
+}
+
+/** A way of showing the list (`admin.list.layouts`, #387), as the admin draws it. */
+export interface AdminListLayout {
+  name: string
+  label: Label
+  icon?: string
+  component: AdminComponentRef
+  default?: boolean
+  limit?: number
 }
 
 /** A list action's button (#508), as the admin draws it. */
@@ -608,6 +622,16 @@ async function collection(
   if (config.admin?.list?.sort) result.defaultSort = config.admin.list.sort
   if (config.admin?.list?.header?.length)
     result.listHeader = config.admin.list.header.map(componentRef)
+  if (config.admin?.list?.layouts?.length)
+    result.layouts = config.admin.list.layouts.map((layout) => ({
+      name: layout.name,
+      label: layout.label,
+      ...(layout.icon ? { icon: layout.icon } : {}),
+      component: componentRef(layout.component),
+      ...(layout.default ? { default: true } : {}),
+      ...(layout.limit ? { limit: layout.limit } : {}),
+    }))
+  if (config.admin?.list?.table === false) result.noTable = true
   if (config.admin?.views?.length) result.views = JSON.parse(JSON.stringify(config.admin.views))
   if (config.admin?.export === false) result.noExport = true
   if (config.realtime === true) result.realtime = true

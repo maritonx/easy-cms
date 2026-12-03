@@ -120,6 +120,61 @@ describe('PluginElement', () => {
     wrapper.unmount()
   })
 
+  it('in a list’s layout: gives its documents and state, and passes select and open on (#387)', async () => {
+    const query = { where: {}, sort: '-updatedAt', search: '', page: 2, limit: 24 }
+    const list = {
+      docs: [
+        { id: 1, title: 'A' },
+        { id: 2, title: 'B' },
+      ],
+      total: 30,
+      totalMore: false,
+      page: 2,
+      totalPages: 2,
+      selection: [2],
+      loading: false,
+    }
+    const wrapper = mount(PluginElement, {
+      props: { component: { tag: 'ecms-test' }, collection: 'orders', query, list },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const element = wrapper.element.querySelector('ecms-test') as TestElement &
+      Omit<typeof list, 'docs'> & { docs: { id: number; title: string }[] }
+    expect(element.docs).toEqual(list.docs)
+    expect([element.total, element.totalPages, element.page]).toEqual([30, 2, 2])
+    expect(element.selection).toEqual([2])
+    expect(element.loading).toBe(false)
+    // Copies: changing them doesn't change the list.
+    const [first] = element.docs
+    if (first) first.title = 'changed'
+    expect(list.docs[0]?.title).toBe('A')
+    element.dispatchEvent(new CustomEvent('select', { detail: [1, '2', null] }))
+    element.dispatchEvent(new CustomEvent('select', { detail: 'nope' }))
+    element.dispatchEvent(new CustomEvent('open', { detail: 1 }))
+    element.dispatchEvent(new CustomEvent('open', { detail: '' }))
+    expect(wrapper.emitted('select')).toEqual([[[1, '2']]])
+    expect(wrapper.emitted('open')).toEqual([[1]])
+    await wrapper.setProps({ list: { ...list, loading: true } })
+    expect(element.loading).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('ignores select and open outside a layout, and leaves its properties undefined', async () => {
+    const wrapper = mount(PluginElement, {
+      props: { component: { tag: 'ecms-test' } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const element = wrapper.element.querySelector('ecms-test') as TestElement & { docs?: unknown }
+    expect(element.docs).toBeUndefined()
+    element.dispatchEvent(new CustomEvent('select', { detail: [1] }))
+    element.dispatchEvent(new CustomEvent('open', { detail: 1 }))
+    expect(wrapper.emitted('select')).toBeUndefined()
+    expect(wrapper.emitted('open')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('ignores query events outside a list', async () => {
     const wrapper = mount(PluginElement, {
       props: { component: { tag: 'ecms-test' } },

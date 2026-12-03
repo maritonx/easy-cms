@@ -12,7 +12,10 @@ import { settings } from './settings'
  * - `change` (a `CustomEvent` whose `detail` is the new value): sets the field's value.
  * - `set-field` (`detail: { path, value }`): sets another field, e.g. `meta.title`.
  * - `navigate` (`detail`: a path inside the admin, e.g. `/p/forms-overview?range=30`): goes there.
- * - `query` (`detail`: `{ where?, sort?, search?, page? }`, above a list): changes its query.
+ * - `query` (`detail`: `{ where?, sort?, search?, page? }`, above a list and in its layouts):
+ *   changes its query.
+ * - `select` (`detail`: ids, in a list's layout): the documents chosen.
+ * - `open` (`detail`: an id, in a list's layout): opens the document.
  *
  * Bump `API_VERSION` only for changes that break existing components.
  */
@@ -46,8 +49,30 @@ export interface ElementContext {
   user: { id: string | number; email: string; role: string } | null
   /** On a page of its own (`admin.pages`): the rest of its path and the query; otherwise undefined. */
   route: PageRoute | undefined
-  /** Above a list (`admin.list.header`): the list's query; otherwise undefined. */
+  /** Above a list (`admin.list.header`) and in its layouts: the list's query; otherwise undefined. */
   query: AdminListQuery | undefined
+  /** In a layout of the list (`admin.list.layouts`): its documents and state; otherwise undefined. */
+  docs: Record<string, unknown>[] | undefined
+  total: number | null | undefined
+  totalMore: boolean | undefined
+  page: number | undefined
+  totalPages: number | null | undefined
+  selection: (string | number)[] | undefined
+  loading: boolean | undefined
+}
+
+/** What a layout of the list (`admin.list.layouts`, #387) is given besides its query. */
+export interface ListLayoutState {
+  docs: Record<string, unknown>[]
+  /** `null` while counting. */
+  total: number | null
+  /** More than `total` (counted up to 10,000). */
+  totalMore: boolean
+  page: number
+  /** `null` while counting. */
+  totalPages: number | null
+  selection: (string | number)[]
+  loading: boolean
 }
 
 /** Where a page (`admin.pages`) is: what follows `/p/<path>/`, and the query's first values. */

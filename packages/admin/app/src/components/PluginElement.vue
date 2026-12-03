@@ -9,6 +9,7 @@ import {
   API_VERSION,
   type ElementContext,
   FORM,
+  type ListLayoutState,
   modulesLoaded,
   type PageRoute,
 } from '../lib/plugins'
@@ -35,8 +36,15 @@ const props = defineProps<{
   collection?: string
   /** Above a list (`admin.list.header`): its query; the element may send `query` to change it. */
   query?: AdminListQuery
+  /** A layout of a list (`admin.list.layouts`): its documents; it may send `select` and `open`. */
+  list?: ListLayoutState
 }>()
-const emit = defineEmits<{ change: [unknown]; query: [QueryDetail] }>()
+const emit = defineEmits<{
+  change: [unknown]
+  query: [QueryDetail]
+  select: [(string | number)[]]
+  open: [string | number]
+}>()
 
 const form = inject(FORM, null)
 const router = useRouter()
@@ -61,10 +69,50 @@ function onQuery(event: Event) {
   if (typeof detail === 'object' && detail !== null && !Array.isArray(detail))
     emit('query', detail as QueryDetail)
 }
+/** `select` in a list's layout: the ids chosen (strings or numbers). */
+function onSelect(event: Event) {
+  if (!(event instanceof CustomEvent) || event.target !== element || !props.list) return
+  const ids = event.detail
+  if (Array.isArray(ids))
+    emit(
+      'select',
+      ids.filter((id): id is string | number => typeof id === 'string' || typeof id === 'number'),
+    )
+}
+/** `open` in a list's layout: a document's id. */
+function onOpen(event: Event) {
+  if (!(event instanceof CustomEvent) || event.target !== element || !props.list) return
+  const id = event.detail
+  if ((typeof id === 'string' && id !== '') || typeof id === 'number') emit('open', id)
+}
 function onSetField(event: Event) {
   if (!(event instanceof CustomEvent) || props.readOnly) return
   const { path, value } = (event.detail ?? {}) as { path?: unknown; value?: unknown }
   if (typeof path === 'string' && path !== '') form?.setField(path, value)
+}
+
+/** A layout's documents and state, as copies; all undefined outside one. */
+function listProps() {
+  const list = props.list
+  if (!list)
+    return {
+      docs: undefined,
+      total: undefined,
+      totalMore: undefined,
+      page: undefined,
+      totalPages: undefined,
+      selection: undefined,
+      loading: undefined,
+    }
+  return {
+    docs: JSON.parse(JSON.stringify(list.docs)) as Record<string, unknown>[],
+    total: list.total,
+    totalMore: list.totalMore,
+    page: list.page,
+    totalPages: list.totalPages,
+    selection: [...list.selection],
+    loading: list.loading,
+  }
 }
 
 function context(): ElementContext {
@@ -89,6 +137,7 @@ function context(): ElementContext {
       ? { subpath: props.route.subpath, query: { ...props.route.query } }
       : undefined,
     query: props.query ? JSON.parse(JSON.stringify(props.query)) : undefined,
+    ...listProps(),
     api,
   }
 }
@@ -112,6 +161,8 @@ onMounted(async () => {
   element.addEventListener('set-field', onSetField)
   element.addEventListener('navigate', onNavigate)
   element.addEventListener('query', onQuery)
+  element.addEventListener('open', onOpen)
+  element.addEventListener('select', onSelect)
   Object.assign(element, context())
   host.value.append(element)
 })
@@ -127,6 +178,8 @@ onBeforeUnmount(() => {
   element?.removeEventListener('set-field', onSetField)
   element?.removeEventListener('navigate', onNavigate)
   element?.removeEventListener('query', onQuery)
+  element?.removeEventListener('open', onOpen)
+  element?.removeEventListener('select', onSelect)
 })
 </script>
 

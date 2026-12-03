@@ -243,8 +243,25 @@ export function checkConfigKeys(config: Config, add: Add) {
             )
       if (isObject(item.admin) && isObject(item.admin.edit))
         check(item.admin.edit, `${at}.admin.edit`, 'edit', keys('header'), add)
-      if (isObject(item.admin) && isObject(item.admin.list))
-        check(item.admin.list, `${at}.admin.list`, 'list', keys('tree sort header'), add)
+      if (isObject(item.admin) && isObject(item.admin.list)) {
+        check(
+          item.admin.list,
+          `${at}.admin.list`,
+          'list',
+          keys('tree sort header layouts table'),
+          add,
+        )
+        if (Array.isArray(item.admin.list.layouts))
+          for (const [j, layout] of item.admin.list.layouts.entries())
+            if (isObject(layout))
+              check(
+                layout,
+                `${at}.admin.list.layouts[${j}]`,
+                'layout',
+                keys('name label icon component default limit'),
+                add,
+              )
+      }
       checkFields(item.fields, `${at}.fields`, add)
     }
   }

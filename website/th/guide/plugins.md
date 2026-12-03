@@ -305,7 +305,8 @@ customElements.define('ecms-color-picker', ColorPicker)
 | `api(method, path, body?)` | เรียก REST API ในนามผู้ใช้ที่ login อยู่ (แนบ cookie และ CSRF ให้แล้ว) เช่น endpoint ของ plugin |
 | `user` | ผู้ใช้ที่ login อยู่: `id`, `email`, `role` |
 | `route` | บนหน้าของ plugin: `{ subpath, query }` ที่อยู่ต่อจาก path ของหน้า ที่อื่นเป็น `undefined` |
-| `query` | เหนือรายการ (`list.header`): `{ where, sort, search, page, limit }` ที่อื่นเป็น `undefined` |
+| `query` | เหนือรายการ (`list.header`) และใน layout ของรายการ: `{ where, sort, search, page, limit }` ที่อื่นเป็น `undefined` |
+| `docs`, `total`, `totalMore`, `page`, `totalPages`, `selection`, `loading` | ใน layout ของรายการ (`list.layouts`): ดู [layout ของรายการ](#list-layouts) ที่อื่นเป็น `undefined` |
 
 และฟัง event เหล่านี้:
 
@@ -314,7 +315,9 @@ customElements.define('ecms-color-picker', ColorPicker)
 | `change` | ค่าใหม่ | ตั้งค่าให้ field (สำหรับ component ของ field) |
 | `set-field` | `{ path, value }` | ตั้งค่าให้ field ใดก็ได้ในฟอร์ม เช่น `meta.title` จากปุ่มสร้างให้ |
 | `navigate` | path ภายใน admin | เปิดหน้านั้น เช่น `/collections/posts` หรือ `/p/site-stats?range=30` |
-| `query` | `{ where?, sort?, search?, page? }` | เหนือรายการ: โหลดรายการใหม่ และ URL เปลี่ยนตาม |
+| `query` | `{ where?, sort?, search?, page? }` | เหนือรายการและใน layout: โหลดรายการใหม่ และ URL เปลี่ยนตาม |
+| `select` | id หลายตัว | ใน layout: เอกสารที่เลือก สำหรับแถบคำสั่งของเอกสารที่เลือก |
+| `open` | id | ใน layout: เปิดเอกสาร เหมือนคลิกแถวในตาราง |
 
 การเปลี่ยนแปลงจะยังไม่ถูกบันทึกจนกว่าผู้แก้จะกดบันทึก
 
@@ -335,6 +338,54 @@ this.dispatchEvent(
 ```
 
 แผงตัวกรองแสดง `or` ไม่ได้ จึงไม่นำมาใช้ การเปลี่ยนตัวกรอง การเรียง หรือคำค้น จะกลับไปหน้าแรก ยกเว้นส่ง `page` มาด้วย
+
+### Layout ของรายการ {#list-layouts}
+
+`list.layouts` เพิ่มรูปแบบการแสดงเอกสารของ collection นอกจากตาราง ปฏิทิน และบอร์ด เช่น การ์ด แผนที่ หรือแกลเลอรี
+แต่ละ layout เป็นปุ่มในตัวสลับ **แสดงเป็น** ของรายการ และ component ของคุณวาดเอกสารแทนตารางและปุ่มเปลี่ยนหน้า
+ช่องค้นหา ตัวกรอง saved view ปุ่มเหนือรายการ และแถบของเอกสารที่เลือก ยังเป็นของ admin เหมือนเดิม
+
+```ts
+admin: {
+  list: {
+    layouts: [
+      {
+        name: 'cards', // ?show=cards
+        label: { en: 'Cards', th: 'การ์ด' },
+        icon: 'layout-grid',
+        component: 'ecms-product-cards',
+        limit: 48, // จำนวนเอกสารต่อครั้ง ค่าเริ่มต้นคือจำนวนต่อหน้าของรายการ
+      },
+    ],
+  },
+},
+```
+
+| ตัวเลือก | |
+|---|---|
+| `name` | **ต้องมี** ใช้ในที่อยู่ของหน้า `?show=<name>`: ตัวพิมพ์เล็ก ตัวเลข และ `-` ห้ามเป็น `list`, `calendar` หรือ `board` |
+| `label` | **ต้องมี** ข้อความบนปุ่มในตัวสลับ |
+| `icon` | ไอคอนของปุ่ม ค่าเริ่มต้น `layout-grid` |
+| `component` | **ต้องมี** Web Component จาก `admin.modules` |
+| `default` | รายการเปิดด้วย layout นี้แทนตาราง ตั้งได้ไม่เกินหนึ่ง layout |
+| `limit` | จำนวนเอกสารที่ได้ต่อครั้ง ไม่เกิน 1000 ค่าเริ่มต้นคือจำนวนต่อหน้าที่ผู้ใช้เลือก |
+
+`list.table: false` เอาตารางออก รายการจะเปิดด้วย layout ที่เป็น `default` หรือ layout แรก
+
+component ได้ `query` ของรายการ และ:
+
+| Property | |
+|---|---|
+| `docs` | เอกสารของหน้านี้ แบบเดียวกับที่ตารางแสดง (รวมฉบับร่าง) |
+| `total` | จำนวนที่ตรงเงื่อนไข เป็น `null` ระหว่างนับ นับได้ถึง 10,000 ถ้าเกิน `totalMore` เป็น `true` |
+| `page`, `totalPages` | หน้าปัจจุบัน และจำนวนหน้า (`null` ระหว่างนับ) |
+| `selection` | id ที่เลือกไว้ |
+| `loading` | เป็น `true` ระหว่างโหลดรายการ |
+
+component ส่ง `query` เพื่อเปลี่ยนตัวกรอง การเรียง คำค้น หรือหน้า (เช่น `{ page: 2 }`) ส่ง `select` พร้อม id
+ที่เลือก และส่ง `open` พร้อม id ถ้า layout ในลิงก์เก่าหรือ saved view ไม่มีใน config แล้ว รายการจะแสดงเป็นตาราง
+ถ้าไม่มีเอกสาร `docs` จะว่าง ให้ layout แสดงข้อความเอง ตัวอย่าง standalone มี layout แบบการ์ดของ posts อยู่ใน
+[`examples/standalone/admin/list-tools.js`](https://github.com/maritonx/easy-cms/blob/main/examples/standalone/admin/list-tools.js)
 
 ### Vue, React หรือ Svelte {#frameworks}
 
