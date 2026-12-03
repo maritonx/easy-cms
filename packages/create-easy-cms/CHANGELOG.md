@@ -1,5 +1,9 @@
 # create-easy-cms
 
+## 1.60.0
+
+No changes in this release.
+
 ## 1.59.0
 
 ### Minor Changes

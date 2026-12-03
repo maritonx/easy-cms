@@ -1,5 +1,12 @@
 # @easy-cms/plugin-graphql
 
+## 1.60.0
+
+### Patch Changes
+
+- Updated dependencies [0ca34ff]
+  - @easy-cms/core@1.60.0
+
 ## 1.59.0
 
 ### Patch Changes
