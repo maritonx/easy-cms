@@ -87,6 +87,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `nav` | `NavGroup[]` | — | The menu's groups: `{ id, label, icon?, order?, children? }`, children one level deep. Built in: `content`, `settings` (`site`, `people`, `system`). [The admin](/guide/admin#the-menu) |
 | `commands` | `{ label, href, icon?, keywords? }[]` | — | More entries of the command palette (⌘K) that open a page of the admin. |
 | `modules` | `string[]` | `[]` | Admin modules with Web Components: package exports or paths. [Admin components](/guide/plugins#admin-components) |
+| `css` | `string[]` | `[]` | Stylesheets loaded after the admin's own CSS, on every page and the login page: package exports or paths. Plugins' come first, the config's last. [Admin theme](/guide/admin-theme#admin-css) |
 | `pages` | `AdminPage[]` | `[]` | Pages of their own at `<admin>/p/<path>`, e.g. from plugins. See [pages](#pages). |
 | `dashboard` | `DashboardItem[]` | `[]` | The dashboard: stats and lists from your collections, components, and the built-in panels by name. Widgets alone come after the built-in panels; naming a built-in panel makes the list the whole page. See [dashboard](#dashboard) and [The dashboard](/guide/admin#dashboard). |
 | `home` | `string \| ({ user }) => string \| undefined` | the dashboard | The page the admin opens on after login, a path in the admin, e.g. `'/collections/bookings?view=today'`; the menu's Home still opens the dashboard. |
@@ -100,6 +101,8 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `name` | `string` | Shown in the menu, login page and browser tab. Default "Easy CMS". |
 | `logo` | `string` | A path on your site or an `https://` URL. |
 | `color` | `string` | Main color as `#rrggbb`; shades are derived. |
+| `font` | `{ family, stylesheet?, origins? }` | A font before the admin's own. The CSP opens only for the stylesheet's origin and `origins`. [Font](/guide/admin-theme#font) |
+| `favicon` | `string` | The browser tab's icon: a path on your site or an `https://` URL (SVG, PNG, ICO). Default: the admin's icon in `color`. |
 
 <!-- api: AdminPage -->
 ### pages

@@ -85,6 +85,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `nav` | `NavGroup[]` | — | กลุ่มของเมนู: `{ id, label, icon?, order?, children? }` children ลึกได้หนึ่งชั้น มีในตัว: `content`, `settings` (`site`, `people`, `system`) [ระบบจัดการ](/th/guide/admin#the-menu) |
 | `commands` | `{ label, href, icon?, keywords? }[]` | — | รายการเพิ่มเติมใน command palette (⌘K) ที่เปิดหน้าของระบบจัดการ |
 | `modules` | `string[]` | `[]` | admin module ที่มี Web Components: export ของแพ็กเกจหรือ path [Admin components](/th/guide/plugins#admin-components) |
+| `css` | `string[]` | `[]` | stylesheet ที่โหลดหลัง CSS ของ admin ในทุกหน้า รวมหน้า login: export ของแพ็กเกจหรือ path ของ plugin มาก่อน ของ config มาท้ายสุด [ธีมของหน้า admin](/th/guide/admin-theme#admin-css) |
 | `pages` | `AdminPage[]` | `[]` | หน้าของตัวเองที่ `<admin>/p/<path>` เช่น จาก plugin ดู [pages](#pages) |
 | `dashboard` | `DashboardItem[]` | `[]` | แดชบอร์ด: ตัวเลขและรายการจาก collection, component และกล่องในตัวตามชื่อ ถ้ามีแต่ widget จะต่อท้ายกล่องในตัว ถ้าใส่ชื่อกล่องในตัวอย่างน้อยหนึ่งชื่อ รายการนี้คือทั้งหน้า ดู [dashboard](#dashboard) และ[แดชบอร์ด](/th/guide/admin#dashboard) |
 | `home` | `string \| ({ user }) => string \| undefined` | แดชบอร์ด | หน้าแรกหลัง login เป็น path ในแอดมิน เช่น `'/collections/bookings?view=today'` เมนู Home ยังเปิดแดชบอร์ดได้เสมอ |
@@ -98,6 +99,8 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `name` | `string` | แสดงในเมนู หน้า login และแท็บของ browser ค่าเริ่มต้น "Easy CMS" |
 | `logo` | `string` | path บนเว็บของคุณ หรือ URL แบบ `https://` |
 | `color` | `string` | สีหลักแบบ `#rrggbb` ระบบสร้างเฉดสีให้ |
+| `font` | `{ family, stylesheet?, origins? }` | ฟอนต์ที่อยู่หน้าฟอนต์ของ admin CSP เปิดให้เฉพาะ origin ของ stylesheet และ `origins` [ฟอนต์](/th/guide/admin-theme#font) |
+| `favicon` | `string` | ไอคอนบนแท็บของ browser: path บนเว็บของคุณ หรือ URL แบบ `https://` (SVG, PNG, ICO) ถ้าไม่ตั้ง ใช้ไอคอนของ admin ในสี `color` |
 
 <!-- api: AdminPage -->
 ### pages {#pages}

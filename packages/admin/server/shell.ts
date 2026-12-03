@@ -81,9 +81,9 @@ export function renderShell(source: string, options: ShellOptions = {}): string 
   // The tab's icon: the brand's, or the admin's own in the brand's color.
   const icon = faviconLink(html, options.brand)
   if (icon) {
-    const link = /<link rel="icon"[^>]*>/
-    html = link.test(html)
-      ? html.replace(link, () => icon)
+    const current = iconLink(html)
+    html = current
+      ? html.replace(current, () => icon)
       : html.replace('</head>', `  ${icon}\n  </head>`)
   }
   // The font's stylesheet and `admin.css`, after the app's own CSS so they win.
@@ -114,14 +114,23 @@ const ICON_COLOR = '%232f6f5e'
 function faviconLink(html: string, brand: ShellBrand | undefined): string | undefined {
   const favicon = brand?.favicon
   if (favicon) {
-    const extension = /\.([a-z]+)(?:[?#].*)?$/i.exec(favicon)?.[1]?.toLowerCase()
-    const type = extension ? ICON_TYPES[extension] : undefined
+    const path = favicon.split(/[?#]/, 1)[0] ?? ''
+    const extension = path.slice(path.lastIndexOf('.') + 1).toLowerCase()
+    const type = Object.hasOwn(ICON_TYPES, extension) ? ICON_TYPES[extension] : undefined
     return `<link rel="icon"${type ? ` type="${type}"` : ''} href="${escapeAttr(favicon)}">`
   }
   const color = brand?.color
   if (!color || !/^#[0-9a-f]{6}$/i.test(color)) return undefined
-  const current = /<link rel="icon"[^>]*>/.exec(html)?.[0]
+  const current = iconLink(html)
   return current?.includes(ICON_COLOR)
     ? current.replace(ICON_COLOR, `%23${color.slice(1)}`)
     : undefined
+}
+
+/** The shell's `<link rel="icon" …>`, found without a regular expression (the shell is input). */
+function iconLink(html: string): string | undefined {
+  const start = html.indexOf('<link rel="icon"')
+  if (start === -1) return undefined
+  const end = html.indexOf('>', start)
+  return end === -1 ? undefined : html.slice(start, end + 1)
 }
