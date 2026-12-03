@@ -449,7 +449,8 @@ describe('writing', () => {
     )
     expect(code(invalid)).toBe('VALIDATION_ERROR')
     expect(invalid.errors?.[0]?.extensions?.fields).toEqual([
-      { field: 'title', message: expect.any(String) },
+      // `rule` as over REST: which built-in check failed.
+      { field: 'title', message: expect.any(String), rule: 'required' },
     ])
 
     const remove = 'mutation ($id: ID!) { deletePost(id: $id) { id } }'
