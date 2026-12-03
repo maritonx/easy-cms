@@ -5,7 +5,13 @@ export interface Settings {
   apiPath: string
   locale: 'en' | 'th'
   /** `admin.brand` from the config. */
-  brand: { name?: string; logo?: string; color?: string }
+  brand: {
+    name?: string
+    logo?: string
+    color?: string
+    font?: { family: string; stylesheet?: string; origins?: readonly string[] }
+    favicon?: string
+  }
   /** `admin.messages` from the config: its own texts by language (ADR-0078). */
   messages?: Partial<Record<'en' | 'th', Record<string, string>>>
   /** The public site for the "View site" link; empty when unknown. */

@@ -8,7 +8,7 @@ defineProps<{ title: string }>()
 </script>
 
 <template>
-  <main class="auth">
+  <main class="auth" data-ecms="auth" :data-ecms-view="String($route.name ?? '')">
     <div class="card auth-card">
       <div class="auth-brand">
         <img v-if="settings.brand.logo" :src="settings.brand.logo" :alt="brandName()" class="logo-img" />

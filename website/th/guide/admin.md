@@ -413,6 +413,7 @@ export default defineConfig({
 
 ## ขั้นต่อไป {#next-steps}
 
+- [ธีมของหน้า admin](./admin-theme): ฟอนต์ favicon และ stylesheet ของคุณเอง
 - [Plugins](./plugins): ให้ collection และหน้าของ plugin มีกลุ่มของตัวเอง
 - [Fields](./fields): field ที่ layout เหล่านี้จัดวาง
 - [บทบาทและสิทธิ์](./roles): สิ่งที่แต่ละคนเห็นในเมนู

@@ -2,10 +2,11 @@ import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
+  adminCssUrls,
   renderShell,
-  SECURITY_HEADERS,
   SHELL_FILE,
   STRICT_TRANSPORT_SECURITY,
+  securityHeaders,
 } from '@easy-cms/admin'
 import type { Config } from '@easy-cms/core'
 import {
@@ -164,6 +165,9 @@ declare module '${SERVER}' {
       inline: [...(nitro.externals?.inline ?? []), runtimeDir],
     }
 
+    // What plugins add to the config (admin modules and stylesheets), read from disk at runtime.
+    const withPlugins = rawConfig ? await applyPlugins(rawConfig).catch(() => rawConfig) : undefined
+
     // Admin UI, unless the config turns it off (`admin.enabled: false`, read at build time; the
     // handler checks it again when the server starts).
     const adminEnabled = rawConfig?.admin?.enabled !== false
@@ -180,6 +184,7 @@ declare module '${SERVER}' {
         brand: rawConfig?.admin?.brand ?? {},
         // The site is this Nuxt app.
         siteURL: rawConfig?.admin?.siteURL ?? '/',
+        css: adminCssUrls(apiPath, withPlugins?.admin?.css?.length ?? 0),
       }
       const shell = renderShell(readFileSync(shellFile, 'utf8'), shellOptions)
       // In development the shell is read on each request, so a rebuilt admin is picked up.
@@ -187,7 +192,7 @@ declare module '${SERVER}' {
 export { config }
 export const basePath = ${JSON.stringify(adminPath)}
 export const html = ${JSON.stringify(shell)}
-export const headers = ${JSON.stringify(SECURITY_HEADERS)}
+export const headers = ${JSON.stringify(securityHeaders([], rawConfig?.admin?.brand?.font))}
 export const hsts = ${JSON.stringify(STRICT_TRANSPORT_SECURITY)}
 export const reload = ${nuxt.options.dev ? JSON.stringify({ file: shellFile, options: shellOptions }) : 'null'}
 `
@@ -209,14 +214,15 @@ export const reload = ${nuxt.options.dev ? JSON.stringify({ file: shellFile, opt
     // Ship files the database adapter loads dynamically (e.g. libsql's native binary),
     // which Nitro's output tracing cannot find on its own.
     const traceInclude = [...(rawConfig?.db?.bundle?.traceInclude ?? [])]
-    // Admin modules (`admin.modules`, often added by plugins) are read from disk at runtime.
-    if (rawConfig) {
-      const withPlugins = await applyPlugins(rawConfig).catch(() => rawConfig)
-      for (const specifier of withPlugins?.admin?.modules ?? []) {
-        const file = resolveAdminModule(specifier, rootDir)
-        if (file) traceInclude.push(file)
-        else logger.warn(`Admin module "${specifier}" not found from ${rootDir}.`)
-      }
+    // Admin modules and stylesheets (`admin.modules`, `admin.css`, often added by plugins) are
+    // read from disk at runtime.
+    for (const specifier of [
+      ...(withPlugins?.admin?.modules ?? []),
+      ...(withPlugins?.admin?.css ?? []),
+    ]) {
+      const file = resolveAdminModule(specifier, rootDir)
+      if (file) traceInclude.push(file)
+      else logger.warn(`Admin module "${specifier}" not found from ${rootDir}.`)
     }
     if (traceInclude.length > 0) {
       const externals = nitro.externals ?? {}

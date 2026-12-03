@@ -1,9 +1,15 @@
 import { readFile, stat } from 'node:fs/promises'
 import { dirname, extname, join, normalize, posix, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { renderShell, SHELL_FILE, type ShellOptions, trimSlashes } from './shell.js'
+import {
+  renderShell,
+  SHELL_FILE,
+  type ShellBrand,
+  type ShellOptions,
+  trimSlashes,
+} from './shell.js'
 
-export { renderShell, SHELL_FILE, type ShellOptions } from './shell.js'
+export { renderShell, SHELL_FILE, type ShellBrand, type ShellOptions } from './shell.js'
 
 /** The shell's settings (not Studio mode: Studio serves the app itself), and where it comes from. */
 export interface AdminHandlerOptions extends Omit<ShellOptions, 'studio'> {
@@ -80,20 +86,44 @@ export const SECURITY_HEADERS: Readonly<Record<string, string>> = {
   'x-content-type-options': 'nosniff',
 }
 
-/** `SECURITY_HEADERS`, allowing requests to more origins too, e.g. a storage's upload API. */
-export function securityHeaders(connectSrc: readonly string[] = []): Record<string, string> {
-  // Origins only: nothing that could end the directive or add another.
-  const extra = [...new Set(connectSrc)].filter((origin) => /^https?:\/\/[^\s;,'"]+$/.test(origin))
-  const csp = SECURITY_HEADERS['content-security-policy'] as string
-  return extra.length
-    ? {
-        ...SECURITY_HEADERS,
-        'content-security-policy': csp.replace(
-          "connect-src 'self'",
-          `connect-src 'self' ${extra.join(' ')}`,
-        ),
-      }
-    : { ...SECURITY_HEADERS }
+/** Origins only: nothing that could end a CSP directive or add another. */
+const ORIGIN = /^https?:\/\/[^\s;,'"]+$/
+
+/**
+ * `SECURITY_HEADERS`, allowing more origins too: requests to a storage's upload API
+ * (`connectSrc`), and the font of `admin.brand.font` (its stylesheet's origin and `origins`).
+ */
+export function securityHeaders(
+  connectSrc: readonly string[] = [],
+  font?: ShellBrand['font'],
+): Record<string, string> {
+  const { style, font: fontSrc } = fontOrigins(font)
+  let csp = SECURITY_HEADERS['content-security-policy'] as string
+  const add = (directive: string, origins: readonly string[]) => {
+    const extra = [...new Set(origins)].filter((origin) => ORIGIN.test(origin))
+    if (extra.length) csp = csp.replace(directive, `${directive} ${extra.join(' ')}`)
+  }
+  add("connect-src 'self'", connectSrc)
+  add("style-src 'self' 'unsafe-inline'", style)
+  add("font-src 'self' data:", fontSrc)
+  return { ...SECURITY_HEADERS, 'content-security-policy': csp }
+}
+
+/**
+ * The origins a font of `admin.brand.font` loads from: its stylesheet's (an `https://` URL; a
+ * path is the site's own) and its files' (`origins`, and Google Fonts' file host for its CSS).
+ */
+export function fontOrigins(font: ShellBrand['font']): { style: string[]; font: string[] } {
+  if (!font) return { style: [], font: [] }
+  let style: string | undefined
+  try {
+    if (font.stylesheet?.startsWith('https://')) style = new URL(font.stylesheet).origin
+  } catch {
+    // Not a URL: config validation reports it.
+  }
+  const files = [...(font.origins ?? [])]
+  if (style === 'https://fonts.googleapis.com') files.push('https://fonts.gstatic.com')
+  return { style: style ? [style] : [], font: files }
 }
 
 /**
@@ -111,6 +141,8 @@ export interface AdminConfigLike {
     readonly locale: 'en' | 'th'
     readonly brand: NonNullable<AdminHandlerOptions['brand']>
     readonly messages?: AdminHandlerOptions['messages']
+    /** Stylesheets for the admin (`admin.css`), served by the API at `admin/ui/css/<n>.css`. */
+    readonly css?: readonly string[]
     readonly siteURL: string
   }
   readonly routes: { readonly api: string }
@@ -137,12 +169,19 @@ export function adminHandlerFor(
     brand: config.admin.brand,
     ...(config.admin.messages ? { messages: config.admin.messages } : {}),
     siteURL: config.admin.siteURL,
+    css: adminCssUrls(config.routes.api, config.admin.css?.length ?? 0),
     connectSrc: [
       ...(config.upload?.storage?.uploadOrigins ?? []),
       ...(config.upload?.privateStorage?.uploadOrigins ?? []),
     ],
     ...overrides,
   })
+}
+
+/** Where the API serves the `count` stylesheets of `admin.css`, linked in the shell. */
+export function adminCssUrls(apiPath: string, count: number): string[] {
+  const api = trimSlashes(apiPath)
+  return Array.from({ length: count }, (_, i) => `${api}/admin/ui/css/${i}.css`)
 }
 
 /** Without the admin UI (`admin.enabled: false`). */
@@ -176,7 +215,7 @@ export function createAdminHandler(options: AdminHandlerOptions = {}): AdminHand
 
   return async (request) => {
     const url = new URL(request.url)
-    const headers = new Headers(securityHeaders(options.connectSrc))
+    const headers = new Headers(securityHeaders(options.connectSrc, options.brand?.font))
     if (process.env.NODE_ENV === 'production')
       headers.set('strict-transport-security', STRICT_TRANSPORT_SECURITY)
     if (request.method !== 'GET' && request.method !== 'HEAD') {

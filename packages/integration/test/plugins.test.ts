@@ -23,6 +23,7 @@ const statsPlugin = (config: Config): Config => ({
   admin: {
     ...config.admin,
     modules: [...(config.admin?.modules ?? []), './admin/stats.js'],
+    css: [...(config.admin?.css ?? []), './admin/plugin.css'],
     // A page of its own, one for admins under Settings, one hidden by a failing check.
     pages: [
       { path: 'stats', label: { en: 'Stats', th: 'สถิติ' }, icon: 'bell', component: 'ecms-stats' },
@@ -87,7 +88,10 @@ const statsPlugin = (config: Config): Config => ({
 const config = defineConfig({
   secret: SECRET,
   db: db(),
-  admin: { modules: ['@easy-cms/missing-plugin/admin'] },
+  admin: {
+    modules: ['@easy-cms/missing-plugin/admin'],
+    css: ['./admin/theme.css', './admin/missing.css'],
+  },
   collections: [
     {
       slug: 'posts',
@@ -130,6 +134,8 @@ beforeAll(async () => {
     join(cwd, 'admin/stats.js'),
     "customElements.define('ecms-stats-panel', class extends HTMLElement {})\n",
   )
+  writeFileSync(join(cwd, 'admin/plugin.css'), ':root { --radius: 4px; }\n')
+  writeFileSync(join(cwd, 'admin/theme.css'), ':root { --brand: #aa3300; }\n')
   cms = await open(config, cwd)
   errors = []
   Object.assign(cms, { logger: { ...cms.logger, error: (m: string) => errors.push(m) } })
@@ -302,6 +308,37 @@ describe('admin components', () => {
     expect(cached.status).toBe(304)
     expect((await call('/admin/ui/modules/0.js', { headers })).status).toBe(404)
     expect((await call('/admin/ui/modules/..%2Fx.js', { headers })).status).toBe(404)
+  })
+})
+
+describe('admin stylesheets (#389)', () => {
+  it("puts the config's own after the plugins', and lists the ones that exist", async () => {
+    expect(cms.config.admin.css).toEqual([
+      './admin/plugin.css',
+      './admin/theme.css',
+      './admin/missing.css',
+    ])
+    const response = await call('/admin/ui/schema', { headers: await login() })
+    const schema = (await response.json()) as AdminSchema
+    expect(schema.css).toEqual(['/admin/ui/css/0.css', '/admin/ui/css/1.css'])
+    expect(errors.join('\n')).toContain('Admin stylesheet "./admin/missing.css" not found')
+  })
+
+  it('serves them before login too (the login page is themed), with an ETag', async () => {
+    const response = await call('/admin/ui/css/1.css')
+    expect(response.status).toBe(200)
+    expect(response.headers.get('content-type')).toBe('text/css; charset=utf-8')
+    expect(await response.text()).toBe(':root { --brand: #aa3300; }\n')
+    const etag = response.headers.get('etag') as string
+    const cached = await call('/admin/ui/css/1.css', { headers: { 'if-none-match': etag } })
+    expect(cached.status).toBe(304)
+    expect((await call('/admin/ui/css/2.css')).status).toBe(404)
+    expect((await call('/admin/ui/css/9.css')).status).toBe(404)
+    expect((await call('/admin/ui/css/0.js')).status).toBe(404)
+    expect((await call('/admin/ui/css/..%2Fx.css')).status).toBe(404)
+    // Only under admin/ui, like the admin's other routes.
+    expect((await call('/admin/css/0.css')).status).toBe(404)
+    expect((await call('/admin/ui/css/0.css', { method: 'POST' })).status).toBe(405)
   })
 })
 

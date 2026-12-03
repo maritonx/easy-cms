@@ -133,9 +133,13 @@ async function tracedFiles(root: string, configPath: string | undefined): Promis
     try {
       const config = await importConfig(file)
       for (const path of config?.db?.bundle?.traceInclude ?? []) files.push(toGlob(path))
-      // Admin modules (`admin.modules`, often added by plugins) are read from disk at runtime.
+      // Admin modules and stylesheets (`admin.modules`, `admin.css`, often added by plugins) are
+      // read from disk at runtime.
       const withPlugins = config ? await applyPlugins(config).catch(() => config) : undefined
-      for (const specifier of withPlugins?.admin?.modules ?? []) {
+      for (const specifier of [
+        ...(withPlugins?.admin?.modules ?? []),
+        ...(withPlugins?.admin?.css ?? []),
+      ]) {
         const module = resolveAdminModule(specifier, root)
         if (module) files.push(toGlob(module), ...packageLink(specifier, module, root).map(toGlob))
         else console.warn(`[easy-cms] Admin module "${specifier}" not found from ${root}.`)

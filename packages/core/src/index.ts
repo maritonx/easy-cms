@@ -152,6 +152,7 @@ export type {
 export {
   ADMIN_ICONS,
   type AdminBrand,
+  type AdminFont,
   type AdminIcon,
   type Config,
   defineConfig,

@@ -220,6 +220,101 @@ describe('without the trailing slash redirect', () => {
   })
 })
 
+describe('theme (#389)', () => {
+  const ICON =
+    '<link rel="icon" href="data:image/svg+xml,%3Csvg%3E%3Crect fill=\'%232f6f5e\'/%3E%3C/svg%3E" />'
+  const source = `<head><title>Easy CMS</title>${ICON}<link rel="stylesheet" href="./assets/app.css"></head>`
+
+  it("adds the font's origins to the CSP, Google Fonts' file host by itself", () => {
+    const csp = (h: Record<string, string>) => h['content-security-policy'] ?? ''
+    const google = csp(
+      securityHeaders([], {
+        family: 'IBM Plex Sans Thai',
+        stylesheet: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai',
+      }),
+    )
+    expect(google).toContain("style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;")
+    expect(google).toContain("font-src 'self' data: https://fonts.gstatic.com;")
+    const bunny = csp(
+      securityHeaders(['https://upload.test'], {
+        family: 'Inter',
+        stylesheet: 'https://fonts.bunny.net/css?family=inter',
+        origins: ['https://fonts.bunny.net'],
+      }),
+    )
+    expect(bunny).toContain("style-src 'self' 'unsafe-inline' https://fonts.bunny.net;")
+    expect(bunny).toContain("font-src 'self' data: https://fonts.bunny.net;")
+    expect(bunny).toContain("connect-src 'self' https://upload.test;")
+    // A stylesheet on the site itself, and nothing that could end a directive.
+    const own = csp(
+      securityHeaders([], {
+        family: 'Brand',
+        stylesheet: '/fonts.css',
+        origins: ["https://x.test; script-src 'unsafe-inline'"],
+      }),
+    )
+    expect(own).toContain("style-src 'self' 'unsafe-inline';")
+    expect(own).toContain("font-src 'self' data:;")
+    expect(own).not.toContain("script-src 'unsafe-inline'")
+  })
+
+  it("links the favicon, the font and admin.css after the app's own CSS", () => {
+    const html = renderShell(source, {
+      brand: {
+        favicon: '/favicon.png',
+        font: { family: 'Inter', stylesheet: 'https://fonts.bunny.net/css?family=inter&x="y"' },
+      },
+      css: ['/api/cms/admin/ui/css/0.css', '/api/cms/admin/ui/css/1.css'],
+    })
+    expect(html).toContain('<link rel="icon" type="image/png" href="/favicon.png">')
+    expect(html).not.toContain('%232f6f5e')
+    const app = html.indexOf('./assets/app.css')
+    const font = html.indexOf('https://fonts.bunny.net/css?family=inter&amp;x=&quot;y&quot;')
+    const first = html.indexOf(
+      '<link rel="stylesheet" href="/api/cms/admin/ui/css/0.css" data-ecms-css>',
+    )
+    const second = html.indexOf('/api/cms/admin/ui/css/1.css')
+    expect(app).toBeGreaterThan(-1)
+    expect(font).toBeGreaterThan(app)
+    expect(first).toBeGreaterThan(font)
+    expect(second).toBeGreaterThan(first)
+  })
+
+  it("draws the admin's icon in the brand's color, and leaves it alone without one", () => {
+    expect(renderShell(source, { brand: { color: '#aa3300' } })).toContain("fill='%23aa3300'")
+    const plain = renderShell(source, {})
+    expect(plain).toContain(ICON)
+    expect(plain).not.toContain('data-ecms-css')
+    // An icon of any other type: no `type` guessed.
+    expect(renderShell(source, { brand: { favicon: 'https://cdn.test/icon' } })).toContain(
+      '<link rel="icon" href="https://cdn.test/icon">',
+    )
+  })
+
+  it('links admin.css from a resolved config, and sends its CSP', async () => {
+    const handler = adminHandlerFor(
+      {
+        admin: {
+          path: '/cms',
+          locale: 'en',
+          brand: { font: { family: 'Inter', origins: ['https://fonts.bunny.net'] } },
+          siteURL: '',
+          css: ['./a.css', '@acme/theme/admin.css'],
+        },
+        routes: { api: '/api/content/' },
+      },
+      { appDir },
+    )
+    const res = await handler(new Request('http://x.test/cms/'))
+    const html = await res.text()
+    expect(html).toContain('href="/api/content/admin/ui/css/0.css" data-ecms-css')
+    expect(html).toContain('href="/api/content/admin/ui/css/1.css" data-ecms-css')
+    expect(res.headers.get('content-security-policy')).toContain(
+      "font-src 'self' data: https://fonts.bunny.net;",
+    )
+  })
+})
+
 describe('adminHandlerFor', () => {
   it('takes its paths, language and brand from a resolved config', async () => {
     const admin = adminHandlerFor(

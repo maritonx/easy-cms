@@ -333,24 +333,8 @@ function validateAdmin(config: Config, add: Add) {
     if (typeof options !== 'string' || !options.startsWith('/'))
       add('admin.switcher.options', 'must be a path under the API starting with "/"')
   }
-  const modules: unknown = admin.modules
-  if (modules !== undefined) {
-    if (!Array.isArray(modules)) {
-      add('admin.modules', 'must be an array', "e.g. modules: ['@easy-cms/plugin-seo/admin']")
-    } else {
-      for (const [i, module] of modules.entries()) {
-        if (typeof module !== 'string' || module.trim() === '') {
-          add(`admin.modules[${i}]`, 'must be a package export or a file path')
-        } else if (/^[a-z][a-z0-9+.-]*:/i.test(module) || module.startsWith('//')) {
-          add(
-            `admin.modules[${i}]`,
-            'must be a package export or a file path, not a URL',
-            "admin modules are served from your server, e.g. '@easy-cms/plugin-seo/admin'",
-          )
-        }
-      }
-    }
-  }
+  validateFiles('modules', admin.modules, "'@easy-cms/plugin-seo/admin'", add)
+  validateFiles('css', admin.css, "'./admin/theme.css'", add)
   validateMessages(admin.messages, add)
   const brand: unknown = admin.brand
   if (brand === undefined) return
@@ -375,6 +359,82 @@ function validateAdmin(config: Config, add: Add) {
   if (color !== undefined && (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))) {
     add('admin.brand.color', `must be a hex color like "#0f766e" (got ${JSON.stringify(color)})`)
   }
+  const { favicon, font } = brand as Record<string, unknown>
+  if (
+    favicon !== undefined &&
+    (typeof favicon !== 'string' || !/^(\/(?!\/)|https:\/\/|data:image\/)/.test(favicon))
+  ) {
+    add(
+      'admin.brand.favicon',
+      'must be a path starting with "/" or an https URL',
+      "e.g. favicon: '/favicon.svg'",
+    )
+  }
+  validateFont(font, add)
+}
+
+/** `admin.modules` and `admin.css`: files served from the project, never remote URLs. */
+function validateFiles(key: 'modules' | 'css', files: unknown, example: string, add: Add) {
+  if (files === undefined) return
+  if (!Array.isArray(files)) {
+    add(`admin.${key}`, 'must be an array', `e.g. ${key}: [${example}]`)
+    return
+  }
+  for (const [i, file] of files.entries()) {
+    if (typeof file !== 'string' || file.trim() === '') {
+      add(`admin.${key}[${i}]`, 'must be a package export or a file path')
+    } else if (/^[a-z][a-z0-9+.-]*:/i.test(file) || file.startsWith('//')) {
+      add(
+        `admin.${key}[${i}]`,
+        'must be a package export or a file path, not a URL',
+        `they are served from your server, e.g. ${example}`,
+      )
+    }
+  }
+}
+
+/** An origin for the CSP: `https://host[:port]`, nothing that could end the directive. */
+const FONT_ORIGIN = /^https:\/\/[a-z0-9.-]+(:\d+)?$/i
+
+/** `admin.brand.font`: a family name safe in CSS, a stylesheet and origins safe in the CSP. */
+function validateFont(font: unknown, add: Add) {
+  if (font === undefined) return
+  const example =
+    "e.g. font: { family: 'IBM Plex Sans Thai', stylesheet: 'https://fonts.googleapis.com/css2?family=…' }"
+  if (typeof font !== 'object' || font === null || Array.isArray(font)) {
+    add('admin.brand.font', 'must be an object', example)
+    return
+  }
+  const { family, stylesheet, origins } = font as Record<string, unknown>
+  if (typeof family !== 'string' || !/^[\p{L}\p{N} _-]+$/u.test(family) || family.trim() === '') {
+    add(
+      'admin.brand.font.family',
+      'must be a font name: letters, digits, spaces, - and _',
+      "e.g. family: 'IBM Plex Sans Thai'",
+    )
+  }
+  if (
+    stylesheet !== undefined &&
+    (typeof stylesheet !== 'string' || !/^(\/(?!\/)|https:\/\/)[^\s"'<>]*$/.test(stylesheet))
+  ) {
+    add(
+      'admin.brand.font.stylesheet',
+      'must be an https URL or a path starting with "/"',
+      "e.g. stylesheet: 'https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai&display=swap'",
+    )
+  }
+  if (origins === undefined) return
+  if (!Array.isArray(origins)) {
+    add('admin.brand.font.origins', 'must be an array', "e.g. origins: ['https://fonts.bunny.net']")
+    return
+  }
+  for (const [i, origin] of origins.entries())
+    if (typeof origin !== 'string' || !FONT_ORIGIN.test(origin))
+      add(
+        `admin.brand.font.origins[${i}]`,
+        'must be an https origin, without a path',
+        "e.g. 'https://fonts.bunny.net'",
+      )
 }
 
 /** `admin.messages`: languages of the admin, each a map of texts (the admin knows the keys). */

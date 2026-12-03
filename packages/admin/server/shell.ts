@@ -13,8 +13,13 @@ export interface ShellOptions {
   readonly apiPath?: string
   /** Default UI language before the user picks one. Default `en`. */
   readonly locale?: 'en' | 'th'
-  /** Name, logo and main color shown in the admin (`admin.brand` in the config). */
-  readonly brand?: { readonly name?: string; readonly logo?: string; readonly color?: string }
+  /** Name, logo, main color, font and favicon of the admin (`admin.brand` in the config). */
+  readonly brand?: ShellBrand
+  /**
+   * Stylesheets linked after the admin's own (`admin.css`), as URLs, e.g.
+   * `/api/cms/admin/ui/css/0.css`. `adminHandlerFor` fills it in.
+   */
+  readonly css?: readonly string[]
   /** The config's own texts by language (`admin.messages`), e.g. for the login page. */
   readonly messages?: { readonly [locale: string]: Readonly<Record<string, string>> }
   /** The public site, for the "View site" link (`admin.siteURL`). Empty: no link. */
@@ -25,6 +30,19 @@ export interface ShellOptions {
    * Studio's Service Worker signs every request in.
    */
   readonly studio?: { readonly origin: string }
+}
+
+/** `admin.brand`: what the shell and the app read of it. */
+export interface ShellBrand {
+  readonly name?: string
+  readonly logo?: string
+  readonly color?: string
+  readonly font?: {
+    readonly family: string
+    readonly stylesheet?: string
+    readonly origins?: readonly string[]
+  }
+  readonly favicon?: string
 }
 
 const escapeText = (value: string) =>
@@ -57,11 +75,53 @@ export function renderShell(source: string, options: ShellOptions = {}): string 
   })
   // The tab's title before the app runs: the brand's, not "Easy CMS" (ADR-0078).
   const name = options.brand?.name?.trim()
-  const titled = name
+  let html = name
     ? source.replace(/<title>[^<]*<\/title>/, `<title>${escapeText(name)}</title>`)
     : source
-  return titled.replace(
+  // The tab's icon: the brand's, or the admin's own in the brand's color.
+  const icon = faviconLink(html, options.brand)
+  if (icon) {
+    const link = /<link rel="icon"[^>]*>/
+    html = link.test(html)
+      ? html.replace(link, () => icon)
+      : html.replace('</head>', `  ${icon}\n  </head>`)
+  }
+  // The font's stylesheet and `admin.css`, after the app's own CSS so they win.
+  const stylesheet = options.brand?.font?.stylesheet
+  const links = [
+    ...(stylesheet ? [`<link rel="stylesheet" href="${escapeAttr(stylesheet)}">`] : []),
+    ...(options.css ?? []).map(
+      (href) => `<link rel="stylesheet" href="${escapeAttr(href)}" data-ecms-css>`,
+    ),
+  ].map((link) => `  ${link}\n  `)
+  if (links.length) html = html.replace('</head>', () => `${links.join('')}</head>`)
+  return html.replace(
     '<head>',
     `<head>\n    <base href="${escapeAttr(`${basePath}/`)}">\n    <meta name="easy-cms" content="${escapeAttr(settings)}">`,
   )
+}
+
+const ICON_TYPES: Record<string, string> = {
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  ico: 'image/x-icon',
+}
+
+/** The shell's default icon is drawn in this color; `admin.brand.color` replaces it. */
+const ICON_COLOR = '%232f6f5e'
+
+/** The `<link rel="icon">` for the brand, `undefined` to keep the shell's. */
+function faviconLink(html: string, brand: ShellBrand | undefined): string | undefined {
+  const favicon = brand?.favicon
+  if (favicon) {
+    const extension = /\.([a-z]+)(?:[?#].*)?$/i.exec(favicon)?.[1]?.toLowerCase()
+    const type = extension ? ICON_TYPES[extension] : undefined
+    return `<link rel="icon"${type ? ` type="${type}"` : ''} href="${escapeAttr(favicon)}">`
+  }
+  const color = brand?.color
+  if (!color || !/^#[0-9a-f]{6}$/i.test(color)) return undefined
+  const current = /<link rel="icon"[^>]*>/.exec(html)?.[0]
+  return current?.includes(ICON_COLOR)
+    ? current.replace(ICON_COLOR, `%23${color.slice(1)}`)
+    : undefined
 }
