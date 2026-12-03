@@ -335,8 +335,9 @@ describe('collections (FR-REST-01..04)', () => {
     expect(res.status).toBe(400)
     expect(res.json.errors).toEqual(
       expect.arrayContaining([
-        { message: 'is required', field: 'title', code: 'VALIDATION_ERROR' },
-        { message: 'must be a number', field: 'views', code: 'VALIDATION_ERROR' },
+        // `rule`: which check failed, for a client to say it in its own language.
+        { message: 'is required', field: 'title', code: 'VALIDATION_ERROR', rule: 'required' },
+        { message: 'must be a number', field: 'views', code: 'VALIDATION_ERROR', rule: 'number' },
       ]),
     )
   })

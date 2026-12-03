@@ -150,7 +150,7 @@ error อยู่ใน `errors` พร้อมรหัสใน `extensions.
 | `UNAUTHORIZED` | ยังไม่ล็อกอินในที่ที่ต้องล็อกอิน |
 | `FORBIDDEN` | ไม่มีสิทธิ์ |
 | `NOT_FOUND` | ไม่มีเอกสารนั้น (ตอนแก้หรือลบ) |
-| `VALIDATION_ERROR` | ข้อมูลไม่ถูกต้อง `extensions.fields` บอกปัญหาของแต่ละ field |
+| `VALIDATION_ERROR` | ข้อมูลไม่ถูกต้อง `extensions.fields` บอกปัญหาของแต่ละ field พร้อม `rule` และ `params` [เหมือน REST](./rest-api#errors) |
 | `BAD_USER_INPUT` | argument ผิดหรือ request ผิดรูป เช่น `limit: 500` |
 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `TOO_MANY_REQUESTS` | เหมือน REST |
 | `QUERY_TOO_DEEP`, `QUERY_TOO_LARGE` | เกิน[ขีดจำกัด](#limits) |

@@ -185,26 +185,30 @@ test('list actions and components in the list’s and edit page’s headers (#50
   const headers = { 'x-csrf-token': me.csrfToken, origin: new URL(page.url()).origin }
   const token = `hdr${Date.now()}`
   const ids: number[] = []
-  for (const [n, status] of [
-    [1, 'draft'],
-    [2, 'draft'],
-    [3, 'published'],
+  const daysAgo = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+  for (const [n, status, days] of [
+    [1, 'draft', 3],
+    [2, 'draft', 20],
+    [3, 'published', 60],
   ] as const) {
     const created = await page.request.post('/api/cms/posts', {
       headers,
-      data: { title: `${token} post ${n}`, status },
+      data: { title: `${token} post ${n}`, status, publishedAt: daysAgo(days) },
     })
     expect(created.ok()).toBe(true)
     ids.push(((await created.json()) as { id: number }).id)
   }
 
-  // Above the list: a status filter of its own, which keeps the search and shows in the filter.
+  // Above the list: a filter of its own (published lately), which keeps the search and shows in
+  // the filter.
   await page.goto(`/admin/collections/posts?q=${token}`)
   const header = page.locator('[data-ecms="list-header"]')
-  await header.getByRole('button', { name: 'Drafts' }).click()
-  await expect(page).toHaveURL(/where\[and\]\[0\]\[status\]\[equals\]=draft/)
+  await header.getByRole('button', { name: 'Last 7 days' }).click()
+  await expect(page.locator('tbody tr')).toHaveCount(1)
+  await header.getByRole('button', { name: 'Last 30 days' }).click()
+  await expect(page).toHaveURL(/where\[and\]\[0\]\[publishedAt\]\[gte\]=/)
   await expect(page).toHaveURL(new RegExp(`q=${token}`))
-  await expect(header.getByRole('button', { name: 'Drafts' })).toHaveAttribute(
+  await expect(header.getByRole('button', { name: 'Last 30 days' })).toHaveAttribute(
     'aria-pressed',
     'true',
   )
@@ -214,7 +218,7 @@ test('list actions and components in the list’s and edit page’s headers (#50
   // A list action runs on the list as filtered.
   await page.locator('[data-ecms="page-header"]').getByRole('button', { name: 'Summarize' }).click()
   await expect(page.getByRole('status')).toHaveText('2 posts in this list, 0 published')
-  await header.getByRole('button', { name: 'All' }).click()
+  await header.getByRole('button', { name: 'Any time' }).click()
   await expect(page.locator('tbody tr')).toHaveCount(3)
   await page.locator('[data-ecms="page-header"]').getByRole('button', { name: 'Summarize' }).click()
   await expect(page.getByRole('status')).toHaveText('3 posts in this list, 1 published')
@@ -222,20 +226,30 @@ test('list actions and components in the list’s and edit page’s headers (#50
   await page.setViewportSize({ width: 390, height: 800 })
   const pageHeader = page.locator('[data-ecms="page-header"]')
   await expect(pageHeader.getByRole('button', { name: 'Summarize' })).toBeHidden()
-  await pageHeader.getByRole('button', { name: 'More' }).click()
-  await expect(pageHeader.getByRole('menuitem', { name: 'Summarize' })).toBeVisible()
+  const more = pageHeader.getByRole('button', { name: 'More' })
+  await more.click()
+  // The menu takes the focus, stays on the screen, and Escape closes it back on More.
+  const summarize = pageHeader.getByRole('menuitem', { name: 'Summarize' })
+  await expect(summarize).toBeFocused()
+  const box = await pageHeader.getByRole('menu').boundingBox()
+  expect(box?.x ?? -1).toBeGreaterThanOrEqual(0)
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(390)
   await page.keyboard.press('Escape')
+  await expect(pageHeader.getByRole('menu')).toHaveCount(0)
+  await expect(more).toBeFocused()
   await page.setViewportSize({ width: 1280, height: 720 })
 
   // Beside Save: a component that sets a field of the form.
   await page.goto(`/admin/collections/posts/${ids[0]}`)
   const publishedAt = page.getByLabel('Published at')
-  await expect(publishedAt).toHaveValue('')
+  // Three days ago (made above), then now.
+  await expect(publishedAt).not.toHaveValue('')
+  const before = await publishedAt.inputValue()
   await page
     .locator('[data-ecms="edit-header"]')
     .getByRole('button', { name: 'Publish date: now' })
     .click()
-  await expect(publishedAt).not.toHaveValue('')
+  await expect(publishedAt).not.toHaveValue(before)
   await shot(page, 'edit-header')
   // The later list tests count the posts.
   for (const id of ids)
@@ -341,11 +355,13 @@ test('a form of your own in place of the edit page’s (#390)', async ({ page })
   await expect(own.getByLabel('Email')).toBeFocused()
   await shot(page, 'edit-component')
 
-  // The message about the errors sits over Save.
-  await page.locator('.toast').getByRole('button', { name: 'Dismiss' }).click()
+  // The message about the errors leaves Save free: it shows at the top centre.
+  const message = await page.locator('.toast').boundingBox()
+  const save = await page.getByRole('button', { name: 'Save' }).boundingBox()
+  expect(message && save && message.x + message.width <= save.x).toBe(true)
   await own.getByLabel('Email').fill('hello@example.com')
   await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('status')).toHaveText('Saved')
+  await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
   await expect(own.getByLabel('Email')).toHaveAttribute('aria-invalid', 'false')
   const saved = (await (await page.request.get('/api/cms/globals/contact')).json()) as {
     email: string

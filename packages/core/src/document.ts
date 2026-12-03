@@ -1,6 +1,6 @@
 import type { ID } from './access.js'
 import { matchesCondition } from './conditions.js'
-import type { FieldError } from './errors.js'
+import type { FieldError, ValidationRule } from './errors.js'
 import {
   type BlocksField,
   type Field,
@@ -234,7 +234,8 @@ export async function validateFields(
   for (const field of fields) {
     const path = prefix + field.name
     const raw = input[field.name]
-    const fail = (message: string) => errors.push({ field: path, message })
+    const fail: Fail = (message, rule, params) =>
+      errors.push(fieldError(path, message, rule, params))
     // A field the admin hides (`admin.condition`) isn't required.
     const condition = field.admin?.condition
     const skipRequired =
@@ -273,10 +274,11 @@ export async function validateFields(
       for (const locale of localization.locales) {
         const own = locale === written
         const localePath = own ? path : `${path}.${locale}`
-        const failLocale = (message: string) => errors.push({ field: localePath, message })
+        const failLocale: Fail = (message, rule, params) =>
+          errors.push(fieldError(localePath, message, rule, params))
         const value = map[locale]
         if (isEmpty(value) || (Array.isArray(value) && value.length === 0)) {
-          if (own && field.required && !skipRequired) failLocale('is required')
+          if (own && field.required && !skipRequired) failLocale('is required', 'required')
           out[locale] = hasRows(field) || isHasMany(field) ? [] : null
           if (own && !field.required) await runCustom(field, null, options, failLocale)
           continue
@@ -299,10 +301,12 @@ export async function validateFields(
     }
 
     if (isEmpty(raw) || (Array.isArray(raw) && raw.length === 0)) {
-      if (field.required && !skipRequired) fail('is required')
+      if (field.required && !skipRequired) fail('is required', 'required')
       // An empty list is short of `minRows` too (drafts may be incomplete).
       else if (!skipRequired && 'minRows' in field && field.minRows)
-        fail(`must have at least ${itemsOf(field, field.minRows)}`)
+        fail(`must have at least ${itemsOf(field, field.minRows)}`, 'minItems', {
+          min: field.minRows,
+        })
       data[field.name] = hasRows(field) || isHasMany(field) ? [] : null
       if (!field.required) await runCustom(field, null, options, fail)
       continue
@@ -317,12 +321,7 @@ export async function validateFields(
   return { data, errors, references }
 }
 
-async function runCustom(
-  field: Field,
-  value: unknown,
-  options: ValidateOptions,
-  fail: (m: string) => void,
-) {
+async function runCustom(field: Field, value: unknown, options: ValidateOptions, fail: Fail) {
   if (!field.validate) return
   const validate = field.validate as (
     value: unknown,
@@ -333,12 +332,28 @@ async function runCustom(
 }
 
 /** Returns the normalized value, or `undefined` after reporting an error. */
+/** Reports an error at the field; `rule` and `params` name a built-in check (see `ValidationRule`). */
+type Fail = (message: string, rule?: ValidationRule, params?: Record<string, number>) => void
+
+/** An error at `field`, with its rule when there is one. */
+const fieldError = (
+  field: string,
+  message: string,
+  rule?: ValidationRule,
+  params?: Record<string, number>,
+): FieldError => ({
+  field,
+  message,
+  ...(rule ? { rule } : {}),
+  ...(params ? { params } : {}),
+})
+
 async function normalizeValue(
   field: Field,
   raw: unknown,
   path: string,
   options: ValidateOptions,
-  fail: (message: string) => void,
+  fail: Fail,
   errors: FieldError[],
   references: Reference[],
 ): Promise<unknown> {
@@ -349,21 +364,28 @@ async function normalizeValue(
       if (typeof raw !== 'string') return fail('must be a string')
       if (field.type !== 'slug') {
         if (field.minLength !== undefined && raw.length < field.minLength)
-          return fail(`must be at least ${field.minLength} characters`)
+          return fail(`must be at least ${field.minLength} characters`, 'minLength', {
+            min: field.minLength,
+          })
         if (field.maxLength !== undefined && raw.length > field.maxLength)
-          return fail(`must be at most ${field.maxLength} characters`)
+          return fail(`must be at most ${field.maxLength} characters`, 'maxLength', {
+            max: field.maxLength,
+          })
       }
       return raw
     }
     case 'email': {
-      if (typeof raw !== 'string' || !isEmail(raw)) return fail('must be a valid email address')
+      if (typeof raw !== 'string' || !isEmail(raw))
+        return fail('must be a valid email address', 'email')
       return raw.trim().toLowerCase()
     }
     case 'number': {
       const n = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw
-      if (typeof n !== 'number' || !Number.isFinite(n)) return fail('must be a number')
-      if (field.min !== undefined && n < field.min) return fail(`must be at least ${field.min}`)
-      if (field.max !== undefined && n > field.max) return fail(`must be at most ${field.max}`)
+      if (typeof n !== 'number' || !Number.isFinite(n)) return fail('must be a number', 'number')
+      if (field.min !== undefined && n < field.min)
+        return fail(`must be at least ${field.min}`, 'min', { min: field.min })
+      if (field.max !== undefined && n > field.max)
+        return fail(`must be at most ${field.max}`, 'max', { max: field.max })
       return n
     }
     case 'boolean':
@@ -371,7 +393,7 @@ async function normalizeValue(
       return raw
     case 'date': {
       const date = raw instanceof Date ? raw : typeof raw === 'string' ? new Date(raw) : undefined
-      if (!date || Number.isNaN(date.getTime())) return fail('must be a valid date')
+      if (!date || Number.isNaN(date.getTime())) return fail('must be a valid date', 'date')
       return date.toISOString()
     }
     case 'select':
@@ -432,9 +454,13 @@ async function normalizeValue(
       if (!Array.isArray(values))
         return fail(poly ? 'must be an array of { relationTo, value }' : 'must be an array of ids')
       if (many && field.minRows !== undefined && values.length < field.minRows)
-        return fail(`must have at least ${itemsOf(field, field.minRows)}`)
+        return fail(`must have at least ${itemsOf(field, field.minRows)}`, 'minItems', {
+          min: field.minRows,
+        })
       if (many && field.maxRows !== undefined && values.length > field.maxRows)
-        return fail(`must have at most ${itemsOf(field, field.maxRows)}`)
+        return fail(`must have at most ${itemsOf(field, field.maxRows)}`, 'maxItems', {
+          max: field.maxRows,
+        })
       const out: unknown[] = []
       for (const item of values) {
         // Several collections (#327): `{ relationTo, value }`, the value an id or a document.
@@ -471,9 +497,9 @@ async function normalizeValue(
     case 'array': {
       if (!Array.isArray(raw)) return fail('must be an array')
       if (field.minRows !== undefined && raw.length < field.minRows)
-        return fail(`must have at least ${field.minRows} rows`)
+        return fail(`must have at least ${field.minRows} rows`, 'minItems', { min: field.minRows })
       if (field.maxRows !== undefined && raw.length > field.maxRows)
-        return fail(`must have at most ${field.maxRows} rows`)
+        return fail(`must have at most ${field.maxRows} rows`, 'maxItems', { max: field.maxRows })
       const rows: Data[] = []
       for (const [i, row] of raw.entries()) {
         if (!isPlainObject(row)) {
@@ -500,15 +526,15 @@ async function normalizeBlocks(
   raw: unknown,
   path: string,
   options: ValidateOptions,
-  fail: (message: string) => void,
+  fail: Fail,
   errors: FieldError[],
   references: Reference[],
 ): Promise<unknown> {
   if (!Array.isArray(raw)) return fail('must be an array of blocks')
   if (field.minRows !== undefined && raw.length < field.minRows)
-    return fail(`must have at least ${field.minRows} blocks`)
+    return fail(`must have at least ${field.minRows} blocks`, 'minItems', { min: field.minRows })
   if (field.maxRows !== undefined && raw.length > field.maxRows)
-    return fail(`must have at most ${field.maxRows} blocks`)
+    return fail(`must have at most ${field.maxRows} blocks`, 'maxItems', { max: field.maxRows })
   const rows: Data[] = []
   for (const [i, row] of raw.entries()) {
     const fields = rowFields(field, row)
@@ -528,13 +554,13 @@ async function normalizeBlocks(
   return rows
 }
 
-function normalizeSelect(field: SelectField, raw: unknown, fail: (m: string) => void): unknown {
+function normalizeSelect(field: SelectField, raw: unknown, fail: Fail): unknown {
   const allowed = field.options.map((o) => (typeof o === 'string' ? o : o.value))
   const values = field.hasMany ? raw : [raw]
   if (!Array.isArray(values)) return fail('must be an array')
   for (const v of values) {
     if (typeof v !== 'string' || !allowed.includes(v))
-      return fail(`must be one of: ${allowed.join(', ')}`)
+      return fail(`must be one of: ${allowed.join(', ')}`, 'option')
   }
   return field.hasMany ? [...new Set(values as string[])] : values[0]
 }

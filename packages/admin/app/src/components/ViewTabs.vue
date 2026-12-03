@@ -115,7 +115,8 @@ function act(run: () => void) {
           <Check :size="14" aria-hidden="true" />
           {{ t('views.update') }}
         </button>
-        <button type="button" class="btn btn-sm" :class="{ 'btn-primary': !activeTab?.editable }" :disabled="busy" @click="startNaming('new')">
+        <!-- Outlined: the page's own button (New) is its one filled button. -->
+        <button type="button" class="btn btn-sm" :disabled="busy" @click="startNaming('new')">
           {{ t(activeTab ? 'views.saveAsNew' : 'views.save') }}
         </button>
       </template>

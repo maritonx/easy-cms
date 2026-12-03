@@ -485,7 +485,11 @@ export interface ListAction {
   readonly fields?: readonly (Field & { readonly type: ActionFieldType })[]
   /** Asked before running (a form counts as asking). `danger` makes the button red. */
   readonly confirm?: boolean | { readonly text?: Label; readonly danger?: boolean }
-  /** A filled button; the others are outlined, and after two they go in a "More" menu. */
+  /**
+   * A filled button; the others are outlined, and after two they go in a "More" menu. The list's
+   * New button is filled already: keep this for a collection without one (no `create`), so the
+   * page has a single main button.
+   */
   readonly primary?: boolean
   /**
    * Runs once. `where` is the list's filter when it was pressed (`{}` for none): the documents the

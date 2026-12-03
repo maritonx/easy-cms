@@ -118,10 +118,10 @@ export default defineConfig({
         ownerField: 'author',
         // An editorial calendar: posts by publish date, coloured by category.
         calendar: { start: 'publishedAt', color: 'category' },
-        // Headers of their own (admin/list-tools.js): a status filter above the list, and
+        // Headers of their own (admin/list-tools.js): "published lately" above the list, and
         // "Publish date: now" beside Save. Cards: a way of showing the list beside the table.
         list: {
-          header: ['ecms-post-status-filter'],
+          header: ['ecms-post-recent-filter'],
           layouts: [
             {
               name: 'cards',
@@ -139,7 +139,6 @@ export default defineConfig({
         {
           name: 'summarize',
           label: { en: 'Summarize', th: 'สรุป' },
-          primary: true,
           default: 'editors',
           run: async ({ cms, user, where }) => {
             // What the list shows: drafts too, as far as this user may read.
