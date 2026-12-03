@@ -202,6 +202,7 @@ export {
   TooManyRequestsError,
   UnauthorizedError,
   ValidationError,
+  type ValidationRule,
 } from './errors.js'
 export {
   defineFieldType,

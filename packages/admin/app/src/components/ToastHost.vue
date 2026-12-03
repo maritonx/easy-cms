@@ -37,14 +37,19 @@ watch(
 </template>
 
 <style scoped>
+/*
+ * Top centre: pages keep their main buttons (Save, New) at the top right, and an error stays
+ * until the next action, so a message there would cover the button that retries.
+ */
 .toast-region {
   position: fixed;
   top: 1rem;
-  right: 1rem;
+  left: 50%;
   z-index: 60;
   display: flex;
   flex-direction: column;
-  align-items: flex-end;
+  align-items: center;
+  transform: translateX(-50%);
   pointer-events: none;
 }
 .toast {
