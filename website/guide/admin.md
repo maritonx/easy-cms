@@ -165,6 +165,9 @@ changes how the page looks; the data stays as the fields say.
 - The [SEO plugin](./seo) puts its fields in an **SEO** tab of their own (`tab: false` to keep them
   below the other fields).
 
+To draw the form yourself instead, e.g. as a wizard, set `admin.edit.component`:
+[in place of the form](./plugins#edit-component).
+
 ### Conditions
 
 `admin.condition` shows a field only when the fields beside it match:

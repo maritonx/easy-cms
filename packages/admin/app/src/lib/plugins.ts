@@ -59,6 +59,8 @@ export interface ElementContext {
   totalPages: number | null | undefined
   selection: (string | number)[] | undefined
   loading: boolean | undefined
+  /** In place of the edit page's form (`admin.edit.component`): a field's path → its error. */
+  errors: Record<string, string> | undefined
 }
 
 /** What a layout of the list (`admin.list.layouts`, #387) is given besides its query. */

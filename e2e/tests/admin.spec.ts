@@ -317,6 +317,45 @@ test('a layout of the list of your own: cards in place of the table (#387)', asy
     expect((await page.request.delete(`/api/cms/posts/${id}`, { headers })).ok()).toBe(true)
 })
 
+test('a form of your own in place of the edit page’s (#390)', async ({ page }) => {
+  test.skip(!standalone(), 'The standalone example has the Contact form')
+  await english(page)
+  await login(page, ADMIN)
+  await fromMenu(page, 'Settings', 'Contact')
+  const own = page.locator('[data-ecms="edit-component"]')
+  await expect(own.getByLabel('Opening hours')).toBeVisible()
+  // The admin draws no field of its own in the main form; the side column's field stays.
+  await expect(page.getByLabel('Email')).toHaveCount(1)
+  await expect(
+    page.locator('[data-ecms="edit-sidebar"]').getByLabel('Note for editors'),
+  ).toBeVisible()
+
+  // A save's errors reach the component by path, and the summary lists them.
+  await own.getByLabel('Email').fill('not an email')
+  await own.getByLabel('Phone').fill('02 123 4567')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(own.getByLabel('Email')).toHaveAttribute('aria-invalid', 'true')
+  await expect(own.locator('#field-email-error')).not.toBeEmpty()
+  // The summary's link goes to the component's input (`id="field-email"`).
+  await page.locator('.error-summary').getByRole('link', { name: 'Email' }).click()
+  await expect(own.getByLabel('Email')).toBeFocused()
+  await shot(page, 'edit-component')
+
+  // The message about the errors sits over Save.
+  await page.locator('.toast').getByRole('button', { name: 'Dismiss' }).click()
+  await own.getByLabel('Email').fill('hello@example.com')
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('status')).toHaveText('Saved')
+  await expect(own.getByLabel('Email')).toHaveAttribute('aria-invalid', 'false')
+  const saved = (await (await page.request.get('/api/cms/globals/contact')).json()) as {
+    email: string
+    phone: string
+  }
+  expect([saved.email, saved.phone]).toEqual(['hello@example.com', '02 123 4567'])
+  await page.reload()
+  await expect(own.getByLabel('Phone')).toHaveValue('02 123 4567')
+})
+
 test.describe('logged in as admin', () => {
   test.beforeEach(async ({ page }) => {
     await english(page)

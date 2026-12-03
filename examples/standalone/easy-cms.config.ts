@@ -18,13 +18,19 @@ export default defineConfig({
   secret: process.env.EASY_CMS_SECRET ?? '',
   db: sqlite({ url: process.env.DATABASE_URL ?? 'file:./cms.db' }),
   // The admin menu: posts first; users are listed under Settings. `modules`: the admin's own
-  // components, here the reading time beside a post and the posts' headers.
-  // reading-time.js and list-tools.js are written by hand; admin/dist/components.js is built from the Svelte
-  // components in admin/components/ by `easy-cms build:admin`. `brand.font` and `css`: the
-  // admin's look (a Thai font from Google Fonts, and admin/theme.css).
+  // components, here the reading time beside a post, the posts' headers and cards, and the
+  // Contact form. reading-time.js, list-tools.js and contact-form.js are written by hand;
+  // admin/dist/components.js is built from the Svelte components in admin/components/ by
+  // `easy-cms build:admin`. `brand.font` and `css`: the admin's look (a Thai font from Google
+  // Fonts, and admin/theme.css).
   admin: {
     locale: 'th',
-    modules: ['./admin/reading-time.js', './admin/list-tools.js', './admin/dist/components.js'],
+    modules: [
+      './admin/reading-time.js',
+      './admin/list-tools.js',
+      './admin/contact-form.js',
+      './admin/dist/components.js',
+    ],
     css: ['./admin/theme.css'],
     brand: {
       font: {
@@ -298,6 +304,24 @@ export default defineConfig({
           localized: true,
         },
         { name: 'tagline', type: 'text', label: { en: 'Tagline', th: 'คำโปรย' }, localized: true },
+      ],
+    },
+    {
+      slug: 'contact',
+      label: { en: 'Contact', th: 'ช่องทางติดต่อ' },
+      // Its own form (admin/contact-form.js) in place of the admin's; the note stays beside it.
+      admin: { icon: 'mail', edit: { component: 'ecms-contact-form' } },
+      access: { read: () => true },
+      fields: [
+        { name: 'email', type: 'email', label: { en: 'Email', th: 'อีเมล' } },
+        { name: 'phone', type: 'text', label: { en: 'Phone', th: 'โทรศัพท์' } },
+        { name: 'hours', type: 'textarea', label: { en: 'Opening hours', th: 'เวลาทำการ' } },
+        {
+          name: 'note',
+          type: 'textarea',
+          label: { en: 'Note for editors', th: 'หมายเหตุสำหรับผู้แก้ไข' },
+          admin: { position: 'sidebar' },
+        },
       ],
     },
   ],

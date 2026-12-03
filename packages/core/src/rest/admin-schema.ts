@@ -246,6 +246,8 @@ export interface AdminCollection {
   noTable?: boolean
   /** Components in the edit page's header (`admin.edit.header`). */
   editHeader?: AdminComponentRef[]
+  /** A component in place of the edit page's form (`admin.edit.component`). */
+  editComponent?: AdminComponentRef
 }
 
 /** A way of showing the list (`admin.list.layouts`, #387), as the admin draws it. */
@@ -298,6 +300,8 @@ export interface AdminGlobal {
   layout?: AdminLayoutNode[]
   /** Components in the edit page's header (`admin.edit.header`). */
   editHeader?: AdminComponentRef[]
+  /** A component in place of the edit page's form (`admin.edit.component`). */
+  editComponent?: AdminComponentRef
   permissions: { read: boolean; update: boolean; publish: boolean }
 }
 
@@ -612,6 +616,8 @@ async function collection(
   if (config.admin?.sidebar?.length) result.sidebar = config.admin.sidebar.map(panelRef)
   if (config.admin?.edit?.header?.length)
     result.editHeader = config.admin.edit.header.map(componentRef)
+  if (config.admin?.edit?.component)
+    result.editComponent = componentRef(config.admin.edit.component)
   if (config.admin?.layout?.length) result.layout = layoutOf(config.admin.layout, fields)
   const badge = config.admin?.badge
   if (badge)
@@ -741,6 +747,8 @@ async function global(
   if (config.admin?.sidebar?.length) result.sidebar = config.admin.sidebar.map(panelRef)
   if (config.admin?.edit?.header?.length)
     result.editHeader = config.admin.edit.header.map(componentRef)
+  if (config.admin?.edit?.component)
+    result.editComponent = componentRef(config.admin.edit.component)
   if (config.admin?.layout?.length) result.layout = layoutOf(config.admin.layout, result.fields)
   return result
 }

@@ -295,8 +295,16 @@ onBeforeUnmount(() => {
           <button type="button" class="btn btn-sm btn-ghost" @click="localDraft.clear()">{{ t('form.draftDiscard') }}</button>
         </div>
         <ErrorSummary ref="summary" :errors="errors" :fields="global.fields" @go="goToError" />
+        <!-- Your own form (`admin.edit.component`, #390): the fields and the tabs. -->
+        <PluginElement
+          v-if="global.editComponent"
+          :component="global.editComponent"
+          :errors="errors"
+          :read-only="readOnly"
+          data-ecms="edit-component"
+        />
         <FieldLayout
-          v-if="global.layout"
+          v-else-if="global.layout"
           ref="layoutRef"
           v-model="form"
           :layout="global.layout"
