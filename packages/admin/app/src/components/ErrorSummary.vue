@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { AdminField } from '@easy-cms/core'
 import { computed, nextTick, ref } from 'vue'
+import { fieldInputId } from '../lib/error-target'
 import { label, t } from '../lib/i18n'
 
 /**
@@ -50,7 +51,7 @@ defineExpose({ focus })
     <strong>{{ t('form.errorSummary', { n: items.length }) }}</strong>
     <ul>
       <li v-for="item in items" :key="item.path">
-        <a :href="`#field-${item.path.replace(/[^\w-]/g, '-')}`" @click.prevent="emit('go', item.path)">{{ item.label }}</a>:
+        <a :href="`#${fieldInputId(item.path)}`" @click.prevent="emit('go', item.path)">{{ item.label }}</a>:
         {{ item.message }}
       </li>
     </ul>

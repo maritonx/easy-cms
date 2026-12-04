@@ -16,6 +16,7 @@ import FieldList from '../fields/FieldList.vue'
 import { ApiError, api } from '../lib/api'
 import { useComputedFields } from '../lib/computed'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
+import { focusError } from '../lib/error-target'
 import { snapshot, toFormValues } from '../lib/fields'
 import { formatDate, label, t } from '../lib/i18n'
 import { useDelayedLoading } from '../lib/loading'
@@ -57,11 +58,7 @@ const topPanels = computed(() => (global?.sidebar ?? []).filter((p) => p.positio
 const otherPanels = computed(() => (global?.sidebar ?? []).filter((p) => p.position !== 'top'))
 async function goToError(path: string) {
   await layoutRef.value?.reveal(path)
-  const target = document.getElementById(`field-${path.replace(/[^\w-]/g, '-')}`)
-  if (target) {
-    target.scrollIntoView({ block: 'center' })
-    target.focus({ preventScroll: true })
-  }
+  focusError(document, path)
 }
 // See EditView: with versions and drafts the published version stays live until published again.
 const separateDrafts = !!global?.drafts && !!global?.versions

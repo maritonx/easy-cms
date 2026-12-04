@@ -4,6 +4,7 @@ import { computed, onMounted, provide, ref, useId } from 'vue'
 import FieldList from '../fields/FieldList.vue'
 import { ApiError, api, type Doc } from '../lib/api'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
+import { focusError } from '../lib/error-target'
 import { initialValues, snapshot, titleOf, toFormValues } from '../lib/fields'
 import { label, singularize, t } from '../lib/i18n'
 import { useLiveDocument } from '../lib/live-document'
@@ -41,6 +42,10 @@ const collection = findCollection(props.slug)
 const isUsers = props.slug === 'users'
 const headingId = useId()
 const dialog = ref<HTMLDialogElement>()
+/** A link of the error summary: the input in this drawer (the page behind may have the same ids). */
+function goToError(path: string) {
+  if (dialog.value) focusError(dialog.value, path)
+}
 
 const form = ref<Record<string, unknown>>({})
 /** Beside your own form (`admin.edit.component`): the fields of the side column. */
@@ -289,7 +294,7 @@ onMounted(() => {
           <p v-if="!canSave" class="notice notice-warning">{{ t('edit.readOnly') }}</p>
           <!-- Your own form (`admin.edit.component`, #390), then the side column's fields. -->
           <template v-if="collection.editComponent">
-            <ErrorSummary :errors="errors" :fields="collection.fields" />
+            <ErrorSummary :errors="errors" :fields="collection.fields" @go="goToError" />
             <PluginElement :component="collection.editComponent" :errors="errors" :read-only="!canSave" data-ecms="edit-component" />
             <FieldList v-model="form" :fields="sideFields" :errors="errors" :read-only="!canSave" />
           </template>

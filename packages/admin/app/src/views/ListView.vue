@@ -113,6 +113,7 @@ import {
 } from '../lib/list-filters'
 import { leaveList, scrollFor } from '../lib/list-memory'
 import {
+  fetchPageInParts,
   knownPages,
   type ListTotal,
   PAGE_SIZES,
@@ -784,13 +785,16 @@ async function fetchDocs(
   /** Rows read again (live updates): their live versions and schedules are replaced. */
   refreshing?: ReadonlySet<string>,
 ): Promise<ListPage & { nextCursor: string | null }> {
-  const at =
-    cursor === undefined
-      ? `&page=${pageNumber}&count=false`
-      : `&cursor=${encodeURIComponent(cursor)}`
-  const found = await api<Omit<ListPage, 'page'> & { nextCursor?: string | null }>(
-    'GET',
-    `/${slug}${toQuery({ where, sort: sort.value, limit, depth: 0, draft: true })}${at}${localized ? '&locale=all' : ''}`,
+  // A layout's `limit` goes past what one request returns: then in parts.
+  const found = await fetchPageInParts(limit, pageNumber, cursor, (part) =>
+    api<Omit<ListPage, 'page'> & { nextCursor?: string | null }>(
+      'GET',
+      `/${slug}${toQuery({ where, sort: sort.value, limit: part.limit, depth: 0, draft: true })}${
+        'cursor' in part
+          ? `&cursor=${encodeURIComponent(part.cursor)}`
+          : `&page=${part.page}&count=false`
+      }${localized ? '&locale=all' : ''}`,
+    ),
   )
   let docs = found.docs
   if (localized && localization && collection) {

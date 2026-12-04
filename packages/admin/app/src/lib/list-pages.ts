@@ -109,3 +109,74 @@ export class PageCursors {
     this.cursors = new Map()
   }
 }
+
+/** The most documents one REST list request returns (`MAX_REST_LIMIT` in core). */
+export const REST_LIMIT = 100
+
+/** One request of a page loaded in parts: by number, or after a cursor. */
+export type PagePart = { limit: number; page: number } | { limit: number; cursor: string }
+
+/** What a REST list request returns that `fetchPageInParts` reads. */
+export interface PartPage<T> {
+  docs: T[]
+  hasNextPage: boolean
+  nextCursor?: string | null
+}
+
+/**
+ * The requests that read page `page` of `limit` documents by number, none over `REST_LIMIT`: each
+ * part starts where the one before ended, at a whole page of its own size.
+ */
+export function pageParts(limit: number, page: number): { limit: number; page: number }[] {
+  const end = page * limit
+  const parts: { limit: number; page: number }[] = []
+  for (let at = (page - 1) * limit; at < end; ) {
+    let size = Math.min(REST_LIMIT, end - at)
+    while (at % size !== 0) size--
+    parts.push({ limit: size, page: at / size + 1 })
+    at += size
+  }
+  return parts
+}
+
+/**
+ * A page of `limit` documents, read in requests of at most `REST_LIMIT` (a layout's `limit` goes up
+ * to 1000): after `cursor` by following each part's `nextCursor`, else by number (`pageParts`). It
+ * stops early when the documents run out. The page has the first part's fields, all the documents,
+ * and the last part's `hasNextPage` and `nextCursor`.
+ */
+export async function fetchPageInParts<T, P extends PartPage<T>>(
+  limit: number,
+  page: number,
+  cursor: string | undefined,
+  fetchPart: (part: PagePart) => Promise<P>,
+): Promise<P> {
+  if (limit <= REST_LIMIT)
+    return fetchPart(cursor === undefined ? { limit, page } : { limit, cursor })
+  const found: P[] = []
+  if (cursor === undefined) {
+    for (const part of pageParts(limit, page)) {
+      const got = await fetchPart(part)
+      found.push(got)
+      if (got.docs.length < part.limit || !got.hasNextPage) break
+    }
+  } else {
+    let after: string | null | undefined = cursor
+    for (let left = limit; left > 0 && typeof after === 'string'; ) {
+      const size = Math.min(REST_LIMIT, left)
+      const got = await fetchPart({ limit: size, cursor: after })
+      found.push(got)
+      left -= got.docs.length
+      if (got.docs.length < size || !got.hasNextPage) break
+      after = got.nextCursor
+    }
+  }
+  const first = found[0] as P
+  const last = found.at(-1) as P
+  return {
+    ...first,
+    docs: found.flatMap((part) => part.docs),
+    hasNextPage: last.hasNextPage,
+    nextCursor: last.nextCursor,
+  }
+}
