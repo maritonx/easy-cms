@@ -4,6 +4,7 @@ import { gunzipSync } from 'node:zlib'
 import {
   type AdminBackups,
   type AdminStatus,
+  type Config,
   createEasyCMS,
   createRestHandler,
   defineConfig,
@@ -11,9 +12,10 @@ import {
   silentLogger,
 } from '@easy-cms/core'
 import { decryptBackup } from '@easy-cms/core/internal'
+import { dropMemoryDatabase, memory } from '@easy-cms/db-memory'
 import { sqlite } from '@easy-cms/db-sqlite'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { db, open, SECRET, tempProject } from './helpers.js'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { DIALECT, db, open, SECRET, tempProject } from './helpers.js'
 
 /** Backups from the admin: SQLite copies itself; Postgres (PGlite here) goes through `sqlite`. */
 let cwd: string
@@ -93,6 +95,19 @@ describe('backups in the admin', () => {
         'สาม',
       ])
       expect(await restored.count('users')).toBe(2)
+      // The copy was made while its own record said "running": the restored database has it as
+      // done instead, so it doesn't show as running or block a new backup (409) for 30 minutes.
+      const own = await restored.db.findById({ collection: 'database-backups', id: backup.id })
+      expect(own).toMatchObject({ state: 'done', filename: backup.filename, error: null })
+      expect(own?.finishedAt).toEqual(expect.any(String))
+      const { docs: unfinished } = await restored.db.find({
+        collection: 'database-backups',
+        where: { state: { in: ['pending', 'running'] } },
+        sort: ['id'],
+        limit: 0,
+        page: 1,
+      })
+      expect(unfinished).toEqual([])
     } finally {
       await restored.destroy()
     }
@@ -185,6 +200,50 @@ describe('backups in the admin', () => {
     expect((await call('', 'GET', editor)).status).toBe(403)
     expect((await call('', 'POST', editor)).status).toBe(403)
     expect((await call(`/${done?.id}/download`, 'GET', {})).status).toBe(401)
+  })
+})
+
+describe('the scheduler on a long-running server', () => {
+  /** Whether a CMS started with `config` runs scheduled jobs on its own, a minute on. */
+  async function ticks(config: Config, cwd = tempProject()) {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const started = await createEasyCMS(config, { cwd, logger: silentLogger })
+      const runJobs = vi.spyOn(started, 'runJobs').mockResolvedValue({} as never)
+      vi.advanceTimersByTime(60_000)
+      await started.destroy()
+      return runJobs.mock.calls.length > 0
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+  const posts = [{ slug: 'posts', fields: [{ name: 'title', type: 'text' as const }] }]
+
+  it('starts when backups are the only scheduled thing in the config', async () => {
+    const config = defineConfig({
+      secret: SECRET,
+      db: db(),
+      backups: { frequency: 'daily', at: '03:00', keep: 7, sqlite },
+      collections: posts,
+    })
+    expect(await ticks(config)).toBe(true)
+  })
+
+  it.runIf(DIALECT === 'sqlite')(
+    'starts for a SQLite database without `backups`: admins set the schedule in Settings → Backups',
+    async () => {
+      expect(await ticks(defineConfig({ secret: SECRET, db: db(), collections: posts }))).toBe(true)
+    },
+  )
+
+  it("doesn't start when nothing is scheduled and the database can't make backups", async () => {
+    const cwd = tempProject()
+    const config = defineConfig({ secret: SECRET, db: memory({ name: cwd }), collections: posts })
+    try {
+      expect(await ticks(config, cwd)).toBe(false)
+    } finally {
+      await dropMemoryDatabase(cwd)
+    }
   })
 })
 

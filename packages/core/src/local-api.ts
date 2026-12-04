@@ -21,7 +21,7 @@ import { COMMON_PASSWORDS } from './auth/common-passwords.js'
 import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from './auth/password.js'
 import { SignInProviders } from './auth/sign-in-providers.js'
 import { secretsOf, signedWith, signPreviewToken, verifyPreviewToken } from './auth/tokens.js'
-import { runDueBackups } from './backups.js'
+import { backupUnavailable, runDueBackups } from './backups.js'
 import {
   EMAIL_DELIVERIES,
   EMAIL_LOG,
@@ -419,7 +419,11 @@ export async function createEasyCMS<const C extends Config>(
     resolved.jobs.length > 0 ||
     resolved.outbox === true ||
     // Pruning old realtime events.
-    resolved.collections.some((c) => c.slug === REALTIME_EVENTS)
+    resolved.collections.some((c) => c.slug === REALTIME_EVENTS) ||
+    // Whenever this database can make backups, not only with `backups.frequency`: an admin can set
+    // the schedule in Settings → Backups, and jobs also finish backups a stopped process left,
+    // mark interrupted ones failed and send failed copies to destinations again.
+    backupUnavailable(cms as unknown as EasyCMS) === null
   if (realtimeWithoutTransactions(resolved, db))
     logger.warn(
       `Realtime: "${resolved.db.name}" can't write events in the save's transaction; they are written right after it, so a crash in between loses one.`,

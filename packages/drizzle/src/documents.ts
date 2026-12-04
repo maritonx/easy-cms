@@ -1,5 +1,5 @@
 import type { ID, RawDocument } from '@easy-cms/core'
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm'
+import { and, asc, eq, getTableName, inArray, type SQL, sql } from 'drizzle-orm'
 import type { AnyColumn, DrizzleDb } from './dialect.js'
 import type { ChildModel, TableModel } from './schema.js'
 
@@ -253,6 +253,27 @@ export async function replaceDocument(
   await deleteChildren(db, model, [id])
   await insertChildren(db, model, id, data)
   return true
+}
+
+/**
+ * The statement that replaces a document's own row in `schema`, an attached copy of the database
+ * (a backup), as `replaceDocument` does in the database itself. Its child rows stay as they are.
+ */
+export function replaceRowIn(
+  schema: string,
+  model: TableModel,
+  id: ID,
+  data: Data,
+  drafts: boolean,
+): SQL {
+  const row = { ...dataToRow(model, data), ...systemRow(data as unknown as SystemValues, drafts) }
+  const set = Object.entries(row).map(([name, value]) => {
+    const column = col(model, name)
+    return sql`${sql.identifier(column.name)} = ${sql.param(value, column)}`
+  })
+  const table = sql`${sql.identifier(schema)}.${sql.identifier(getTableName(model.table))}`
+  const key = col(model, 'id')
+  return sql`update ${table} set ${sql.join(set, sql`, `)} where ${sql.identifier(key.name)} = ${sql.param(id, key)}`
 }
 
 export async function deleteDocument(db: Executor, model: TableModel, id: ID) {

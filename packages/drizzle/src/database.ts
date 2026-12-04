@@ -31,6 +31,7 @@ import {
   hydrate,
   insertDocument,
   replaceDocument,
+  replaceRowIn,
   toDocument,
 } from './documents.js'
 import { Migrator } from './migrations.js'
@@ -69,6 +70,21 @@ export interface Connection {
 
 /** Writes in progress per single-writer database, shared by instances in this process. */
 const writeQueues = new Map<string, Promise<unknown>>()
+
+/** What the copy of a backup is attached as, to write its own record (`backup(file, options)`). */
+const SNAPSHOT = 'ecms_snapshot'
+
+/**
+ * Core's `BackupFileOptions`, spelled out: core 1.61.2 and older don't have the type, and npm may
+ * pair this package with one.
+ */
+interface BackupOptions {
+  readonly replace?: {
+    readonly collection: string
+    readonly id: ID
+    readonly data: Record<string, unknown>
+  }
+}
 
 /**
  * Builds the schema for the config, pushes or verifies it, and returns a `Database`.
@@ -559,13 +575,34 @@ class DrizzleDatabase implements Database {
     return this.migrator.status()
   }
 
-  get backup(): ((file: string) => Promise<void>) | undefined {
+  get backup(): ((file: string, options?: BackupOptions) => Promise<void>) | undefined {
     const { backupSQL } = this.dialect
     if (!backupSQL) return undefined
-    // Queued with writes, so the copy is a consistent point between them.
-    return (file) =>
+    // Queued with writes, so the copy is a consistent point between them, and nothing else
+    // writes while the copy is attached to this connection.
+    return (file, options) =>
       this.write(async () => {
-        await this.connection.runner.query(backupSQL(file))
+        const { runner } = this.connection
+        await runner.query(backupSQL(file))
+        const { replace } = options ?? {}
+        if (!replace) return
+        const model = this.model(replace.collection)
+        await runner.query(`ATTACH DATABASE ? AS ${SNAPSHOT}`, [file])
+        try {
+          await this.db.run(
+            replaceRowIn(
+              SNAPSHOT,
+              model.root,
+              replace.id,
+              replace.data,
+              model.config.drafts === true,
+            ),
+          )
+          // One file, whatever the journal mode the copy was made with.
+          await runner.query(`PRAGMA ${SNAPSHOT}.journal_mode = DELETE`)
+        } finally {
+          await runner.query(`DETACH DATABASE ${SNAPSHOT}`)
+        }
       })
   }
 
