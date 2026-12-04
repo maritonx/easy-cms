@@ -1,5 +1,5 @@
 import { createRestHandler, defineConfig } from '@easy-cms/core'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { db, open, SECRET } from './helpers.js'
 
 const config = defineConfig({
@@ -85,10 +85,11 @@ describe('scheduled publishing that fails (#333)', () => {
     const cms = await open(config)
     const post = await cms.create('posts', { title: 'C' } as never)
     await cms.schedule('posts', post.id, { action: 'publish', at: past() })
-    const started = Date.now()
+    // At once: a validation error isn't tried again (each retry warns "trying again" first).
+    // Not timed: a slow runner can take longer than a retry's wait without retrying.
+    const warn = vi.spyOn(cms.logger, 'warn')
     expect(await cms.runScheduled()).toEqual({ ran: 0, failed: 1 })
-    // At once: a validation error isn't waited on.
-    expect(Date.now() - started).toBeLessThan(900)
+    expect(warn.mock.calls.flat().join('\n')).not.toMatch(/trying again/)
     const [job] = await jobs(cms)
     expect(String(job?.error)).toMatch(/summary/)
 
