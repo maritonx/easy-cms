@@ -39,6 +39,7 @@ import { aiFeature, loadAiStatus } from '../lib/ai'
 import { ApiError, api, type Doc } from '../lib/api'
 import { useComputedFields } from '../lib/computed'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
+import { focusError } from '../lib/error-target'
 import { initialValues, snapshot, titleOf, toFormValues } from '../lib/fields'
 import { formatBytes, formatDate, label, singularize, t } from '../lib/i18n'
 import { listPath } from '../lib/list-memory'
@@ -289,12 +290,8 @@ const otherPanels = computed(() => (collection?.sidebar ?? []).filter((p) => p.p
 /** Opens the tab or section of a field with an error, and focuses it. */
 async function goToError(path: string) {
   await layoutRef.value?.reveal(path)
-  const id = path === titleField.value?.name ? 'doc-title' : `field-${path.replace(/[^\w-]/g, '-')}`
-  const target = document.getElementById(id)
-  if (target) {
-    target.scrollIntoView({ block: 'center' })
-    target.focus({ preventScroll: true })
-  }
+  // The title is the heading input, unless your own form draws it (`field-<path>` then).
+  focusError(document, path, collection?.editComponent ? undefined : titleField.value?.name)
 }
 const singular = computed(() =>
   collection ? label(collection.labels?.singular, singularize(collection.slug)) : '',

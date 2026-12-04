@@ -7,6 +7,7 @@ import ZoneNote from '../components/ZoneNote.vue'
 import { aiFeature, loadAiStatus } from '../lib/ai'
 import { api } from '../lib/api'
 import { contentLocale } from '../lib/content-locale'
+import { fieldInputId } from '../lib/error-target'
 import { fromLocalInput, toLocalInput } from '../lib/fields'
 import { label, t } from '../lib/i18n'
 import { FORM } from '../lib/plugins'
@@ -33,7 +34,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ 'update:modelValue': [unknown] }>()
 
-const id = computed(() => `field-${props.path.replace(/[^\w-]/g, '-')}`)
+const id = computed(() => fieldInputId(props.path))
 const errorId = computed(() => `${id.value}-error`)
 const messages = computed(() => props.errors[props.path] ?? [])
 const invalid = computed(() => messages.value.length > 0)
