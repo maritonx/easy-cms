@@ -1,5 +1,13 @@
 # @easy-cms/next
 
+## 1.61.3
+
+### Patch Changes
+
+- Updated dependencies [1d1ef04]
+  - @easy-cms/core@1.61.3
+  - @easy-cms/admin@1.61.3
+
 ## 1.61.2
 
 ### Patch Changes
