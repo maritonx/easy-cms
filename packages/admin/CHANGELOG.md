@@ -1,5 +1,30 @@
 # @easy-cms/admin
 
+## 1.61.0
+
+### Minor Changes
+
+- 400e568: A form of your own in place of the edit page's (#390): `admin.edit.component` on a collection or a global draws the title, the fields and the tabs, when creating, editing, in the drawer and for globals. Fields in the side column, side panels and Save stay the admin's. The component gets the form as `doc` and the save's `errors` by path, and sets fields with `set-field`; the error summary still lists every error and links to inputs with `id="field-<path>"`. Setting it with `admin.layout` is a config error.
+- 0f9addc: List actions and components in the admin's headers (#508).
+  
+  - `listActions` on a collection: buttons beside **New** that run your code once with the list's filter (`run({ where, input, user, cms })`), e.g. **Sync now**.
+    - `fields`, `confirm`, `primary`, `when` and `access` work as for actions. After two buttons the rest go in **More**, and on small screens all of them do.
+    - By default, whoever may update the collection may press them. With `auth.rbac`, `default: 'admins'` list actions are rights of their own in Settings → Roles.
+    - Also `POST <api>/<collection>/list-actions/<name>` and `cms.runListAction()`. Each run is in the audit log.
+  - `admin.list.header`: components above a list's table. They get the list's `query` and send `query` events.
+    - A `where` they send replaces the list's filter and shows in it, so users see it, can remove it and can save it in a saved view.
+  - `admin.edit.header` on collections and globals: components beside Save and Publish, with the usual element properties and `set-field`.
+  - New hooks `data-ecms="list-header"` and `data-ecms="edit-header"` join the CSS contract.
+  - In Studio, components from your own admin modules say they show once the project is exported, instead of "not available".
+- acc9009: Ways of showing a list of your own (#387): `admin.list.layouts` adds buttons beside List, Calendar and Board, and a component from `admin.modules` draws the documents in place of the table (`?show=<name>`). It gets `docs`, `total`, `page`, `totalPages`, `query`, `selection` and `loading`, and sends `query`, `select`, `open` and `navigate`. `admin.list.table: false` leaves the table out, and saved views remember the layout (`show` in `admin.views`).
+
+### Patch Changes
+
+- cf65a38: Validation errors name the built-in check that failed: each error from the REST API (and `ValidationError.errors`) has `rule` (`required`, `email`, `number`, `date`, `option`, `minLength`, `maxLength`, `min`, `max`, `minItems`, `maxItems`) and, for limits, `params` (`min` or `max`). The admin says these in its own language, so a Thai editor reads "ต้องเป็นอีเมลที่ถูกต้อง" instead of the server's English; a field's own `validate` message shows as written.
+  
+  The admin: messages show at the top centre, so an error no longer covers Save; the list actions' More menu takes the focus, moves with the arrow keys, closes with Escape back on More, stays on the screen and has finger-sized items on a phone; saving a view is an outlined button beside New; the row height and columns buttons wrap together; and on a phone the filters are one row that scrolls sideways under the search, so the rows show sooner.
+- 5e7a6eb: Leaving an edit page, a global or the document drawer before it has loaded no longer asks about unsaved changes: the form isn't the document yet, so there is nothing to lose.
+
 ## 1.60.0
 
 ### Minor Changes
