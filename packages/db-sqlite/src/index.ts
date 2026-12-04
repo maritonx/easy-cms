@@ -50,6 +50,12 @@ export function sqlite(options: SQLiteAdapterOptions): DatabaseAdapter {
     },
     // Remote databases are backed up into a local SQLite file, table by table.
     ...(options.url.startsWith('file:') ? {} : { backupAdapter: sqlite }),
+    // SQLite locks the file, its WAL and its shared memory (POSIX locks); a rollback journal
+    // replaces the WAL while journal_mode is being switched.
+    lockedFiles: (cwd) => {
+      const path = localPath(options.url, cwd)
+      return path ? [path, `${path}-wal`, `${path}-shm`, `${path}-journal`] : []
+    },
     bundle: {
       get traceInclude() {
         traceInclude ??= nativeBinaries()
@@ -68,6 +74,13 @@ function resolveUrl(url: string, cwd: string): string {
   if (!url.startsWith('file:')) return url
   const path = url.slice('file:'.length)
   return isAbsolute(path) ? url : `file:${resolve(cwd, path)}`
+}
+
+/** The file of a `file:` URL, resolved from `cwd`; `undefined` for a remote database. */
+function localPath(url: string, cwd: string): string | undefined {
+  if (!url.startsWith('file:') || url === 'file::memory:') return undefined
+  const path = url.slice('file:'.length).replace(/[?#].*$/, '')
+  return path.startsWith('//') ? fileURLToPath(`file:${path}`) : resolve(cwd, path)
 }
 
 /**
