@@ -59,18 +59,34 @@ too, as **code (system)**, or as the `user` you pass.
 
 Entries can't be changed or deleted through Easy CMS: only those older than `keepDays` days (default
 365; `0` keeps them all) are deleted, oldest first. Each entry is **signed** with your
-`EASY_CMS_SECRET` (after [rotating it](./security#rotating-the-secret), sign them again with
-`easy-cms audit:resign`). **Check integrity** (and a daily check from [scheduled jobs](./drafts#scheduled-publishing))
-finds entries edited in the database, and missing ones between others. With the
-[multi-tenant plugin](./multi-tenant), only admins of all tenants run it.
+`EASY_CMS_SECRET`, and with its id (after [rotating the secret](./security#rotating-the-secret),
+sign them again with `easy-cms audit:resign`). **Check integrity** (and a daily check from
+[scheduled jobs](./drafts#scheduled-publishing)) finds:
 
-Entry ids are never reused, so deleting the newest entries leaves missing ids once anything is
-written after them. A check writes an entry itself, so the next check reports them at the latest.
+- **Entries changed in the database**, including one copied over another: the copy's signature is
+  for the other entry's id.
+- **Missing entries**: ids missing between entries (an insert that failed in Postgres leaves one
+  too), and the newest entries deleted. Each server remembers the ids of the entries it wrote and
+  checked lately, so its next check misses the newest ones at once.
+- **The id counter set back** (`sqlite_sequence`, Postgres `setval`) so new entries take the ids of
+  deleted ones: the server that wrote or checked them notices the first id used again, logs an
+  error and records `audit.rewound`, which every check counts as missing entries.
+
+With the [multi-tenant plugin](./multi-tenant), only admins of all tenants run it.
+
+Entries written by older versions were signed without their id. They still check out, and the
+first check signs them with it. Until then, a copy of one has the same signature as an entry before
+it, and is found. After that check, an entry signed without its id that is older than it (put back
+from an old copy of the database, say) is found too.
+
 Each check also writes a line to the server's log with the number of entries and the last id
 (`Audit log checked: …`), to compare with later.
 
-What it can't see: someone who also has your secret. For a copy nobody here can change, send
-events elsewhere too, e.g. with [webhooks](./webhooks).
+What it can't see: someone who also has your secret, and the newest entries deleted with the id
+counter set back while no server that wrote or checked them is running (a server remembers ids only
+while it runs; compare the last id in the server's log). Restoring a backup of the database while
+servers run looks like a rewind: restart them. For a copy nobody here can change, send events
+elsewhere too, e.g. with [webhooks](./webhooks).
 
 ## Writing entries from code
 

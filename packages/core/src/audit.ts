@@ -38,6 +38,13 @@ const MAX_VALUE = 500
 const PAGE = 50
 const CSV_LIMIT = 10_000
 const DAY = 86_400_000
+/**
+ * How much older than the check before it an entry signed without its id may be (written by a
+ * server still on an older version, or whose second write failed): clocks of servers differ.
+ */
+const SKEW = 5 * 60_000
+/** Ids of recent entries each server remembers, to notice one written again. */
+const RECENT = 10_000
 /** Fields whose values are not kept, only that they changed. */
 const BULKY = new Set(['richText', 'blocks', 'array', 'json'])
 
@@ -108,12 +115,16 @@ export interface AuditFilter {
 /** `POST <api>/admin/audit/verify`. */
 export interface AuditVerification {
   checked: number
-  /** Entries whose signature does not match: changed after they were written. */
+  /**
+   * Entries whose signature does not match (changed after they were written, or copied from
+   * another entry), or signed without their id and older than a check before them.
+   */
   invalid: ID[]
   /**
-   * Missing ids between entries: deleted entries, or (rarely) inserts that failed. Ids are never
-   * reused, so the newest entries deleted show up here once anything is written after them (a
-   * check writes an entry itself). The server's log has each check's last id, to compare with.
+   * Missing entries: ids missing between entries (deleted entries, or rarely inserts that
+   * failed), the newest entries this server wrote or checked and no longer finds, and the
+   * entries erased when the id counter was set back (`audit.rewound`). The server's log has each
+   * check's last id, to compare with.
    */
   gaps: number
   at: string
@@ -170,8 +181,16 @@ const text = (value: unknown) => (typeof value === 'string' && value !== '' ? va
 export class AuditLog {
   /** Entries that could not be written since the server started. */
   failures = 0
+  /** Ids of recent entries this server wrote or checked: one written again means a rewind. */
+  private readonly ids = new Set<number>()
+  /** Ids below this are no longer remembered. */
+  private floor = 0
 
-  constructor(private readonly cms: EasyCMS) {}
+  /** `afterCommit` queues a function for after the transaction it is called in, if any. */
+  constructor(
+    private readonly cms: EasyCMS,
+    private readonly afterCommit?: (fn: () => unknown) => boolean,
+  ) {}
 
   get enabled(): boolean {
     return this.cms.config.audit !== false
@@ -205,6 +224,7 @@ export class AuditLog {
     /** The call's context, when it is not the request's. */
     context?: RequestContext
   }): Promise<void> {
+    let written: ID | undefined
     if (!this.enabled) {
       // Without the audit log, failed sign-ins still reach the server's log.
       if (SIGN_IN_FAILURES.has(entry.action)) {
@@ -241,15 +261,61 @@ export class AuditLog {
         createdAt: new Date().toISOString(),
         ...(scope ? { scope } : {}),
       }
+      // Signed without its id first (the database assigns it), then with it: an entry copied
+      // over another doesn't check out. If the second write fails, the first still does.
       row.signature = this.sign(row)
       row.updatedAt = row.createdAt
-      await this.cms.db.create({ collection: AUDIT_LOGS, data: row })
+      written = (await this.cms.db.create({ collection: AUDIT_LOGS, data: row })).id
+      await this.cms.db.update({
+        collection: AUDIT_LOGS,
+        id: written,
+        data: { ...row, signature: this.sign(row, this.cms.config.secret, written) },
+      })
     } catch (error) {
       this.failures++
       this.cms.logger.error(
-        `Audit log: could not write "${entry.action}": ${(error as Error).message}`,
+        `Audit log: could not ${written === undefined ? 'write' : `sign #${written} with its id,`} "${entry.action}": ${(error as Error).message}`,
       )
     }
+    if (written === undefined) return
+    // Only once it is committed: a rolled-back insert's id is used again (SQLite).
+    const id = written
+    const notice = () => this.notice(id)
+    if (!this.afterCommit?.(notice)) await notice()
+  }
+
+  /**
+   * An entry this server wrote: if its id was taken before, the id counter was set back after
+   * the newest entries were deleted (`sqlite_sequence`, `setval`). Logged on the server and
+   * recorded as `audit.rewound`, which every check counts as missing entries.
+   */
+  private async notice(value: ID): Promise<void> {
+    const id = Number(value)
+    if (!Number.isInteger(id)) return
+    if (!this.ids.has(id) && id >= this.floor) {
+      this.remember([id])
+      return
+    }
+    let missing = 0
+    for (const known of this.ids)
+      if (known >= id) {
+        missing++
+        this.ids.delete(known)
+      }
+    if (id < this.floor) this.floor = 0
+    this.ids.add(id)
+    this.cms.logger.error(
+      `Audit log: entry #${id} was written before. The newest ${missing} entries were deleted and the id counter set back.`,
+    )
+    await this.record({ action: 'audit.rewound', target: 'audit', detail: { id, missing } })
+  }
+
+  /** Remembers ids of entries that exist, the newest `RECENT`. */
+  private remember(ids: readonly number[]): void {
+    for (const id of ids) this.ids.add(id)
+    if (this.ids.size <= 2 * RECENT) return
+    this.floor = Math.max(...this.ids) - RECENT
+    for (const id of this.ids) if (id < this.floor) this.ids.delete(id)
   }
 
   /**
@@ -367,12 +433,82 @@ export class AuditLog {
     return `${lines.join('\r\n')}\r\n`
   }
 
-  /** Checks every entry's signature, and that no ids are missing. */
+  /**
+   * Checks every entry's signature, and that no entries are missing. Entries signed without their
+   * id (by older versions, or when the second write failed) that check out are signed with it.
+   */
   async verify(): Promise<AuditVerification> {
     const invalid: ID[] = []
     let checked = 0
     let gaps = 0
+    let bound = 0
     let previous: number | undefined
+    // What this server knew existed before the pass, to notice the newest entries deleted.
+    const known = [...this.ids]
+    const seen: number[] = []
+    await this.scan(async (row, check) => {
+      checked++
+      if (!check) invalid.push(row.id)
+      else {
+        if (row.action === 'audit.rewound') {
+          const missing = Number((row.detail as { missing?: unknown } | null)?.missing)
+          if (Number.isInteger(missing) && missing > 0) gaps += missing
+        }
+        if (!check.bound) {
+          await this.bind(row)
+          bound++
+        }
+      }
+      const id = Number(row.id)
+      if (!Number.isInteger(id)) return
+      if (previous !== undefined && id > previous + 1) gaps += id - previous - 1
+      previous = id
+      seen.push(id)
+      if (seen.length > 2 * RECENT) seen.splice(0, RECENT)
+    })
+    gaps += known.filter((id) => id > (previous ?? Number.NEGATIVE_INFINITY)).length
+    this.remember(seen.slice(-RECENT))
+    const verification = { checked, invalid, gaps, at: new Date().toISOString() }
+    await this.record({
+      action: 'audit.verify',
+      target: 'audit',
+      detail: { checked, invalid: invalid.length, gaps, lastId: previous ?? null, bound },
+    })
+    this.cms.logger.info(
+      `Audit log checked: ${checked} entries, last #${previous ?? '-'}; ${invalid.length} changed, ${gaps} missing${bound ? `; ${bound} signed with their ids` : ''}`,
+    )
+    return verification
+  }
+
+  /**
+   * Every entry in id order, with how it checks out: `undefined` when it doesn't. A check or
+   * `resign` signs every entry that checks out with its id, so one signed without it doesn't
+   * when a check since saw it (up to its `lastId`: it didn't check out then), when it is older
+   * than a check before it (put back from an old copy of the database), or when it has the
+   * signature of an earlier entry (a copy).
+   */
+  private async scan(
+    each: (
+      row: RawDocument,
+      check: { secret: string; bound: boolean } | undefined,
+    ) => Promise<void>,
+  ): Promise<void> {
+    const checks = (row: Record<string, unknown>) =>
+      (row.action === 'audit.verify' || row.action === 'audit.resign') &&
+      this.signer(row)?.bound === true
+    const { docs: latest } = await this.cms.db.find({
+      collection: AUDIT_LOGS,
+      where: { action: { in: ['audit.verify', 'audit.resign'] } },
+      sort: ['-id'],
+      limit: 10,
+      page: 1,
+    })
+    const settled = Number(
+      (latest.find(checks)?.detail as { lastId?: unknown } | null | undefined)?.lastId ??
+        Number.NaN,
+    )
+    const unbound = new Set<unknown>()
+    let since: number | undefined
     for (let page = 1; ; page++) {
       const result = await this.cms.db.find({
         collection: AUDIT_LOGS,
@@ -381,69 +517,72 @@ export class AuditLog {
         page,
       })
       for (const row of result.docs) {
-        checked++
-        if (!this.signer(row)) invalid.push(row.id)
-        const id = Number(row.id)
-        if (previous !== undefined && Number.isInteger(id) && id > previous + 1)
-          gaps += id - previous - 1
-        previous = id
+        let check = this.signer(row)
+        if (check && !check.bound) {
+          const at = Date.parse(String(row.createdAt))
+          if (
+            Number(row.id) <= settled ||
+            (since !== undefined && !(at >= since - SKEW)) ||
+            unbound.has(row.signature)
+          )
+            check = undefined
+          else unbound.add(row.signature)
+        }
+        if (check?.bound && checks(row)) since = Date.parse(String(row.createdAt))
+        await each(row, check)
       }
       if (page >= result.totalPages) break
     }
-    const verification = { checked, invalid, gaps, at: new Date().toISOString() }
-    await this.record({
-      action: 'audit.verify',
-      target: 'audit',
-      detail: { checked, invalid: invalid.length, gaps, lastId: previous ?? null },
-    })
-    this.cms.logger.info(
-      `Audit log checked: ${checked} entries, last #${previous ?? '-'}; ${invalid.length} changed, ${gaps} missing`,
-    )
-    return verification
   }
 
-  /** The secret an entry was signed with: the current one, a previous one, or none (changed). */
-  private signer(row: Record<string, unknown>): string | undefined {
-    return secretsOf(this.cms.config).find((secret) => row.signature === this.sign(row, secret))
+  /** Signs an entry again, with the current secret and its id. */
+  private async bind(row: RawDocument): Promise<void> {
+    // The whole row: an update replaces the stored document.
+    const { id, ...data } = row
+    await this.cms.db.update({
+      collection: AUDIT_LOGS,
+      id,
+      data: { ...data, signature: this.sign(row, this.cms.config.secret, id) },
+    })
   }
 
   /**
-   * After `secret` changed: signs again, with the current secret, the entries signed with one of
-   * `previousSecrets`, so they still verify once it is removed. Entries no secret verifies were
-   * changed: they are left as they are, and reported. Records `audit.resign`.
+   * The secret an entry was signed with (the current one or a previous one), and whether with
+   * its id; `undefined` when none matches (changed).
+   */
+  private signer(row: Record<string, unknown>): { secret: string; bound: boolean } | undefined {
+    const secrets = secretsOf(this.cms.config)
+    for (const secret of secrets)
+      if (row.signature === this.sign(row, secret, row.id as ID)) return { secret, bound: true }
+    for (const secret of secrets)
+      if (row.signature === this.sign(row, secret)) return { secret, bound: false }
+    return undefined
+  }
+
+  /**
+   * After `secret` changed: signs again, with the current secret and their ids, the entries signed
+   * with one of `previousSecrets` or without their id, so they still verify once it is removed.
+   * Entries that don't check out were changed: they are left as they are, and reported. Records
+   * `audit.resign`.
    */
   async resign(): Promise<{ checked: number; resigned: number; invalid: ID[] }> {
     const invalid: ID[] = []
     let checked = 0
     let resigned = 0
-    for (let page = 1; ; page++) {
-      const result = await this.cms.db.find({
-        collection: AUDIT_LOGS,
-        sort: ['id'],
-        limit: 500,
-        page,
-      })
-      for (const row of result.docs) {
-        checked++
-        const secret = this.signer(row)
-        if (secret === undefined) invalid.push(row.id)
-        else if (secret !== this.cms.config.secret) {
-          // The whole row: an update replaces the stored document.
-          const { id, ...data } = row
-          await this.cms.db.update({
-            collection: AUDIT_LOGS,
-            id,
-            data: { ...data, signature: this.sign(row) },
-          })
-          resigned++
-        }
+    let lastId: ID | null = null
+    await this.scan(async (row, check) => {
+      checked++
+      lastId = row.id
+      if (!check) invalid.push(row.id)
+      else if (!check.bound || check.secret !== this.cms.config.secret) {
+        await this.bind(row)
+        resigned++
       }
-      if (page >= result.totalPages) break
-    }
+    })
     await this.record({
       action: 'audit.resign',
       target: 'audit',
-      detail: { checked, resigned, invalid: invalid.length },
+      detail: { checked, resigned, invalid: invalid.length, lastId },
     })
     return { checked, resigned, invalid }
   }
@@ -528,12 +667,17 @@ export class AuditLog {
     return (scope && context ? scope({ context, user }) : null) ?? null
   }
 
-  private sign(row: Record<string, unknown>, secret = this.cms.config.secret): string {
+  /** With `id`, the entry's id is signed too; without, as older versions did. */
+  private sign(row: Record<string, unknown>, secret = this.cms.config.secret, id?: ID): string {
     // The scope is signed only when there is one, so entries from before scopes stay valid.
     const values: unknown[] = SIGNED.map((key) => row[key] ?? null)
     if (typeof row.scope === 'string' && row.scope) values.push(row.scope)
     const payload = stable(values)
-    return hmac(secret, `audit:${payload}`, 'base64url')
+    return hmac(
+      secret,
+      id === undefined ? `audit:${payload}` : `audit:${String(id)}:${payload}`,
+      'base64url',
+    )
   }
 
   private async lastVerification(): Promise<{ at: string; invalid: number } | null> {
