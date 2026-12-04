@@ -50,6 +50,18 @@ function otherProcess(file: string, sql: string): string[] {
   return JSON.parse(child.stdout) as string[]
 }
 
+/**
+ * Removes a temporary folder. On Windows libSQL can hold the database files for a while after
+ * close(), so a folder it can't remove yet is left to the OS: the test's checks are already done.
+ */
+function removeTemporary(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  } catch (error) {
+    if (process.platform !== 'win32') throw error
+  }
+}
+
 const cleanups: (() => void)[] = []
 afterEach(() => {
   for (const cleanup of cleanups.splice(0).reverse()) cleanup()
@@ -61,9 +73,7 @@ describe('protectLockedFiles', () => {
   // server's writes must reach the file.
   it("keeps the dev server's writes when another process closes the database", async () => {
     const root = mkdtempSync(join(tmpdir(), 'easy-cms-locked-files-'))
-    cleanups.push(() =>
-      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
-    )
+    cleanups.push(() => removeTemporary(root))
     const files = sqlite({ url: 'file:./cms.db' }).lockedFiles?.(root) ?? []
     const [file] = files as [string]
     cleanups.push(protectLockedFiles(files))
@@ -88,9 +98,7 @@ describe('protectLockedFiles', () => {
 
   it('refuses every way node:fs opens a protected file, and releases it', async () => {
     const root = mkdtempSync(join(tmpdir(), 'easy-cms-locked-files-'))
-    cleanups.push(() =>
-      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
-    )
+    cleanups.push(() => removeTemporary(root))
     const file = join(root, 'cms.db')
     const other = join(root, 'other.txt')
     closeSync(openSync(file, 'w'))
