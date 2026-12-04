@@ -441,6 +441,14 @@ export class Workflows {
     ).docs
   }
 
+  /** How many events of this name were sent since `since`. */
+  private countEventsSince(event: string, since: string) {
+    return this.db.count({
+      collection: WORKFLOW_EVENTS,
+      where: { and: [{ name: { equals: event } }, { createdAt: { gte: since } }] },
+    })
+  }
+
   /** The events of this name sent since `since`, oldest first: id, payload and payload as JSON. */
   private async eventsSince(event: string, since: string) {
     const { docs } = await this.db.find({
@@ -507,6 +515,8 @@ export class Workflows {
     const createdAt = String(row.createdAt)
     /** The events waits took while advancing this time, by step position. */
     const took = new Map<number, string>()
+    /** How many events of each name there were when a wait looked (before it read them). */
+    const seen = new Map<string, number>()
     let seq = 0
     let suspended: Suspend | undefined
     const suspend = (s: Suspend): never => {
@@ -615,6 +625,7 @@ export class Workflows {
         if (found?.status === 'done') return parse(found.output) as T | null
         // An event goes to one wait of a run. Each earlier wait for this event that got one took
         // the oldest matching event not taken before it: the oldest with the payload it kept.
+        seen.set(event, await this.countEventsSince(event, createdAt))
         const events = await this.eventsSince(event, createdAt)
         const taken = new Set(took.values())
         for (const [position, earlier] of [...steps].sort(([a], [b]) => a - b)) {
@@ -690,6 +701,14 @@ export class Workflows {
           waitingFor: stop.waitingFor,
         })
         if (stop.wakeAt) await this.schedule(runId, stop.wakeAt)
+        // An event sent after the wait looked, but before the run was saved as waiting, found no
+        // waiting run to wake (`sendEvent` saves the event first, then looks): go on again.
+        if (
+          stop.waitingFor &&
+          (await this.countEventsSince(stop.waitingFor, createdAt)) >
+            (seen.get(stop.waitingFor) ?? Infinity)
+        )
+          await this.schedule(runId)
         return
       }
       if (error instanceof Mismatch) {
