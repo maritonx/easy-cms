@@ -3069,6 +3069,13 @@ export function formatDate(value: unknown): string {
   }).format(date)
 }
 
+/** A number with its digits grouped as the admin's language writes them: "90,000". */
+export function formatNumber(value: number): string {
+  return new Intl.NumberFormat(locale.value === 'th' ? 'th-TH' : 'en-US', {
+    maximumFractionDigits: 20,
+  }).format(value)
+}
+
 /** Best-effort English singular for labels derived from slugs: "categories" → "category". */
 export function singularize(word: string): string {
   if (/ies$/i.test(word)) return word.replace(/ies$/i, 'y')
