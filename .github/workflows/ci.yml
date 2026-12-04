@@ -14,7 +14,8 @@ jobs:
   # The "Version Packages" pull request and its merge only change versions and changelogs: the
   # same code already passed on the commit before. A pull request that changes only docs (docs/,
   # website/, Markdown, changesets) runs no code either; the Docs workflow builds the site. They
-  # get lint only, not the full suite. Pushes to main always run it all.
+  # get lint only, not the full suite. The admin theme guide is the exception: it is the admin's
+  # CSS contract, and the admin's tests check its tables. Pushes to main always run it all.
   scope:
     runs-on: ubuntu-24.04
     outputs:
@@ -34,8 +35,9 @@ jobs:
             full=false
             echo "Version Packages: lint only."
           elif [[ -n "$PR" ]]; then
+            # Except the admin theme guide: the admin's CSS contract, which its tests read.
             code=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[].filename' |
-              grep -Ev '^(docs/|website/|\.changeset/)|\.md$' || true)
+              awk '$0 == "website/guide/admin-theme.md" || !/^(docs\/|website\/|\.changeset\/)|\.md$/')
             if [[ -z "$code" ]]; then
               full=false
               echo "Docs only: lint only."
