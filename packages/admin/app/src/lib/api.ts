@@ -1,8 +1,33 @@
+import type { ValidationRule } from '@easy-cms/core'
+import { type MessageKey, t } from './i18n'
 import { settings } from './settings'
 
 export interface ApiErrorItem {
   message: string
   field?: string
+  /** The built-in check that failed, said in the admin's language instead of `message`. */
+  rule?: ValidationRule
+  params?: Record<string, number>
+}
+
+const RULES: Record<ValidationRule, MessageKey> = {
+  required: 'validation.required',
+  email: 'validation.email',
+  number: 'validation.number',
+  date: 'validation.date',
+  option: 'validation.option',
+  minLength: 'validation.minLength',
+  maxLength: 'validation.maxLength',
+  min: 'validation.min',
+  max: 'validation.max',
+  minItems: 'validation.minItems',
+  maxItems: 'validation.maxItems',
+}
+
+/** An error's text: a built-in rule in the admin's language, anything else as the server said. */
+function errorText(e: ApiErrorItem): string {
+  const key = e.rule ? RULES[e.rule] : undefined
+  return key ? t(key, e.params ?? {}) : e.message
 }
 
 export class ApiError extends Error {
@@ -20,7 +45,7 @@ export class ApiError extends Error {
     const map: Record<string, string[]> = {}
     for (const e of this.errors) {
       if (!e.field) continue
-      map[e.field] = [...(map[e.field] ?? []), e.message]
+      map[e.field] = [...(map[e.field] ?? []), errorText(e)]
     }
     return map
   }

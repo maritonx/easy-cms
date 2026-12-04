@@ -112,8 +112,8 @@ describe('blocks in rich text (#328)', () => {
         (e: unknown) => (e instanceof ValidationError ? e.errors : [e]),
       )
     expect(await errors(doc(block('callout', { tone: 'loud' }, 'c1')))).toEqual([
-      { field: 'body.c1.tone', message: 'must be one of: info, warning' },
-      { field: 'body.c1.text', message: 'is required' },
+      { field: 'body.c1.tone', message: 'must be one of: info, warning', rule: 'option' },
+      { field: 'body.c1.text', message: 'is required', rule: 'required' },
     ])
     expect(
       await errors(doc(block('card', { doc: { relationTo: 'pages', value: 99 } }, 'k1'))),

@@ -60,6 +60,7 @@ admin เป็นแอปที่ build มาแล้ว ขยายด้
 | กล่องในคอลัมน์ข้างของหน้าแก้ไข | `admin.sidebar` | [Admin components](./plugins#admin-components) |
 | ของคุณเองข้างปุ่มบันทึก หรือเหนือรายการ (ตัวกรองของคุณเอง) | `admin.edit.header`, `admin.list.header` | [เหนือรายการ](./plugins#list-header) |
 | แสดงรายการในแบบของคุณ (การ์ด แผนที่) แทนตาราง | `admin.list.layouts` | [layout ของรายการ](./plugins#list-layouts) |
+| ฟอร์มแก้ไขของคุณเอง (เป็นขั้นตอน) แทนฟอร์มของ admin | `admin.edit.component` | [แทนฟอร์ม](./plugins#edit-component) |
 | ปุ่มเหนือรายการที่รันโค้ดของคุณกับทั้ง collection (**ซิงก์ตอนนี้**) | `listActions` | [ปุ่มเหนือรายการ](./actions#list-actions) |
 | หน้าของคุณเอง (POS, สต็อก, อนุมัติ) ใน `/admin` | `admin.pages` | [หน้าของ plugin และกล่องบนแดชบอร์ด](./plugins#pages-and-dashboard-panels) |
 | กล่องบนแดชบอร์ด | `admin.dashboard` | [หน้าของ plugin และกล่องบนแดชบอร์ด](./plugins#pages-and-dashboard-panels) |

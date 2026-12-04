@@ -307,6 +307,7 @@ customElements.define('ecms-color-picker', ColorPicker)
 | `route` | บนหน้าของ plugin: `{ subpath, query }` ที่อยู่ต่อจาก path ของหน้า ที่อื่นเป็น `undefined` |
 | `query` | เหนือรายการ (`list.header`) และใน layout ของรายการ: `{ where, sort, search, page, limit }` ที่อื่นเป็น `undefined` |
 | `docs`, `total`, `totalMore`, `page`, `totalPages`, `selection`, `loading` | ใน layout ของรายการ (`list.layouts`): ดู [layout ของรายการ](#list-layouts) ที่อื่นเป็น `undefined` |
+| `errors` | แทนฟอร์ม (`edit.component`): path ของ field → ข้อความผิดพลาดหลังบันทึก ที่อื่นเป็น `undefined` |
 
 และฟัง event เหล่านี้:
 
@@ -386,6 +387,29 @@ component ส่ง `query` เพื่อเปลี่ยนตัวกร�
 ที่เลือก และส่ง `open` พร้อม id ถ้า layout ในลิงก์เก่าหรือ saved view ไม่มีใน config แล้ว รายการจะแสดงเป็นตาราง
 ถ้าไม่มีเอกสาร `docs` จะว่าง ให้ layout แสดงข้อความเอง ตัวอย่าง standalone มี layout แบบการ์ดของ posts อยู่ใน
 [`examples/standalone/admin/list-tools.js`](https://github.com/maritonx/easy-cms/blob/main/examples/standalone/admin/list-tools.js)
+
+### แทนฟอร์ม {#edit-component}
+
+`admin.edit.component` ให้คุณวาดฟอร์มของหน้าแก้ไขเอง ทั้ง collection และ global เช่น การจองที่เป็นขั้นตอนทีละหน้า
+หรือฟอร์มที่จัดหน้าเหมือนเอกสารที่จะได้ component ของคุณแทนที่ชื่อ field ต่าง ๆ และแท็บ ส่วน field ที่ `position: 'sidebar'`
+แผงด้านข้าง ปุ่มบันทึกและเผยแพร่ ประวัติเวอร์ชัน และส่วนอื่นของหน้ายังเป็นของ admin ใช้ทั้งตอนสร้าง ตอนแก้ไข ใน drawer
+(`editIn: 'drawer'`) และกับ global
+
+```ts
+admin: {
+  edit: { component: 'ecms-booking-form' },
+},
+```
+
+component ได้ [property ปกติ](#what-the-element-receives) (`doc` คือฟอร์มที่กำลังแก้) และ `errors`: หลังบันทึก
+คือ path ของ field (`email`, `meta.title`) → ข้อความผิดพลาด ถ้าไม่มีอะไรผิดเป็น `{}` component เปลี่ยนค่า field ด้วย
+`set-field` และ admin บันทึกเหมือนฟอร์มของตัวเอง ถ้าตั้ง `id="field-<path>"` ให้ช่องกรอก (เปลี่ยนจุดเป็น `-` เช่น
+`field-meta-title`) สรุปข้อผิดพลาดเหนือฟอร์มซึ่งแสดงทุกข้อผิดพลาด จะลิงก์ไปที่ช่องนั้นและ focus ให้
+
+วาดช่องกรอกครั้งเดียว แล้วอัปเดตค่าเมื่อ `doc` เปลี่ยน ยกเว้นช่องที่กำลังพิมพ์อยู่ เพื่อไม่ให้ focus หลุด เพราะคุณวาดฟอร์มเองทั้งหมด
+การตรวจข้อมูลบนหน้าและการเข้าถึงจึงเป็นหน้าที่ของคุณ เช่น label, `aria-invalid` และข้อความผิดพลาดข้างช่องกรอก
+`admin.layout` จะไม่แสดง จึงตั้งทั้งสองอย่างพร้อมกันไม่ได้ global **Contact** ในตัวอย่าง standalone มีฟอร์มแบบนี้อยู่ใน
+[`examples/standalone/admin/contact-form.js`](https://github.com/maritonx/easy-cms/blob/main/examples/standalone/admin/contact-form.js)
 
 ### Vue, React หรือ Svelte {#frameworks}
 

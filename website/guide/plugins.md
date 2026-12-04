@@ -320,6 +320,7 @@ The admin sets these properties, and sets them again whenever the form changes:
 | `route` | On a page: `{ subpath, query }` after its path. Otherwise `undefined`. |
 | `query` | Above a list (`list.header`) and in its layouts: `{ where, sort, search, page, limit }`. Otherwise `undefined`. |
 | `docs`, `total`, `totalMore`, `page`, `totalPages`, `selection`, `loading` | In a layout of a list (`list.layouts`): see [A layout of the list](#list-layouts). Otherwise `undefined`. |
+| `errors` | In place of the form (`edit.component`): a field's path → its error after a save. Otherwise `undefined`. |
 
 And listens for these events:
 
@@ -404,6 +405,32 @@ the ids chosen, and `open` with an id. A layout that isn't in the config any mor
 link or saved view, shows the table. With no documents, `docs` is empty: say so the way the layout
 does. The standalone example has a cards layout for posts, in
 [`examples/standalone/admin/list-tools.js`](https://github.com/maritonx/easy-cms/blob/main/examples/standalone/admin/list-tools.js).
+
+### In place of the form {#edit-component}
+
+`admin.edit.component` draws the edit page's form yourself, for a collection or a global: a
+booking that reads as a wizard, a form laid out like the document it makes. Your component takes
+the place of the title, the fields and the tabs; fields with `position: 'sidebar'`, side panels,
+Save and Publish, versions and the rest of the page stay the admin's. It is used when creating,
+editing, in the drawer (`editIn: 'drawer'`) and for globals.
+
+```ts
+admin: {
+  edit: { component: 'ecms-booking-form' },
+},
+```
+
+The component gets the [usual properties](#what-the-element-receives) (`doc` is the form as
+edited) and `errors`: after a save, a field's path (`email`, `meta.title`) → its message; `{}`
+when nothing is wrong. It changes fields with `set-field`, and the admin saves them as it saves
+its own form. Give an input `id="field-<path>"` (dots as `-`, e.g. `field-meta-title`): the
+error summary above the form, which lists every error, then links to it and focuses it.
+
+Draw the inputs once and update their values when `doc` changes, but not the one being typed in,
+so it keeps its focus. You draw the whole form, so its validation and accessibility are yours:
+labels, `aria-invalid`, and the errors beside their inputs. `admin.layout` would not show, so
+setting both is an error. The standalone example's **Contact** global has such a form, in
+[`examples/standalone/admin/contact-form.js`](https://github.com/maritonx/easy-cms/blob/main/examples/standalone/admin/contact-form.js).
 
 ### Vue, React or Svelte {#frameworks}
 

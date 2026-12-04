@@ -316,6 +316,13 @@ export interface EditAdmin {
    * `navigate`.
    */
   readonly header?: readonly AdminComponent[]
+  /**
+   * A component from an admin module in place of the edit page's main form (#390): the title,
+   * the fields and the tabs of `admin.layout` (not both). Fields with `position: 'sidebar'` and
+   * side panels stay. It gets the usual element properties (`doc` is the form as edited) and
+   * `errors` (a field's path → its message after a save), and changes fields with `set-field`.
+   */
+  readonly component?: AdminComponent
 }
 
 export interface CollectionConfig {
@@ -478,7 +485,11 @@ export interface ListAction {
   readonly fields?: readonly (Field & { readonly type: ActionFieldType })[]
   /** Asked before running (a form counts as asking). `danger` makes the button red. */
   readonly confirm?: boolean | { readonly text?: Label; readonly danger?: boolean }
-  /** A filled button; the others are outlined, and after two they go in a "More" menu. */
+  /**
+   * A filled button; the others are outlined, and after two they go in a "More" menu. The list's
+   * New button is filled already: keep this for a collection without one (no `create`), so the
+   * page has a single main button.
+   */
   readonly primary?: boolean
   /**
    * Runs once. `where` is the list's filter when it was pressed (`{}` for none): the documents the

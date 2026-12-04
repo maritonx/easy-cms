@@ -1,6 +1,7 @@
 // Components in the posts' headers (#508), written by hand like reading-time.js:
-// - <ecms-post-status-filter> above the list: All / Drafts / Published. It sends a `query` event
-//   with the list's own conditions plus its own, so the user's filters stay.
+// - <ecms-post-recent-filter> above the list: posts published at any time, in the last 7 days or
+//   the last 30 (a shortcut the list's own filters don't have). It sends a `query` event with the
+//   list's own conditions plus its own, so the user's filters stay.
 // - <ecms-post-publish-now> beside Save: sets "Published at" to now with `set-field`.
 // And a layout of the posts' list (#387), beside the table and the calendar:
 // - <ecms-post-cards>: the posts as cards. It gets `docs`, `page`, `totalPages`, `selection` and
@@ -8,10 +9,10 @@
 
 const words = {
   en: {
-    all: 'All',
-    draft: 'Drafts',
     published: 'Published',
-    show: 'Show',
+    any: 'Any time',
+    week: 'Last 7 days',
+    month: 'Last 30 days',
     now: 'Publish date: now',
     isDraft: 'Draft',
     isPublished: 'Published',
@@ -23,10 +24,10 @@ const words = {
     untitled: 'Untitled',
   },
   th: {
-    all: 'ทั้งหมด',
-    draft: 'ฉบับร่าง',
-    published: 'เผยแพร่แล้ว',
-    show: 'แสดง',
+    published: 'เผยแพร่',
+    any: 'ทุกช่วง',
+    week: '7 วันล่าสุด',
+    month: '30 วันล่าสุด',
     now: 'วันที่เผยแพร่: ตอนนี้',
     isDraft: 'ฉบับร่าง',
     isPublished: 'เผยแพร่แล้ว',
@@ -40,7 +41,9 @@ const words = {
 }
 const say = (element, key) => (words[element._locale] ?? words.en)[key]
 
-class PostStatusFilter extends HTMLElement {
+const DAY = 24 * 60 * 60 * 1000
+
+class PostRecentFilter extends HTMLElement {
   set query(value) {
     this._query = value
     this.render()
@@ -49,30 +52,49 @@ class PostStatusFilter extends HTMLElement {
     this._locale = value
     this.render()
   }
-  /** The list's conditions without ours (on `status`). */
+  /** The list's conditions without ours (on `publishedAt`). */
   others() {
-    return (this._query?.where?.and ?? []).filter((c) => !('status' in c))
+    return (this._query?.where?.and ?? []).filter((c) => !('publishedAt' in c))
   }
+  /** How many days back the list goes now: 7, 30 or 0 (any time). */
   current() {
-    const mine = (this._query?.where?.and ?? []).find((c) => 'status' in c)
-    return mine?.status?.equals ?? ''
+    const mine = (this._query?.where?.and ?? []).find((c) => 'publishedAt' in c)
+    const since = Date.parse(mine?.publishedAt?.gte ?? '')
+    if (Number.isNaN(since)) return 0
+    return Date.now() - since > 8 * DAY ? 30 : 7
   }
   render() {
     const current = this.current()
     this.replaceChildren()
+    // A labelled group, so it reads as a filter of its own and not a copy of the status menu.
     const group = document.createElement('div')
     group.setAttribute('role', 'group')
-    group.setAttribute('aria-label', say(this, 'show'))
-    group.style.display = 'flex'
-    group.style.gap = '0.35rem'
-    for (const status of ['', 'draft', 'published']) {
+    group.style.cssText = 'display:flex;align-items:center;gap:0.35rem;flex-wrap:wrap'
+    const name = document.createElement('span')
+    name.id = 'ecms-post-recent-label'
+    name.textContent = say(this, 'published')
+    name.style.cssText = 'color:var(--text-muted);font-size:0.875rem;margin-inline-end:0.15rem'
+    group.setAttribute('aria-labelledby', name.id)
+    group.append(name)
+    for (const [days, key] of [
+      [0, 'any'],
+      [7, 'week'],
+      [30, 'month'],
+    ]) {
       const button = document.createElement('button')
       button.type = 'button'
-      button.className = `btn btn-sm${current === status ? ' btn-primary' : ''}`
-      button.setAttribute('aria-pressed', String(current === status))
-      button.textContent = say(this, status || 'all')
+      // Pressed looks like the list's own quick filters: tinted, not a second filled button.
+      button.className = 'btn btn-sm'
+      if (current === days)
+        button.style.cssText =
+          'background:var(--accent-soft);color:var(--accent-ink);border-color:var(--accent)'
+      button.setAttribute('aria-pressed', String(current === days))
+      button.textContent = say(this, key)
       button.addEventListener('click', () => {
-        const and = [...this.others(), ...(status ? [{ status: { equals: status } }] : [])]
+        const since = days
+          ? [{ publishedAt: { gte: new Date(Date.now() - days * DAY).toISOString() } }]
+          : []
+        const and = [...this.others(), ...since]
         this.dispatchEvent(new CustomEvent('query', { detail: { where: { and } } }))
       })
       group.append(button)
@@ -221,8 +243,8 @@ class PostCards extends HTMLElement {
   }
 }
 
-if (!customElements.get('ecms-post-status-filter'))
-  customElements.define('ecms-post-status-filter', PostStatusFilter)
+if (!customElements.get('ecms-post-recent-filter'))
+  customElements.define('ecms-post-recent-filter', PostRecentFilter)
 if (!customElements.get('ecms-post-publish-now'))
   customElements.define('ecms-post-publish-now', PostPublishNow)
 if (!customElements.get('ecms-post-cards')) customElements.define('ecms-post-cards', PostCards)

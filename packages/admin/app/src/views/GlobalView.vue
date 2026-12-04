@@ -47,7 +47,8 @@ const readOnly = computed(() => !global?.permissions.update)
 /** Publishing may be left out of a role (Settings → Roles): then the main button saves a draft. */
 const canPublish = computed(() => !!global && global.permissions.publish !== false)
 const draftOnly = computed(() => !!global?.drafts && !canPublish.value)
-const dirty = computed(() => snapshot(form.value) !== baseline.value)
+// Nothing to lose while the global loads: the form isn't it yet (leaving then asked to confirm).
+const dirty = computed(() => !loading.value && snapshot(form.value) !== baseline.value)
 /** Unsaved changes kept in this browser. */
 const localDraft = useLocalDraft(() => `global:${slug}`, form, dirty)
 const layoutRef = ref<InstanceType<typeof FieldLayout>>()
@@ -295,8 +296,16 @@ onBeforeUnmount(() => {
           <button type="button" class="btn btn-sm btn-ghost" @click="localDraft.clear()">{{ t('form.draftDiscard') }}</button>
         </div>
         <ErrorSummary ref="summary" :errors="errors" :fields="global.fields" @go="goToError" />
+        <!-- Your own form (`admin.edit.component`, #390): the fields and the tabs. -->
+        <PluginElement
+          v-if="global.editComponent"
+          :component="global.editComponent"
+          :errors="errors"
+          :read-only="readOnly"
+          data-ecms="edit-component"
+        />
         <FieldLayout
-          v-if="global.layout"
+          v-else-if="global.layout"
           ref="layoutRef"
           v-model="form"
           :layout="global.layout"

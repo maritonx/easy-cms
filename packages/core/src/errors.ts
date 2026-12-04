@@ -82,10 +82,30 @@ export class ConfigError extends EasyCMSError {
   }
 }
 
+/**
+ * Which built-in check a value failed, so a client can say it in its own language (the admin
+ * does). `params` holds its numbers: `min`/`max` for lengths, numbers and counts of items.
+ */
+export type ValidationRule =
+  | 'required'
+  | 'email'
+  | 'number'
+  | 'date'
+  | 'option'
+  | 'minLength'
+  | 'maxLength'
+  | 'min'
+  | 'max'
+  | 'minItems'
+  | 'maxItems'
+
 export interface FieldError {
   /** Dotted path, e.g. `links.0.url`. */
   readonly field: string
   readonly message: string
+  /** The built-in check that failed; absent for a field's own `validate` and other messages. */
+  readonly rule?: ValidationRule
+  readonly params?: Readonly<Record<string, number>>
 }
 
 export class ValidationError extends EasyCMSError {

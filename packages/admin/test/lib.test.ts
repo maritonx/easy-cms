@@ -1,6 +1,6 @@
 import { ADMIN_ICONS, type AdminField } from '@easy-cms/core'
 import { describe, expect, it } from 'vitest'
-import { toQuery } from '../app/src/lib/api'
+import { ApiError, toQuery } from '../app/src/lib/api'
 import { countText } from '../app/src/lib/counts'
 import {
   errorsUnder,
@@ -284,5 +284,31 @@ describe('file types and text previews', () => {
     expect(decodeText(new Uint8Array([0xff, 0xfe, 0x41, 0x00]))).toBe('A')
     // "สวัสดี" in Windows-874.
     expect(decodeText(new Uint8Array([0xca, 0xc7, 0xd1, 0xca, 0xb4, 0xd5]))).toBe('สวัสดี')
+  })
+})
+
+describe('ApiError.fieldErrors', () => {
+  it('says a built-in rule in the admin’s language, and a field’s own message as it is', () => {
+    const error = new ApiError(400, [
+      { field: 'email', message: 'must be a valid email address', rule: 'email' },
+      {
+        field: 'name',
+        message: 'must be at most 3 characters',
+        rule: 'maxLength',
+        params: { max: 3 },
+      },
+      { field: 'note', message: 'not today' },
+    ])
+    setLocale('th')
+    try {
+      expect(error.fieldErrors).toEqual({
+        email: ['ต้องเป็นอีเมลที่ถูกต้อง'],
+        name: ['ต้องมีไม่เกิน 3 ตัวอักษร'],
+        note: ['not today'],
+      })
+    } finally {
+      setLocale('en')
+    }
+    expect(error.fieldErrors.name).toEqual(['must be at most 3 characters'])
   })
 })

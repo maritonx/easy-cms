@@ -274,7 +274,10 @@ function undoChanges() {
   localDraft.clear()
 }
 // The baseline holds the form only: a password typed in is a change, never part of a snapshot.
-const dirty = computed(() => snapshot(form.value) !== baseline.value || password.value !== '')
+// Nothing to lose while the document loads: the form isn't it yet (leaving then asked to confirm).
+const dirty = computed(
+  () => !loading.value && (snapshot(form.value) !== baseline.value || password.value !== ''),
+)
 /** Unsaved changes kept in this browser (passwords never are). */
 const localDraft = useLocalDraft(() => `${slug}:${id ?? 'new'}`, form, dirty)
 const layoutRef = ref<InstanceType<typeof FieldLayout>>()
@@ -831,7 +834,7 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
           <span v-if="translating" class="muted small" aria-live="polite">{{ t('ai.translatingOf', translating) }}</span>
         </div>
         <ErrorSummary ref="summary" :errors="errors" :fields="collection.fields" @go="goToError" />
-        <div v-if="titleField" class="title-field">
+        <div v-if="titleField && !collection.editComponent" class="title-field">
           <label class="visually-hidden" for="doc-title">{{ label(titleField.label, titleField.name) }}</label>
           <input
             id="doc-title"
@@ -872,8 +875,16 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
             <template v-else>· {{ formatBytes(doc.filesize) }}</template>
           </p>
         </template>
+        <!-- Your own form (`admin.edit.component`, #390): the title, the fields and the tabs. -->
+        <PluginElement
+          v-if="collection.editComponent"
+          :component="collection.editComponent"
+          :errors="errors"
+          :read-only="readOnly"
+          data-ecms="edit-component"
+        />
         <FieldLayout
-          v-if="collection.layout"
+          v-else-if="collection.layout"
           ref="layoutRef"
           v-model="form"
           :layout="collection.layout"

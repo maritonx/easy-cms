@@ -242,7 +242,7 @@ export function checkConfigKeys(config: Config, add: Add) {
               add,
             )
       if (isObject(item.admin) && isObject(item.admin.edit))
-        check(item.admin.edit, `${at}.admin.edit`, 'edit', keys('header'), add)
+        check(item.admin.edit, `${at}.admin.edit`, 'edit', keys('header component'), add)
       if (isObject(item.admin) && isObject(item.admin.list)) {
         check(
           item.admin.list,

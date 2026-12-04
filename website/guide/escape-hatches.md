@@ -64,6 +64,7 @@ The admin is a prebuilt app. You extend it with **Web Components**, so any frame
 | Panels in the edit page's side column | `admin.sidebar` | [Admin components](./plugins#admin-components) |
 | Something of your own beside Save, or above a list (a filter of your own) | `admin.edit.header`, `admin.list.header` | [Above a list](./plugins#list-header) |
 | The list shown your way (cards, a map) instead of the table | `admin.list.layouts` | [A layout of the list](./plugins#list-layouts) |
+| An edit form of your own (a wizard) instead of the admin's | `admin.edit.component` | [In place of the form](./plugins#edit-component) |
 | A button above a list that runs your code on the collection (**Sync now**) | `listActions` | [Above the list](./actions#list-actions) |
 | Pages of your own (a POS, stock, approvals) inside `/admin` | `admin.pages` | [Pages and dashboard panels](./plugins#pages-and-dashboard-panels) |
 | Panels on the dashboard | `admin.dashboard` | [Pages and dashboard panels](./plugins#pages-and-dashboard-panels) |
