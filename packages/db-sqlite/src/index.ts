@@ -79,7 +79,10 @@ function resolveUrl(url: string, cwd: string): string {
 /** The file of a `file:` URL, resolved from `cwd`; `undefined` for a remote database. */
 function localPath(url: string, cwd: string): string | undefined {
   if (!url.startsWith('file:') || url === 'file::memory:') return undefined
-  const path = url.slice('file:'.length).replace(/[?#].*$/, '')
+  const rest = url.slice('file:'.length)
+  // Up to the first ? or #: a search, not a regex to the end, which is slow on many of them.
+  const cut = rest.search(/[?#]/)
+  const path = cut === -1 ? rest : rest.slice(0, cut)
   return path.startsWith('//') ? fileURLToPath(`file:${path}`) : resolve(cwd, path)
 }
 
