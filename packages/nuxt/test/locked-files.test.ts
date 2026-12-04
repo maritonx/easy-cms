@@ -61,7 +61,9 @@ describe('protectLockedFiles', () => {
   // server's writes must reach the file.
   it("keeps the dev server's writes when another process closes the database", async () => {
     const root = mkdtempSync(join(tmpdir(), 'easy-cms-locked-files-'))
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }))
+    cleanups.push(() =>
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    )
     const files = sqlite({ url: 'file:./cms.db' }).lockedFiles?.(root) ?? []
     const [file] = files as [string]
     cleanups.push(protectLockedFiles(files))
@@ -86,7 +88,9 @@ describe('protectLockedFiles', () => {
 
   it('refuses every way node:fs opens a protected file, and releases it', async () => {
     const root = mkdtempSync(join(tmpdir(), 'easy-cms-locked-files-'))
-    cleanups.push(() => rmSync(root, { recursive: true, force: true }))
+    cleanups.push(() =>
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }),
+    )
     const file = join(root, 'cms.db')
     const other = join(root, 'other.txt')
     closeSync(openSync(file, 'w'))
