@@ -64,7 +64,8 @@ Easy CMS still manages content, but **CMS** now says what it is for:
 **M — Many systems, one app**
 - **An admin editors like**, in English and Thai: drafts, version history, live preview,
   scheduled publishing, a calendar, blocks, translations, a media library and a light and dark
-  theme.
+  theme. Give it your [brand](https://easycms.dev/docs/admin-theme), or a list view or edit form of
+  your own where the system needs one.
 - **Systems, not just sites.** Start a CRM, a booking system, a shop or one of seven more from a
   [template](https://easycms.dev/docs/getting-started#from-a-template), with sample data. State
   machines, a Kanban board, dashboards and durable workflows are written in the config, and the
@@ -215,10 +216,18 @@ cd my-crm && npm run seed && npm run dev
   documents only, no code
 - An audit log of who changed which fields, sign-ins and admin actions, signed against tampering
 - Actions: buttons that run your code on a document, a list row or a selection (confirm a booking,
-  refund an order), with who may press them and a form
-- Your own pages and dashboard panels in `/admin`, and field components, written as Web
-  Components or in Vue, React or Svelte (`easy-cms build:admin`)
-- English and Thai interface, light and dark themes, works on phones
+  refund an order), with who may press them and a form, and
+  [list actions](https://easycms.dev/docs/actions#list-actions) beside **New** that run once on
+  the list's filter (**Sync now**)
+- Your own pages and dashboard panels in `/admin`, field components,
+  [layouts of a list](https://easycms.dev/docs/plugins#list-layouts) (cards, a map) in place of the
+  table, an [edit form](https://easycms.dev/docs/plugins#edit-component) (a wizard) in place of the
+  admin's, and components in the list's and edit page's headers, written as Web Components or in
+  Vue, React or Svelte (`easy-cms build:admin`)
+- [Your brand](https://easycms.dev/docs/admin-theme): a font (Thai still drawn), a favicon and
+  stylesheets of your own, over CSS variables and `data-ecms` hooks that change only with a
+  changelog note
+- English and Thai interface, validation errors included, light and dark themes, works on phones
 
 **APIs**
 - Typed Local API (fields that plugins add included), REST API with `where` queries, a GraphQL
