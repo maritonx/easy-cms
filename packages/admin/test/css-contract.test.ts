@@ -5,7 +5,9 @@ import { describe, expect, it } from 'vitest'
 // The admin's CSS contract (ADR-0065): only the CSS variables and the `data-ecms` hooks are
 // promised to admin.css. The guide lists them; this test reads the guide and the admin's code, so
 // neither can change without the other.
-const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8')
+// Line endings as \n: a Windows checkout may have \r\n.
+const read = (path: string) =>
+  readFileSync(new URL(path, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
 const guide = read('../../../website/guide/admin-theme.md')
 // A newline first, so the rule on the first line is found like the others.
 const styles = `\n${read('../app/src/styles.css')}`
