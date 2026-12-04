@@ -68,8 +68,10 @@ backups: {
   decrypted. Keep a copy of the key somewhere other than the backups: without it they can't be
   restored.
 - **Scheduled backups** run with [scheduled jobs](./drafts#scheduled-publishing): every minute on a
-  long-running server, or from your cron calling `<api>/jobs/run`. One runs at a time; one a
-  process stopped in the middle is finished by the next run. The dashboard tells admins when the
+  long-running server, or from your cron calling `<api>/jobs/run`. A database that can make
+  backups (SQLite, or Postgres with `backups.sqlite`) starts the scheduler even when nothing else
+  is scheduled. One runs at a time; one a process stopped in the middle is finished by the next
+  run. The dashboard tells admins when the
   last scheduled backup failed, or when none finished in two periods.
 - **On serverless hosts** (Vercel, Netlify), a backup goes on after the admin's request has its
   answer: the API handler asks the host to keep the function running until it is done (Next.js's
@@ -205,6 +207,10 @@ The backup includes the migrations table, so the database is at the schema of th
 taken. Start the version of your app that matches it, or deploy the current one and run
 `easy-cms migrate` to apply the migrations made since. A production server refuses to start when
 they don't match, so a mismatch shows up at once rather than as broken data.
+
+Settings → Backups lists the backups the database knew of when the copy was made: the one you
+restored shows as done (without its size), and later ones aren't listed, though their files are
+still where they were kept.
 
 **Test a restore** now and then: restore into a scratch database, start the app against it and
 open the admin. A backup that has never been restored is a guess.

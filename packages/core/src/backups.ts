@@ -3,7 +3,7 @@ import { getSetting, setSetting } from './admin-settings.js'
 import { DATABASE_BACKUPS, USERS } from './builtins.js'
 import type { Config } from './config.js'
 import { copyDatabase } from './copy.js'
-import type { RawDocument } from './database.js'
+import type { BackupFileOptions, RawDocument } from './database.js'
 import { EasyCMSError, NotFoundError, ValidationError } from './errors.js'
 import type { BackupDestination } from './integrations.js'
 import type { EasyCMS } from './local-api.js'
@@ -378,8 +378,9 @@ export function backupUnavailable(cms: EasyCMS): string | null {
 export async function writeBackupFile<C extends Config>(
   cms: EasyCMS<C>,
   file: string,
+  options: BackupFileOptions = {},
 ): Promise<void> {
-  if (cms.db.backup) return cms.db.backup(file)
+  if (cms.db.backup) return cms.db.backup(file, options)
   const factory = cms.config.backups?.sqlite ?? cms.config.db.backupAdapter
   if (!factory) throw new EasyCMSError(backupUnavailable(cms as unknown as EasyCMS) as string, 400)
   // The same table names: the copy and a later restore match table for table.
@@ -396,6 +397,8 @@ export async function writeBackupFile<C extends Config>(
   })
   try {
     await copyDatabase(cms.db, target)
+    const { replace } = options
+    if (replace) await target.update(replace)
     if (!target.backup) throw new EasyCMSError('backups.sqlite must be the SQLite adapter', 400)
     await target.backup(file)
   } finally {
@@ -533,6 +536,32 @@ export async function startBackup(
   return toAdmin(row)
 }
 
+/**
+ * The backup's own record as the copy holds it. The copy is made while the record says
+ * "running": restored, it would show as running and block new backups until the next jobs run
+ * found it 30 minutes old. Whoever restores the file had it, so it was kept: the copy has it
+ * done, with its name and places. Its size isn't known until the copy is compressed.
+ */
+function asRestored(
+  row: RawDocument,
+  name: string,
+  onServer: boolean,
+  settings: BackupSettings,
+): NonNullable<BackupFileOptions['replace']> {
+  const { id, ...rest } = row
+  const at = new Date().toISOString()
+  const places = [
+    ...(onServer ? ['server'] : []),
+    ...settings.destinations.map((d) => d.connection),
+  ]
+  const copies = Object.fromEntries(places.map((place) => [place, { state: 'done', at }]))
+  return {
+    collection: DATABASE_BACKUPS,
+    id,
+    data: { ...rest, state: 'done', filename: name, finishedAt: at, updatedAt: at, copies },
+  }
+}
+
 /** Makes the backup for a pending record: write, compress, store, then keep only the newest. */
 async function runBackup(cms: EasyCMS, record: RawDocument): Promise<void> {
   const started = new Date()
@@ -549,11 +578,7 @@ async function runBackup(cms: EasyCMS, record: RawDocument): Promise<void> {
   let row: RawDocument = { ...record, ...changes }
   const dir = await makeTempDir('easy-cms-backup-')
   try {
-    const file = joinPath(dir, 'backup.db')
-    await writeBackupFile(cms, file)
     const encryptionKey = cms.config.backups?.encryptionKey
-    const gzipped = await gzip(await readBytes(file))
-    const data = encryptionKey ? encryptBackup(gzipped, encryptionKey) : gzipped
     const settings = await backupSettings(cms)
     const filename = `${filenameFor(cms, started)}${encryptionKey ? '.enc' : ''}`
     // Two backups in the same minute: keep both.
@@ -570,6 +595,10 @@ async function runBackup(cms: EasyCMS, record: RawDocument): Promise<void> {
       page: 1,
     })
     const name = taken.docs.length > 0 ? key : filename
+    const file = joinPath(dir, 'backup.db')
+    await writeBackupFile(cms, file, { replace: asRestored(row, name, onServer, settings) })
+    const gzipped = await gzip(await readBytes(file))
+    const data = encryptionKey ? encryptBackup(gzipped, encryptionKey) : gzipped
     if (onServer) {
       const storage = await backupStorage(cms)
       await storage.put(name, data, {

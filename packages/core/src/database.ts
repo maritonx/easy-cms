@@ -248,13 +248,27 @@ export interface Database {
    * Copies the database to `file` (an absolute path) while it is in use, when the database can
    * do that itself (SQLite). Others (Postgres) leave it out; use their own tools.
    */
-  readonly backup?: ((file: string) => Promise<void>) | undefined
+  readonly backup?: ((file: string, options?: BackupFileOptions) => Promise<void>) | undefined
   /** Raw table access for copying a whole database to another (`easy-cms copy`). */
   readonly transfer?: DatabaseTransfer | undefined
   /** The prefix of its tables (`tablePrefix`), so a copy (a backup) can use the same. */
   readonly tablePrefix?: string | undefined
 
   destroy(): Promise<void>
+}
+
+/** How `Database.backup()` writes its copy. */
+export interface BackupFileOptions {
+  /**
+   * A document written differently in the copy than it is in the database: the backup's own
+   * record, which is running while the copy is made, goes into the copy as done. Its top-level
+   * fields are replaced, as `update()` would; arrays and other child rows stay as they are.
+   */
+  readonly replace?: {
+    readonly collection: string
+    readonly id: ID
+    readonly data: Record<string, unknown>
+  }
 }
 
 /**
