@@ -1,5 +1,12 @@
 # @easy-cms/admin
 
+## 1.61.2
+
+### Patch Changes
+
+- 4f69d14: The audit log check now finds an entry copied over another, and the id counter set back. Before, entries were signed without their id, which the database assigns after signing. Copying every column but the id from one entry onto another erased the second entry, and the check found nothing. Each entry is now signed with its id as well, in a second write after the insert. Entries written by older versions still check out, and the first check signs them with their ids. Until then, a copy of one is found by its duplicate signature. Deleting the newest entries and setting the counter back (`sqlite_sequence`, Postgres `setval`) let new entries take their ids, so no id was missing. Each server now remembers the ids it wrote and checked lately. When one comes back, it logs an error and records `audit.rewound`, which every check counts as missing. A check also counts the newest entries deleted right away, not one check later. A server remembers ids only while it runs, so compare the last id in the server's log for what happened while none ran. In the admin, the check's result and the dashboard no longer say "1 entries were changed".
+- 65e2450: A list layout with a `limit` over 100 shows its documents again. The admin asked the REST list for the whole layout page at once, and REST lists at most 100 at a time, so `limit: 200` was refused and the layout stayed empty. A page over 100 now loads in parts of up to 100. In a form of your own (`admin.edit.component`), the error summary's link to the title field (`useAsTitle`) now focuses its `field-<path>` input, as it does for the other fields. Before, it looked for the edit page's own title input, which your form doesn't draw. In the document drawer, the summary's links now go to the field too. Before, they did nothing.
+
 ## 1.61.1
 
 ### Patch Changes
