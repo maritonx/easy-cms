@@ -10,7 +10,9 @@ install and serve it at `/admin`. You don't need to install it yourself.
 - Dashboard, lists with search, filters, columns, bulk actions and tree views
 - Forms for every field type, rich text (Tiptap), relationships, blocks and the media library
 - Drafts, version history, live preview, scheduled publishing and translations
-- English and Thai, light and dark themes, plugin components
+- English and Thai, light and dark themes, your own font, favicon and stylesheets (`admin.css`)
+- Components of your own: pages, field components, list layouts, an edit form in place of the
+  admin's, and components in the list's and edit page's headers
 
 ## Serving it yourself
 
