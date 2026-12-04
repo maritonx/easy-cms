@@ -1,5 +1,14 @@
 # @easy-cms/db-postgres
 
+## 1.61.2
+
+### Patch Changes
+
+- Updated dependencies [4f69d14]
+- Updated dependencies [5fe845f]
+  - @easy-cms/core@1.61.2
+  - @easy-cms/drizzle@1.61.2
+
 ## 1.61.1
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @easy-cms/core
 
+## 1.61.2
+
+### Patch Changes
+
+- 4f69d14: The audit log check now finds an entry copied over another, and the id counter set back. Before, entries were signed without their id, which the database assigns after signing. Copying every column but the id from one entry onto another erased the second entry, and the check found nothing. Each entry is now signed with its id as well, in a second write after the insert. Entries written by older versions still check out, and the first check signs them with their ids. Until then, a copy of one is found by its duplicate signature. Deleting the newest entries and setting the counter back (`sqlite_sequence`, Postgres `setval`) let new entries take their ids, so no id was missing. Each server now remembers the ids it wrote and checked lately. When one comes back, it logs an error and records `audit.rewound`, which every check counts as missing. A check also counts the newest entries deleted right away, not one check later. A server remembers ids only while it runs, so compare the last id in the server's log for what happened while none ran. In the admin, the check's result and the dashboard no longer say "1 entries were changed".
+- 5fe845f: Running an `easy-cms` command (`admin:create`, `seed`, `migrate`) while `nuxt dev` runs no longer loses the dev server's writes. With the SQLite file in the project root (`file:./cms.db`), the command deleted `cms.db-wal` and `cms.db-shm` when it exited, the dev server went on writing to the deleted files, and soon its routes failed with "Failed query". The cause was in `nuxi dev`: whenever a file in the project root changes, it reads the file to see whether its contents changed. Closing that file drops every SQLite lock the dev server's process holds on it, so the command took itself for the last connection and cleaned up the WAL. In development the module now makes those reads of the database files fail, and `nuxi dev` compares their modification times instead. The SQLite adapter lists the files it keeps locked (`lockedFiles`, a new optional member of `DatabaseAdapter`).
+
 ## 1.61.1
 
 ### Patch Changes

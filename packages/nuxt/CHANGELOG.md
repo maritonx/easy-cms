@@ -1,5 +1,16 @@
 # @easy-cms/nuxt
 
+## 1.61.2
+
+### Patch Changes
+
+- 5fe845f: Running an `easy-cms` command (`admin:create`, `seed`, `migrate`) while `nuxt dev` runs no longer loses the dev server's writes. With the SQLite file in the project root (`file:./cms.db`), the command deleted `cms.db-wal` and `cms.db-shm` when it exited, the dev server went on writing to the deleted files, and soon its routes failed with "Failed query". The cause was in `nuxi dev`: whenever a file in the project root changes, it reads the file to see whether its contents changed. Closing that file drops every SQLite lock the dev server's process holds on it, so the command took itself for the last connection and cleaned up the WAL. In development the module now makes those reads of the database files fail, and `nuxi dev` compares their modification times instead. The SQLite adapter lists the files it keeps locked (`lockedFiles`, a new optional member of `DatabaseAdapter`).
+- Updated dependencies [4f69d14]
+- Updated dependencies [65e2450]
+- Updated dependencies [5fe845f]
+  - @easy-cms/core@1.61.2
+  - @easy-cms/admin@1.61.2
+
 ## 1.61.1
 
 ### Patch Changes
