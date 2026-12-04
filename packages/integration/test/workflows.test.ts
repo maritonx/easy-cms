@@ -16,6 +16,7 @@ import { db, open, SECRET } from './helpers.js'
 const did: string[] = []
 let chargeFails = 0
 let renamed = false
+let sendWhileStopping = false
 
 const checkout = defineWorkflow({
   name: 'order-checkout',
@@ -68,6 +69,41 @@ const config = defineConfig({
           // Undo by hand: a step of its own.
           await step.run('undo', () => did.push('undo'))
           return { undone: error.step }
+        }
+      },
+    }),
+    defineWorkflow({
+      name: 'two-approvals',
+      run: async ({ step }) => {
+        // Two waits for the same event: each takes an event of its own.
+        const first = await step.waitForEvent('approved', { match: { doc: 'a' } })
+        const second = await step.waitForEvent('approved', { match: { doc: 'a' } })
+        return [first, second]
+      },
+    }),
+    defineWorkflow({
+      name: 'two-approvals-later',
+      run: async ({ step }) => {
+        // Events sent while it sleeps count for the waits after.
+        await step.sleep('pause', '1m')
+        const first = await step.waitForEvent('approved', { match: { doc: 'a' } })
+        const second = await step.waitForEvent('approved', { match: { doc: 'a' } })
+        return [first, second]
+      },
+    }),
+    defineWorkflow({
+      name: 'late-event',
+      run: async ({ step, cms }) => {
+        try {
+          return await step.waitForEvent('late')
+        } catch (error) {
+          // The event comes after the run looked for it but before it is saved as waiting, so
+          // `sendEvent` finds no waiting run to wake.
+          if (sendWhileStopping) {
+            sendWhileStopping = false
+            await cms.workflows.sendEvent('late', { n: 1 })
+          }
+          throw error
         }
       },
     }),
@@ -146,6 +182,59 @@ describe('durable workflows (ADR-0077, #514)', () => {
     await cms.runJobs(later(61))
     expect((await cms.workflows.get('r1'))?.status).toBe('completed')
     expect(did).toEqual(['remind:acked'])
+    await cms.destroy()
+  })
+
+  it('gives each wait for the same event an event of its own', async () => {
+    const cms = await open(config)
+    await cms.workflows.start('two-approvals', {}, { id: 'approvals-1' })
+    await cms.jobs.idle()
+    await cms.workflows.sendEvent('approved', { doc: 'a', by: 'ann' })
+    await cms.jobs.idle()
+    // One event, two waits: the second still waits.
+    expect(await cms.workflows.get('approvals-1')).toMatchObject({
+      status: 'waiting',
+      waitingFor: 'approved',
+    })
+    await cms.workflows.sendEvent('approved', { doc: 'a', by: 'bob' })
+    await cms.jobs.idle()
+    expect(await cms.workflows.get('approvals-1')).toMatchObject({
+      status: 'completed',
+      output: [
+        { doc: 'a', by: 'ann' },
+        { doc: 'a', by: 'bob' },
+      ],
+    })
+
+    // Sent before the run got to its waits (while it slept), the same payload twice: each wait
+    // takes one, oldest first, and the third is left over.
+    await cms.workflows.start('two-approvals-later', {}, { id: 'approvals-2' })
+    await cms.jobs.idle()
+    await cms.workflows.sendEvent('approved', { doc: 'b', n: 1 })
+    await cms.workflows.sendEvent('approved', { doc: 'a', n: 1 })
+    await cms.workflows.sendEvent('approved', { doc: 'a', n: 1 })
+    await cms.workflows.sendEvent('approved', { doc: 'a', n: 2 })
+    await cms.runJobs(later(2))
+    expect(await cms.workflows.get('approvals-2')).toMatchObject({
+      status: 'completed',
+      output: [
+        { doc: 'a', n: 1 },
+        { doc: 'a', n: 1 },
+      ],
+    })
+    await cms.destroy()
+  })
+
+  it('goes on when the event comes while the run is stopping to wait', async () => {
+    const cms = await open(config)
+    sendWhileStopping = true
+    await cms.workflows.start('late-event', {}, { id: 'late-1' })
+    await cms.jobs.idle()
+    expect(sendWhileStopping).toBe(false)
+    expect(await cms.workflows.get('late-1')).toMatchObject({
+      status: 'completed',
+      output: { n: 1 },
+    })
     await cms.destroy()
   })
 

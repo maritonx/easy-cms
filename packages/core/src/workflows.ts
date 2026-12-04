@@ -39,7 +39,8 @@ export interface WorkflowStep {
   /**
    * Waits for `cms.workflows.sendEvent(event, payload)` whose payload has `match`'s values, and
    * returns the payload; `null` once `timeout` passes. An event sent before the run got here
-   * (after it started) counts.
+   * (after it started) counts. An event goes to one wait of a run: a second wait for the same
+   * event takes another one, the oldest first.
    */
   waitForEvent<T = Data>(
     event: string,
@@ -440,8 +441,16 @@ export class Workflows {
     ).docs
   }
 
-  /** The newest event sent since `since` whose payload matches, or `undefined`. */
-  private async eventSince(event: string, match: Data | undefined, since: string) {
+  /** How many events of this name were sent since `since`. */
+  private countEventsSince(event: string, since: string) {
+    return this.db.count({
+      collection: WORKFLOW_EVENTS,
+      where: { and: [{ name: { equals: event } }, { createdAt: { gte: since } }] },
+    })
+  }
+
+  /** The events of this name sent since `since`, oldest first: id, payload and payload as JSON. */
+  private async eventsSince(event: string, since: string) {
     const { docs } = await this.db.find({
       collection: WORKFLOW_EVENTS,
       where: { and: [{ name: { equals: event } }, { createdAt: { gte: since } }] },
@@ -449,7 +458,10 @@ export class Workflows {
       limit: 500,
       page: 1,
     })
-    return docs.map((row) => parse(row.payload)).find((payload) => matches(payload, match))
+    return docs.map((row) => {
+      const payload = parse(row.payload)
+      return { id: String(row.id), payload, json: JSON.stringify(payload) }
+    })
   }
 
   /**
@@ -501,6 +513,10 @@ export class Workflows {
     // By position: a run's steps are recorded in the order the code takes them.
     const steps = new Map((await this.stepRows(runId)).map((r) => [Number(r.seq), r]))
     const createdAt = String(row.createdAt)
+    /** The events waits took while advancing this time, by step position. */
+    const took = new Map<number, string>()
+    /** How many events of each name there were when a wait looked (before it read them). */
+    const seen = new Map<string, number>()
     let seq = 0
     let suspended: Suspend | undefined
     const suspend = (s: Suspend): never => {
@@ -607,10 +623,26 @@ export class Workflows {
       ) => {
         const { at, found } = recorded(event, 'event')
         if (found?.status === 'done') return parse(found.output) as T | null
-        const payload = await this.eventSince(event, options.match, createdAt)
-        if (payload !== undefined) {
-          await save(at, 'event', event, { status: 'done', output: json(payload, 'The event') })
-          return payload as T
+        // An event goes to one wait of a run. Each earlier wait for this event that got one took
+        // the oldest matching event not taken before it: the oldest with the payload it kept.
+        seen.set(event, await this.countEventsSince(event, createdAt))
+        const events = await this.eventsSince(event, createdAt)
+        const taken = new Set(took.values())
+        for (const [position, earlier] of [...steps].sort(([a], [b]) => a - b)) {
+          if (position >= at || took.has(position)) continue
+          if (earlier.kind !== 'event' || earlier.name !== event || earlier.status !== 'done')
+            continue
+          const kept = parse(earlier.output)
+          if (kept === null) continue // timed out
+          const same = JSON.stringify(kept)
+          const one = events.find((e) => !taken.has(e.id) && e.json === same)
+          if (one) taken.add(one.id)
+        }
+        const next = events.find((e) => !taken.has(e.id) && matches(e.payload, options.match))
+        if (next) {
+          took.set(at, next.id)
+          await save(at, 'event', event, { status: 'done', output: next.json })
+          return next.payload as T
         }
         const until =
           text(found?.until) ??
@@ -669,6 +701,14 @@ export class Workflows {
           waitingFor: stop.waitingFor,
         })
         if (stop.wakeAt) await this.schedule(runId, stop.wakeAt)
+        // An event sent after the wait looked, but before the run was saved as waiting, found no
+        // waiting run to wake (`sendEvent` saves the event first, then looks): go on again.
+        if (
+          stop.waitingFor &&
+          (await this.countEventsSince(stop.waitingFor, createdAt)) >
+            (seen.get(stop.waitingFor) ?? Infinity)
+        )
+          await this.schedule(runId)
         return
       }
       if (error instanceof Mismatch) {
