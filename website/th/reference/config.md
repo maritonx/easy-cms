@@ -348,7 +348,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `badge` | `{ where, tone?, label? }` | ตัวเลขข้างรายการในเมนู: เอกสารที่ตรง `where` ที่ผู้ใช้อ่านได้ เช่น คำสั่งซื้อรอจัดส่ง |
 | `count` | `boolean` | จำนวนเอกสารข้างรายการในเมนู ค่าเริ่มต้น `true` |
 | `empty` | `{ description?, link? }` | ข้อความในหน้ารายการเมื่อยังไม่มีเอกสาร และลิงก์ (`{ label, href }`) |
-| `list` | `{ tree?, sort?, header? }` | หน้ารายการ: `tree` คือชื่อ relationship ไปหา collection เดียวกัน เพื่อแสดงเป็นต้นไม้ (เอกสารระดับบนก่อน เอกสารลูกเปิดอยู่ข้างใต้) `sort` คือลำดับเริ่มต้น เช่น `'title'` ส่วน `header` คือ component เหนือตาราง [เหนือรายการ](/th/guide/plugins#list-header) |
+| `list` | `{ tree?, sort?, header?, layouts?, table? }` | หน้ารายการ: `tree` คือชื่อ relationship ไปหา collection เดียวกัน เพื่อแสดงเป็นต้นไม้ (เอกสารระดับบนก่อน เอกสารลูกเปิดอยู่ข้างใต้) `sort` คือลำดับเริ่มต้น เช่น `'title'` `header` คือ component เหนือตาราง ([เหนือรายการ](/th/guide/plugins#list-header)) `layouts` คือรูปแบบการแสดงรายการของคุณเอง และ `table: false` เอาตารางออก ([layout ของรายการ](/th/guide/plugins#list-layouts)) |
 | `edit` | `{ header? }` | หน้าแก้ไข: `header` คือ component ข้างปุ่มบันทึกและเผยแพร่ [Admin components](/th/guide/plugins#admin-components) |
 | `calendar` | `{ start, end?, color? }` | โหมดปฏิทินข้างหน้ารายการ: `start` และ `end` เป็น field วันที่ระดับบนสุด `color` เป็น field select หรือ relationship (ไม่ใช่ hasMany) ที่ใช้แยกสีเอกสาร [ระบบจัดการ](/th/guide/admin#calendar) |
 | `board` | `{ groupBy, fields? }` | โหมดบอร์ดข้างหน้ารายการ (Kanban): คอลัมน์ละหนึ่งตัวเลือกของ field select ระดับบนสุด หรือหนึ่งสถานะของ state machine ส่วน `fields` คือ field ที่แสดงบนการ์ดได้สูงสุดสี่ตัว [ระบบจัดการ](/th/guide/admin#board) |
@@ -356,7 +356,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `confirmDelete` | `{ typeTitle?, impact? }` | ถามมากขึ้นก่อนลบ: `typeTitle` ให้พิมพ์ชื่อ `impact` คือ path ใต้ API ที่เรียกพร้อม `?id=` แล้วคืน `{ message }` บอกสิ่งที่จะหายไปด้วย ลบจากการเลือกหลายรายการไม่ได้ |
 | `export` | `boolean` | `false`: ไม่มีปุ่มส่งออก CSV ในหน้ารายการ และ `GET <api>/:collection/export.csv` จะปฏิเสธ ค่าเริ่มต้น `true` [ระบบจัดการ](/th/guide/admin#export-to-csv) |
 | `permissions` | `'publish'[]` | สิทธิ์ที่ให้ role ได้นอกเหนือจากที่ collection มีอยู่ เช่น `['publish']` โดยไม่มี drafts สำหรับขั้นที่ plugin ตรวจเอง (การโพสต์ของ [social plugin](/th/guide/social)) |
-| `views` | `{ id, label, where?, search?, sort?, columns?, pageSize?, density?, board? }[]` | tab เหนือหน้ารายการที่ทุกคนเห็น ก่อนมุมมองที่ผู้ใช้บันทึก [ระบบจัดการ](/th/guide/admin#saved-views) |
+| `views` | `{ id, label, where?, search?, sort?, columns?, pageSize?, density?, board?, show? }[]` | tab เหนือหน้ารายการที่ทุกคนเห็น ก่อนมุมมองที่ผู้ใช้บันทึก `show` คือชื่อ layout หรือ `'list'` สำหรับตาราง [ระบบจัดการ](/th/guide/admin#saved-views) |
 
 <!-- api: GlobalConfig -->
 ## globals {#globals}

@@ -3,6 +3,7 @@ import type {
   AdminAction,
   AdminField,
   AdminListAction,
+  AdminListLayout,
   AdminListQuery,
   QueryDetail,
 } from '@easy-cms/core'
@@ -92,6 +93,7 @@ import {
   within,
 } from '../lib/folders'
 import { formatBytes, formatDate, humanize, label, locale, singularize, t } from '../lib/i18n'
+import { layoutIcon } from '../lib/icons'
 import {
   type Condition,
   conditionsOfWhere,
@@ -115,6 +117,7 @@ import {
 import { listReaction } from '../lib/live-list'
 import { useDelayedLoading } from '../lib/loading'
 import { crumbsFor, isPinned, togglePin } from '../lib/nav'
+import type { ListLayoutState } from '../lib/plugins'
 import { type LiveChange, liveStream } from '../lib/realtime'
 import {
   configState,
@@ -277,7 +280,7 @@ const headerQuery = computed<AdminListQuery>(() => {
     sort: sort.value,
     search: search.value,
     page: page.value,
-    limit: pageSize.value,
+    limit: listLimit.value,
   }
 })
 /** A component's `query`: its filter replaces the list's (and shows in it); back to page 1. */
@@ -695,7 +698,9 @@ const parentName = (folder: FolderNode | null) => {
 
 const treeField = collection?.tree
 /** A tree while nothing narrows the list: a search or filter lists the matches flat. */
-const treeMode = computed(() => !!treeField && !route.query.q && activeFilters.value === 0)
+const treeMode = computed(
+  () => !!treeField && !route.query.q && activeFilters.value === 0 && !activeLayout.value,
+)
 /** Children by parent id, for the documents whose children are loaded. */
 const children = ref<Map<string, Doc[]>>(new Map())
 const expanded = ref<Set<string>>(new Set())
@@ -839,6 +844,8 @@ async function fetchDocs(
 // --- Pages (#279): size, cursors behind Next and Previous, the total loaded after the rows ------
 
 const pageSize = ref(storedPageSize())
+/** How many documents a page loads: a layout's `limit`, else the page size. */
+const listLimit = computed(() => activeLayout.value?.limit ?? pageSize.value)
 /** Row height (#281), remembered in the browser. */
 const density = ref(storedDensity())
 function setDensity(next: 'comfortable' | 'compact') {
@@ -931,18 +938,18 @@ async function fetchPage(where: unknown, pageNumber: number) {
   const cursor = cursors.get(pageNumber)
   if (cursor !== undefined) {
     try {
-      return await fetchDocs(where, pageSize.value, pageNumber, cursor)
+      return await fetchDocs(where, listLimit.value, pageNumber, cursor)
     } catch (e) {
       // A sort the database can't page by cursor: by number from now on.
       if (!(e instanceof ApiError && e.status === 400)) throw e
       cursors.disable()
     }
   }
-  return fetchDocs(where, pageSize.value, pageNumber)
+  return fetchDocs(where, listLimit.value, pageNumber)
 }
 
 const lastPage = computed(() =>
-  total.value && !total.value.more ? knownPages(total.value, pageSize.value) : null,
+  total.value && !total.value.more ? knownPages(total.value, listLimit.value) : null,
 )
 const links = computed(() =>
   result.value ? pageLinks(page.value, lastPage.value, result.value.hasNextPage) : [],
@@ -979,7 +986,7 @@ async function load(options: { keepSelection?: boolean } = {}) {
     const where = tree ? { [treeField]: { exists: false } } : await listWhere()
     // Live updates follow what the list shows; a tree shows children too, so all of it.
     liveWhere.value = tree || !where ? '' : JSON.stringify(where)
-    const key = JSON.stringify([where, sort.value, pageSize.value])
+    const key = JSON.stringify([where, sort.value, listLimit.value])
     cursors.use(key)
     if (key !== totalKey) {
       totalKey = key
@@ -1396,15 +1403,58 @@ const loadCards = () =>
     ? loadBoard(collection, whereOf(), sort.value)
     : Promise.resolve({ docs: [], tooMany: false })
 const cardLink = (id: Doc['id']) => router.resolve(docLink(id)).fullPath
-/** The list's way of showing: the table, the calendar or the board. */
-function setShow(mode: 'list' | 'calendar' | 'board') {
+/** The list's way of showing: the table (`list`), the calendar, the board or a layout's name. */
+function setShow(mode: string) {
+  const layout = layouts.find((l) => l.name === mode)
   setQuery({
     calendar: mode === 'calendar' ? 'month' : undefined,
     board: mode === 'board' ? '1' : undefined,
+    // Without `show` the list opens in its home layout: the table is then `?show=list`.
+    show: layout
+      ? layout === homeLayout
+        ? undefined
+        : layout.name
+      : mode === 'list' && homeLayout
+        ? 'list'
+        : undefined,
     date: undefined,
     page: undefined,
   })
 }
+
+// --- Layouts of your own (`admin.list.layouts`, #387): `?show=<name>` ---------------------------
+
+const layouts: AdminListLayout[] = collection?.layouts ?? []
+const noTable = collection?.noTable === true
+/** The layout the list opens in without `?show=`: the default one; without a table, the first. */
+const homeLayout = layouts.find((l) => l.default) ?? (noTable ? layouts[0] : undefined)
+/** The layout shown instead of the table, if any. */
+const activeLayout = computed<AdminListLayout | undefined>(() => {
+  if (calendarMode.value || boardMode.value) return undefined
+  const show = route.query.show
+  if (typeof show !== 'string' || show === '') return homeLayout
+  if (show === 'list' && !noTable) return undefined
+  // A layout no longer in the config (an old link or saved view): the table, or the home one.
+  return layouts.find((l) => l.name === show) ?? (noTable ? homeLayout : undefined)
+})
+const layoutState = computed<ListLayoutState>(() => ({
+  docs: result.value?.docs ?? [],
+  total: total.value ? total.value.total : null,
+  totalMore: total.value?.more === true,
+  page: page.value,
+  totalPages: total.value ? knownPages(total.value, listLimit.value) : null,
+  selection: [...selected.value],
+  loading: loading.value,
+}))
+/** `select` from a layout: the documents it lists with these ids. */
+function onLayoutSelect(ids: (string | number)[]) {
+  const wanted = new Set(ids.map(String))
+  selected.value = new Set(
+    (result.value?.docs ?? []).filter((d) => wanted.has(String(d.id))).map((d) => d.id),
+  )
+}
+/** `open` from a layout: as a row of the table opens it (the drawer with `editIn: 'drawer'`). */
+const onLayoutOpen = (id: string | number) => void router.push(docLink(id))
 const calendarView = computed(() =>
   typeof route.query.calendar === 'string' && route.query.calendar ? route.query.calendar : 'month',
 )
@@ -1501,6 +1551,40 @@ onBeforeUnmount(() => {
 function toggleSort(field: string) {
   setQuery({ sort: sort.value === field ? `-${field}` : field, page: undefined })
 }
+/**
+ * A layout has no column headers to sort by: its toolbar offers the title, the sortable columns
+ * and the last change, each both ways (and the list's own sort, if it is none of these).
+ */
+const sortOptions = computed(() => {
+  const ways = (name: string, field: string, type: string) => {
+    const [up, down] =
+      type === 'number'
+        ? (['list.sortLow', 'list.sortHigh'] as const)
+        : type === 'date'
+          ? (['list.sortOld', 'list.sortNew'] as const)
+          : (['list.sortAz', 'list.sortZa'] as const)
+    return [
+      { value: name, label: t(up, { field }) },
+      { value: `-${name}`, label: t(down, { field }) },
+    ]
+  }
+  const title = titleField ? collection?.fields.find((f) => f.name === titleField) : undefined
+  const options = [
+    ...(title && SORTABLE_TYPES.has(title.type)
+      ? ways(title.name, titleLabel.value, title.type)
+      : []),
+    ...columnFields.value
+      .filter((f) => SORTABLE_TYPES.has(f.type) && !f.hasMany)
+      .flatMap((f) => ways(f.name, label(f.label, humanize(f.name)), f.type)),
+    ...ways('updatedAt', t('list.updated'), 'date'),
+  ]
+  if (!options.some((o) => o.value === sort.value))
+    options.unshift({ value: sort.value, label: sort.value })
+  return options
+})
+function setSort(value: string) {
+  setQuery({ sort: value, page: undefined })
+}
 function sortState(field: string): 'ascending' | 'descending' | 'none' {
   if (sort.value === field) return 'ascending'
   if (sort.value === `-${field}`) return 'descending'
@@ -1510,7 +1594,7 @@ function sortState(field: string): 'ascending' | 'descending' | 'none' {
 const range = computed(() => {
   const r = result.value
   if (!r || r.docs.length === 0) return null
-  const from = (r.page - 1) * pageSize.value + 1
+  const from = (r.page - 1) * listLimit.value + 1
   return { from, to: from + r.docs.length - 1 }
 })
 
@@ -1833,10 +1917,14 @@ async function deleteSelected(query = '') {
           <ListIcon :size="15" aria-hidden="true" />
         </button>
       </div>
-      <div v-if="calendarConfig || boardConfig" class="view-switch" role="group" :aria-label="t('calendar.mode')">
-        <button type="button" :class="['btn', 'btn-sm', { on: !calendarMode && !boardMode }]" :aria-pressed="!calendarMode && !boardMode" @click="setShow('list')">
+      <div v-if="calendarConfig || boardConfig || layouts.length" class="view-switch" role="group" :aria-label="t('calendar.mode')">
+        <button v-if="!noTable" type="button" :class="['btn', 'btn-sm', { on: !calendarMode && !boardMode && !activeLayout }]" :aria-pressed="!calendarMode && !boardMode && !activeLayout" @click="setShow('list')">
           <ListIcon :size="15" aria-hidden="true" />
           {{ t('calendar.list') }}
+        </button>
+        <button v-for="layout in layouts" :key="layout.name" type="button" :class="['btn', 'btn-sm', { on: activeLayout === layout }]" :aria-pressed="activeLayout === layout" :data-layout="layout.name" @click="setShow(layout.name)">
+          <component :is="layoutIcon(layout.icon)" :size="15" aria-hidden="true" />
+          {{ label(layout.label, layout.name) }}
         </button>
         <button v-if="calendarConfig" type="button" :class="['btn', 'btn-sm', { on: calendarMode }]" :aria-pressed="calendarMode" @click="setShow('calendar')">
           <CalendarDays :size="15" aria-hidden="true" />
@@ -1847,7 +1935,7 @@ async function deleteSelected(query = '') {
           {{ t('board.board') }}
         </button>
       </div>
-      <div v-if="!grid && !calendarMode && !boardMode" class="view-switch" role="group" :aria-label="t('list.density')">
+      <div v-if="!grid && !calendarMode && !boardMode && !activeLayout" class="view-switch" role="group" :aria-label="t('list.density')">
         <button type="button" class="btn btn-sm btn-icon" :class="{ active: density === 'comfortable' }" :aria-pressed="density === 'comfortable'" :aria-label="t('list.comfortable')" :title="t('list.comfortable')" @click="setDensity('comfortable')">
           <Rows3 :size="15" aria-hidden="true" />
         </button>
@@ -1855,7 +1943,7 @@ async function deleteSelected(query = '') {
           <Rows4 :size="15" aria-hidden="true" />
         </button>
       </div>
-      <div v-if="columnFields.length && !grid && !calendarMode && !boardMode" ref="columnsMenu" class="columns">
+      <div v-if="columnFields.length && !grid && !calendarMode && !boardMode && !activeLayout" ref="columnsMenu" class="columns">
         <button type="button" class="btn btn-sm" :aria-expanded="columnsOpen" aria-haspopup="true" @click="columnsOpen = !columnsOpen">
           <Columns3 :size="15" aria-hidden="true" />
           {{ t('list.columns') }}
@@ -1978,6 +2066,40 @@ async function deleteSelected(query = '') {
       :link-of="cardLink"
       @open="(to: string) => router.push(to)"
     />
+    <div v-else-if="activeLayout" class="list-layout" data-ecms="list-layout" :data-layout="activeLayout.name" :aria-busy="loading">
+      <!-- What the table's header does: select the page, and sort. -->
+      <div class="layout-bar">
+        <label v-if="rows.length" class="grid-all">
+          <input type="checkbox" :checked="allSelected" @change="toggleAll" />
+          {{ t('list.selectAll') }}
+        </label>
+        <label class="layout-sort">
+          <span>{{ t('list.sortBy') }}</span>
+          <select :value="sort" @change="setSort(($event.target as HTMLSelectElement).value)">
+            <option v-for="o in sortOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
+          </select>
+        </label>
+      </div>
+      <p v-if="allMatching && total" class="select-matching" role="status">
+        {{ t('list.allMatchingSelected', { count: total.total.toLocaleString() }) }}
+        <button type="button" class="link-btn" @click="selected = new Set()">{{ t('list.clearSelection') }}</button>
+      </p>
+      <p v-else-if="moreMatch" class="select-matching" role="status">
+        {{ t('list.pageSelected', { count: rows.length.toLocaleString() }) }}
+        <span v-if="tooManyMatch">{{ t('list.tooManyToSelect') }}</span>
+        <button v-else-if="total" type="button" class="link-btn" @click="allMatching = true">{{ t('list.selectAllMatching', { count: total.total.toLocaleString() }) }}</button>
+      </p>
+      <PluginElement
+        :key="activeLayout.name"
+        :component="activeLayout.component"
+        :collection="slug"
+        :query="headerQuery"
+        :list="layoutState"
+        @query="onHeaderQuery"
+        @select="onLayoutSelect"
+        @open="onLayoutOpen"
+      />
+    </div>
     <div v-else ref="tableWrap" tabindex="-1" :class="['card', 'table-wrap', { 'grid-wrap': grid, scroll: !grid, compact: density === 'compact', reloading }]" :aria-busy="loading">
       <div v-if="reloading" class="progress-line table-progress" aria-hidden="true"><span /></div>
       <LoadingStatus v-if="firstLoad || reloading" />
@@ -2691,6 +2813,46 @@ button.menu-item {
   align-items: center;
   gap: 0.6rem;
 }
+/* A layout of your own (`admin.list.layouts`) in place of the table. */
+.list-layout {
+  min-width: 0;
+}
+.layout-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.75rem;
+}
+.layout-bar .grid-all {
+  margin: 0;
+}
+.layout-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 0.85rem;
+}
+.layout-sort select {
+  min-height: 2.25rem;
+  padding: 0 2.25rem 0 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  /* The color only: the arrow is the global select's background image. */
+  background-color: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.list-layout .select-matching {
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
 /* List actions: after two, in More; More's copies of the first two show on small screens only. */
 .list-action.overflow,
 .list-actions-more:not(.needed),

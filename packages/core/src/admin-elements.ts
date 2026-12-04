@@ -46,6 +46,9 @@ export interface QueryDetail {
  * - `change` (`CustomEvent`, `detail`: the new value): sets the field's value.
  * - `set-field` (`detail: { path, value }`): sets another field, e.g. `meta.title`.
  * - `navigate` (`detail`: a path inside the admin, e.g. `/p/forms-overview?range=30`): goes there.
+ * - `query` (`detail`: a `QueryDetail`, above a list and in its layouts): changes its query.
+ * - `select` (`detail`: ids, in a list's layout): the documents chosen, for the bar of actions.
+ * - `open` (`detail`: an id, in a list's layout): opens it, as a row of the table does.
  */
 export interface AdminElementProps {
   apiVersion: typeof ADMIN_API_VERSION
@@ -80,6 +83,22 @@ export interface AdminElementProps {
    * dispatch `query` (`detail`: a `QueryDetail`): the list loads it and the URL follows.
    */
   query: AdminListQuery | undefined
+  /**
+   * A layout of the list (`admin.list.layouts`, #387): the documents of its page, how many match,
+   * the page and the pages, the ids chosen and whether it is loading; otherwise undefined. A
+   * layout may dispatch `query`, `select` (`detail`: the ids chosen), `open` (`detail`: an id)
+   * and `navigate`.
+   */
+  docs: readonly Record<string, unknown>[] | undefined
+  /** How many documents match; `null` while counting (or past 10,000: see `totalMore`). */
+  total: number | null | undefined
+  /** `true` when there are more than `total` (it counts up to 10,000). */
+  totalMore: boolean | undefined
+  page: number | undefined
+  /** `null` while counting. */
+  totalPages: number | null | undefined
+  selection: readonly (string | number)[] | undefined
+  loading: boolean | undefined
 }
 
 /** The `detail` of a `set-field` event. */

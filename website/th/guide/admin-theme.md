@@ -151,6 +151,7 @@ admin ตั้งสีของโหมดมืดไว้สองที�
 | `[data-ecms="edit-sidebar"]` | คอลัมน์ข้างของหน้าแก้ไขและ global |
 | `[data-ecms="edit-header"]` | component ของคุณข้างปุ่มบันทึก (`admin.edit.header`) |
 | `[data-ecms="list-header"]` | component ของคุณเหนือรายการ (`admin.list.header`) |
+| `[data-ecms="list-layout"]` | layout ของรายการที่แสดงแทนตาราง (`admin.list.layouts`) `data-layout` คือชื่อของ layout |
 | `[data-ecms="auth"]` | หน้าเข้าสู่ระบบและหน้าอื่นก่อนเข้าสู่ระบบ `data-ecms-view`: `login`, `setup`, `forgot-password`, `reset-password` |
 
 ```css

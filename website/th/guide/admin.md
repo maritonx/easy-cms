@@ -207,6 +207,7 @@ admin: { sidebar: [{ tag: 'ecms-order-actions', position: 'top' }] }
 - ลบเกิน 100 เอกสารต้องพิมพ์จำนวนก่อนยืนยัน
 - ปุ่มข้าง **เพิ่ม** รันโค้ดของคุณกับทั้ง collection พร้อมตัวกรองของรายการ ([list action](./actions#list-actions))
   และ component ของคุณเองวางเหนือตารางได้ เช่น ตัวกรองของคุณเอง ([เหนือรายการ](./plugins#list-header))
+  รายการยังแสดงในแบบของคุณแทนตารางได้ เช่น เป็นการ์ด ([layout ของรายการ](./plugins#list-layouts))
 - `admin.empty` บอกว่า collection นี้ใช้ทำอะไรเมื่อยังไม่มีเอกสาร:
 
 ```ts

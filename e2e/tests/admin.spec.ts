@@ -242,6 +242,81 @@ test('list actions and components in the list’s and edit page’s headers (#50
     expect((await page.request.delete(`/api/cms/posts/${id}`, { headers })).ok()).toBe(true)
 })
 
+test('a layout of the list of your own: cards in place of the table (#387)', async ({ page }) => {
+  test.skip(!standalone(), 'The standalone example has the posts’ cards')
+  await english(page)
+  await login(page, ADMIN)
+  const me = (await (await page.request.get('/api/cms/auth/me')).json()) as { csrfToken: string }
+  const headers = { 'x-csrf-token': me.csrfToken, origin: new URL(page.url()).origin }
+  const token = `lay${Date.now()}`
+  const ids: number[] = []
+  // 13 posts: the cards load 12 at a time (`limit`), so two pages.
+  for (let n = 1; n <= 13; n++) {
+    const created = await page.request.post('/api/cms/posts', {
+      headers,
+      data: { title: `${token} post ${String(n).padStart(2, '0')}`, status: 'draft' },
+    })
+    expect(created.ok()).toBe(true)
+    ids.push(((await created.json()) as { id: number }).id)
+  }
+
+  await page.goto(`/admin/collections/posts?q=${token}&sort=title`)
+  await expect(page.locator('tbody tr')).toHaveCount(13)
+  await page.getByRole('group', { name: 'Show as' }).getByRole('button', { name: 'Cards' }).click()
+  await expect(page).toHaveURL(/show=cards/)
+  const layout = page.locator('[data-ecms="list-layout"]')
+  const cards = layout.locator('li')
+  await expect(cards).toHaveCount(12)
+  await expect(page.locator('table')).toHaveCount(0)
+  // The search and the order stay; the density and columns are the table's.
+  await expect(page).toHaveURL(new RegExp(`q=${token}`))
+  await expect(page.getByRole('button', { name: 'Compact rows' })).toHaveCount(0)
+  await expect(layout.getByText('Page 1 of 2')).toBeVisible()
+  await shot(page, 'list-layout')
+
+  // No column headers: the sort is a menu above the layout, and the page can be selected.
+  const order = layout.getByRole('combobox', { name: 'Sort' })
+  await expect(order).toHaveValue('title')
+  await order.selectOption('-title')
+  await expect(page).toHaveURL(/sort=-title/)
+  await expect(cards.first()).toContainText(`${token} post 13`)
+  await layout.getByRole('checkbox', { name: 'Select all on this page' }).check()
+  await expect(page.getByRole('toolbar')).toContainText('12 selected')
+  await layout.getByRole('checkbox', { name: 'Select all on this page' }).uncheck()
+  await order.selectOption('title')
+  await expect(cards.first()).toContainText(`${token} post 01`)
+
+  // `query` with a page: the list loads it and the URL follows.
+  await layout.getByRole('button', { name: 'Next' }).click()
+  await expect(page).toHaveURL(/page=2/)
+  await expect(cards).toHaveCount(1)
+  await expect(cards.first()).toContainText(`${token} post 13`)
+
+  // `select`: the bar of selected documents, as with the table's rows.
+  await layout.getByRole('checkbox', { name: `Select ${token} post 13` }).check()
+  await expect(page.getByRole('toolbar')).toContainText('1 selected')
+
+  // `open`: the post, as a row opens it.
+  await layout.getByRole('button', { name: `${token} post 13` }).click()
+  await expect(page).toHaveURL(new RegExp(`/admin/collections/posts/${ids[12]}$`))
+  await page.goBack()
+  await expect(cards).toHaveCount(1)
+
+  // Back to the table.
+  await page
+    .getByRole('group', { name: 'Show as' })
+    .getByRole('button', { name: 'List', exact: true })
+    .click()
+  await expect(page).not.toHaveURL(/show=/)
+  await expect(page.locator('tbody tr')).toHaveCount(13)
+  // A layout that's gone (an old link): the table.
+  await page.goto(`/admin/collections/posts?q=${token}&show=gone`)
+  await expect(page.locator('tbody tr')).toHaveCount(13)
+  // The later list tests count the posts.
+  for (const id of ids)
+    expect((await page.request.delete(`/api/cms/posts/${id}`, { headers })).ok()).toBe(true)
+})
+
 test.describe('logged in as admin', () => {
   test.beforeEach(async ({ page }) => {
     await english(page)

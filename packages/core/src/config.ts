@@ -230,6 +230,8 @@ export interface CollectionView {
   readonly density?: 'comfortable' | 'compact'
   /** Opens in Board mode (`admin.board`) instead of the table. */
   readonly board?: boolean
+  /** Opens in a layout of `admin.list.layouts` (#387) by its name, or `list` for the table. */
+  readonly show?: string
 }
 
 /**
@@ -273,6 +275,37 @@ export interface CollectionListAdmin {
    * the user's.
    */
   readonly header?: readonly AdminComponent[]
+  /**
+   * Ways of showing the list of your own (#387), beside the table, Calendar and Board: a
+   * component from an admin module draws the documents in place of the table and its pages
+   * (search, filters, saved views and the bar of selected documents stay). Opened with
+   * `?show=<name>`.
+   */
+  readonly layouts?: readonly CollectionListLayout[]
+  /** `false`: no table; the list opens in a layout (the `default` one, else the first). */
+  readonly table?: false
+}
+
+/**
+ * A way of showing a collection's list (`admin.list.layouts`, #387), e.g. cards or a map. The
+ * component gets the usual element properties and `docs`, `total`, `page`, `totalPages`, `query`,
+ * `selection` and `loading`, and may send `query`, `select` (`detail`: the ids chosen), `open`
+ * (`detail`: an id) and `navigate`.
+ */
+export interface CollectionListLayout {
+  /**
+   * In links, `?show=<name>`: lowercase letters, digits and `-`; not `list`, `calendar` or
+   * `board`.
+   */
+  readonly name: string
+  readonly label: Label
+  /** Its icon in the list's switcher. Default `layout-grid`. */
+  readonly icon?: AdminIcon
+  readonly component: AdminComponent
+  /** The list opens in it, not the table. One layout at most. */
+  readonly default?: boolean
+  /** How many documents it gets at a time, at most 1000. Default: the list's page size. */
+  readonly limit?: number
 }
 
 /** The edit page of a collection's documents or of a global. */

@@ -1549,6 +1549,19 @@ function validateCollectionAdmin(admin: Record<string, unknown>, path: string, a
         add(`${at}.board`, 'must be true or false')
       else if (view.board === true && admin.board === undefined)
         add(`${at}.board`, 'needs admin.board', "e.g. board: { groupBy: 'status' }")
+      if (view.show !== undefined) {
+        const list = (admin.list ?? {}) as { layouts?: unknown; table?: unknown }
+        const names = Array.isArray(list.layouts)
+          ? list.layouts.map((l) => (l as { name?: unknown } | null)?.name)
+          : []
+        if (view.show === 'list' ? list.table === false : !names.includes(view.show))
+          add(
+            `${at}.show`,
+            list.table === false
+              ? 'must name a layout of admin.list.layouts'
+              : "must name a layout of admin.list.layouts, or be 'list' for the table",
+          )
+      }
     }
   }
   if (badge !== undefined) {
@@ -1914,8 +1927,9 @@ function validateList(
     add(path, 'must be an object', "e.g. list: { tree: 'parent' }")
     return
   }
-  const { tree, sort, header } = list as { tree?: unknown; sort?: unknown; header?: unknown }
+  const { tree, sort, header, layouts, table } = list as Record<string, unknown>
   if (header !== undefined) validateComponents(header, `${path}.header`, add)
+  validateLayouts(layouts, table, path, add)
   if (sort !== undefined && (typeof sort !== 'string' || !sort.replace(/^-/, '')))
     add(`${path}.sort`, 'must be a field name, with - for descending', "e.g. sort: 'title'")
   if (tree === undefined) return
@@ -1931,6 +1945,61 @@ function validateList(
       `must name a relationship field to "${container.slug}" (not hasMany or localized)`,
       `e.g. { name: 'parent', type: 'relationship', to: '${container.slug}' }`,
     )
+  }
+}
+
+/** Names `?show=` already means: the table, Calendar and Board. */
+const RESERVED_LAYOUTS = new Set(['list', 'calendar', 'board'])
+/** The most documents a layout gets at a time (`limit`). */
+const LAYOUT_LIMIT = 1000
+
+/** `admin.list.layouts` and `admin.list.table` (#387). */
+function validateLayouts(layouts: unknown, table: unknown, path: string, add: Add) {
+  if (table !== undefined && table !== false) add(`${path}.table`, 'must be false, or left out')
+  if (layouts === undefined) {
+    if (table === false)
+      add(`${path}.table`, 'needs a layout to show instead', "e.g. layouts: [{ name: 'cards', … }]")
+    return
+  }
+  if (!Array.isArray(layouts)) {
+    add(
+      `${path}.layouts`,
+      'must be an array',
+      "e.g. layouts: [{ name: 'cards', label: 'Cards', component: 'ecms-cards' }]",
+    )
+    return
+  }
+  if (table === false && layouts.length === 0)
+    add(`${path}.table`, 'needs a layout to show instead', "e.g. layouts: [{ name: 'cards', … }]")
+  const names = new Set<string>()
+  let defaults = 0
+  for (const [i, raw] of layouts.entries()) {
+    const layout = (raw ?? {}) as Record<string, unknown>
+    const at = `${path}.layouts[${i}]`
+    const name = layout.name
+    if (typeof name !== 'string' || !/^[a-z][a-z0-9-]*$/.test(name))
+      add(
+        `${at}.name`,
+        'must be lowercase letters, digits and "-", starting with a letter',
+        "e.g. name: 'cards'",
+      )
+    else if (RESERVED_LAYOUTS.has(name))
+      add(`${at}.name`, `"${name}" is the table's, Calendar's or Board's: choose another`)
+    else if (names.has(name)) add(`${at}.name`, `duplicate layout "${name}"`)
+    else names.add(name)
+    if (!isLabel(layout.label)) add(`${at}.label`, 'must be a string or { en, th }')
+    validateComponent(layout.component, `${at}.component`, add)
+    validateMenuItem({ icon: layout.icon }, at, add)
+    if (layout.default !== undefined && typeof layout.default !== 'boolean')
+      add(`${at}.default`, 'must be true or false')
+    if (layout.default === true && ++defaults === 2)
+      add(`${at}.default`, 'only one layout can be the default')
+    const limit = layout.limit
+    if (
+      limit !== undefined &&
+      (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > LAYOUT_LIMIT)
+    )
+      add(`${at}.limit`, `must be a whole number from 1 to ${LAYOUT_LIMIT}`)
   }
 }
 

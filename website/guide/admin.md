@@ -228,7 +228,8 @@ admin: { sidebar: [{ tag: 'ecms-order-actions', position: 'top' }] }
 - Deleting more than 100 documents asks for their number to be typed first.
 - Buttons beside **New** run your code on the collection, with the list's filter
   ([list actions](./actions#list-actions)). Your own components can sit above the table, e.g. a
-  filter of your own ([above a list](./plugins#list-header)).
+  filter of your own ([above a list](./plugins#list-header)), and the list can be shown your way
+  instead of the table, e.g. as cards ([a layout of the list](./plugins#list-layouts)).
 - `admin.empty` says what a collection is for before it has documents:
 
 ```ts

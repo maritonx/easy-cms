@@ -351,7 +351,7 @@ Every hook also gets `user`, `cms` and `slug`.
 | `badge` | `{ where, tone?, label? }` | A number beside its menu item: the documents matching `where` that the user may read, e.g. orders to send. |
 | `count` | `boolean` | The number of documents beside its menu item. Default `true`. |
 | `empty` | `{ description?, link? }` | What the list says before it has documents, and a link (`{ label, href }`). |
-| `list` | `{ tree?, sort?, header? }` | The list page: `tree` names a relationship to the same collection to show a tree (top-level documents first, children open below); `sort` is the default order, e.g. `'title'`; `header`, components above the table. [Above a list](/guide/plugins#list-header) |
+| `list` | `{ tree?, sort?, header?, layouts?, table? }` | The list page: `tree` names a relationship to the same collection to show a tree (top-level documents first, children open below); `sort` is the default order, e.g. `'title'`; `header`, components above the table ([above a list](/guide/plugins#list-header)); `layouts`, ways of showing the list of your own, and `table: false` to leave the table out ([a layout of the list](/guide/plugins#list-layouts)). |
 | `edit` | `{ header? }` | The edit page: `header`, components beside Save and Publish. [Admin components](/guide/plugins#admin-components) |
 | `calendar` | `{ start, end?, color? }` | A Calendar mode beside the list: `start` and `end` are top-level date fields, `color` a select or relationship field (not hasMany) that colours documents. [The admin](/guide/admin#calendar) |
 | `board` | `{ groupBy, fields? }` | A Board mode beside the list (Kanban): a column per option of a top-level select field, or per state of the state machine; `fields`, up to four shown on cards. [The admin](/guide/admin#board) |
@@ -359,7 +359,7 @@ Every hook also gets `user`, `cms` and `slug`.
 | `confirmDelete` | `{ typeTitle?, impact? }` | Deleting asks more: `typeTitle` has the user type the title; `impact` is a path under the API, called with `?id=`, returning `{ message }` about what goes too. No deleting from a selection. |
 | `export` | `boolean` | `false`: no Export CSV in the list, and `GET <api>/:collection/export.csv` refuses. Default `true`. [The admin](/guide/admin#export-to-csv) |
 | `permissions` | `'publish'[]` | Operations roles can be given besides the collection's own, e.g. `['publish']` without drafts, for a step a plugin checks (the [social plugin](/guide/social)'s posting). |
-| `views` | `{ id, label, where?, search?, sort?, columns?, pageSize?, density?, board? }[]` | Tabs above the list for everyone, before the views users save. [The admin](/guide/admin#saved-views) |
+| `views` | `{ id, label, where?, search?, sort?, columns?, pageSize?, density?, board?, show? }[]` | Tabs above the list for everyone, before the views users save. `show`: a layout's name, or `'list'` for the table. [The admin](/guide/admin#saved-views) |
 
 <!-- api: GlobalConfig -->
 ## globals

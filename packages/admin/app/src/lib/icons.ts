@@ -108,6 +108,9 @@ const ICONS: Record<string, Component> = {
 
 export const collectionIcon = (name?: string): Component => (name && ICONS[name]) || FileText
 export const globalIcon = (name?: string): Component => (name && ICONS[name]) || Settings
+/** A list layout's icon in the list's switcher (`admin.list.layouts`). */
+export const layoutIcon = (name?: string): Component =>
+  (name && ICONS[name]) || (ICONS['layout-grid'] as Component)
 
 /** Every name, for the test that keeps this list in step with core's `ADMIN_ICONS`. */
 export const ICON_NAMES = Object.keys(ICONS)

@@ -318,7 +318,8 @@ The admin sets these properties, and sets them again whenever the form changes:
 | `api(method, path, body?)` | Calls the REST API as the logged-in user (cookies and CSRF included), e.g. your plugin's endpoint. |
 | `user` | The logged-in user: `id`, `email`, `role`. |
 | `route` | On a page: `{ subpath, query }` after its path. Otherwise `undefined`. |
-| `query` | Above a list (`list.header`): `{ where, sort, search, page, limit }`. Otherwise `undefined`. |
+| `query` | Above a list (`list.header`) and in its layouts: `{ where, sort, search, page, limit }`. Otherwise `undefined`. |
+| `docs`, `total`, `totalMore`, `page`, `totalPages`, `selection`, `loading` | In a layout of a list (`list.layouts`): see [A layout of the list](#list-layouts). Otherwise `undefined`. |
 
 And listens for these events:
 
@@ -327,7 +328,9 @@ And listens for these events:
 | `change` | the new value | Sets the field (field components). |
 | `set-field` | `{ path, value }` | Sets any field of the form, e.g. `meta.title` from a Generate button. |
 | `navigate` | a path in the admin | Opens it, e.g. `/collections/posts` or `/p/site-stats?range=30`. |
-| `query` | `{ where?, sort?, search?, page? }` | Above a list: loads it, and the address follows. |
+| `query` | `{ where?, sort?, search?, page? }` | Above a list and in its layouts: loads it, and the address follows. |
+| `select` | ids | In a layout: the documents chosen, for the bar of actions on them. |
+| `open` | an id | In a layout: opens the document, as a row of the table does. |
 
 Changes are not saved until the editor saves.
 
@@ -351,6 +354,56 @@ this.dispatchEvent(
 
 `or` can't be shown in the panel, so it is left out. Changing the filter, sort or search goes back
 to the first page unless you send `page`.
+
+### A layout of the list {#list-layouts}
+
+`list.layouts` adds ways of showing a collection's documents beside the table, Calendar and Board:
+cards, a map, a gallery. Each is a button in the list's **Show as** switcher, and your component
+draws the documents in place of the table and its pages. The search, filters, saved views, list
+actions and the bar of selected documents stay the admin's.
+
+```ts
+admin: {
+  list: {
+    layouts: [
+      {
+        name: 'cards', // ?show=cards
+        label: { en: 'Cards', th: 'การ์ด' },
+        icon: 'layout-grid',
+        component: 'ecms-product-cards',
+        limit: 48, // documents at a time; default: the list's page size
+      },
+    ],
+  },
+},
+```
+
+| Option | |
+|---|---|
+| `name` | **Required**. In the address, `?show=<name>`: lowercase letters, digits and `-`. Not `list`, `calendar` or `board`. |
+| `label` | **Required**. The switcher's button. |
+| `icon` | Its icon. Default `layout-grid`. |
+| `component` | **Required**. A Web Component from `admin.modules`. |
+| `default` | The list opens in it, not the table. One layout at most. |
+| `limit` | Documents it gets at a time, up to 1000. Default: the page size the user chose. |
+
+`list.table: false` leaves the table out: the list opens in the `default` layout, else the first.
+
+The component gets the list's `query` and:
+
+| Property | |
+|---|---|
+| `docs` | The documents of the page, as the table would list them (drafts included). |
+| `total` | How many match; `null` while counting. Counted up to 10,000: `totalMore` is `true` past it. |
+| `page`, `totalPages` | The page, and how many there are (`null` while counting). |
+| `selection` | The ids chosen. |
+| `loading` | `true` while the list loads. |
+
+It sends `query` to change the filter, sort, search or page (e.g. `{ page: 2 }`), `select` with
+the ids chosen, and `open` with an id. A layout that isn't in the config any more, from an old
+link or saved view, shows the table. With no documents, `docs` is empty: say so the way the layout
+does. The standalone example has a cards layout for posts, in
+[`examples/standalone/admin/list-tools.js`](https://github.com/maritonx/easy-cms/blob/main/examples/standalone/admin/list-tools.js).
 
 ### Vue, React or Svelte {#frameworks}
 

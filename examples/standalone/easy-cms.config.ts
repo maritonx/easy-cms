@@ -113,8 +113,19 @@ export default defineConfig({
         // An editorial calendar: posts by publish date, coloured by category.
         calendar: { start: 'publishedAt', color: 'category' },
         // Headers of their own (admin/list-tools.js): a status filter above the list, and
-        // "Publish date: now" beside Save.
-        list: { header: ['ecms-post-status-filter'] },
+        // "Publish date: now" beside Save. Cards: a way of showing the list beside the table.
+        list: {
+          header: ['ecms-post-status-filter'],
+          layouts: [
+            {
+              name: 'cards',
+              label: { en: 'Cards', th: 'การ์ด' },
+              icon: 'layout-grid',
+              component: 'ecms-post-cards',
+              limit: 12,
+            },
+          ],
+        },
         edit: { header: ['ecms-post-publish-now'] },
       },
       // A button above the list that runs on the list as filtered, not on chosen posts.
