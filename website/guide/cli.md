@@ -304,8 +304,8 @@ npx easy-cms audit:resign
 ```
 
 After [rotating the secret](./security#rotating-the-secret): signs the [audit log](./audit-log)
-entries signed with one of `previousSecrets` with the current `secret`, so they still verify once
-the old one is removed. Entries no secret verifies were changed in the database; they are left as
+entries signed with one of `previousSecrets` (or without their id, by older versions) with the
+current `secret` and their id, so they still verify once the old one is removed. Entries no secret verifies were changed in the database; they are left as
 they are, listed, and the command exits with `1`. The run is recorded as an audit entry.
 
 ### serve

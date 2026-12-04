@@ -1316,7 +1316,7 @@ const en = {
   'audit.verify': 'Check integrity',
   'audit.verified': 'All {count} entries check out.',
   'audit.tampered':
-    '{invalid} entries were changed in the database, and {gaps} are missing (of {checked} checked). A failed write can also leave a gap.',
+    'Entries changed in the database: {invalid}. Missing: {gaps}. Checked: {checked}. A failed write can also leave a gap.',
   'audit.filterAction': 'Action',
   'audit.allActions': 'All actions',
   'audit.filterTarget': 'Where',
@@ -1409,7 +1409,7 @@ const en = {
   'audit.action.auth.password.policy': 'Password sign-in policy changed',
   'status.auditFailures': '{count} audit log entries could not be written',
   'status.auditFailuresDetail': 'Changes were saved, but not all were logged. See the server log.',
-  'status.auditTampered': '{count} audit log entries were changed',
+  'status.auditTampered': 'Audit log entries changed in the database: {count}',
   'status.auditTamperedDetail': 'The check on {date} found entries edited in the database.',
   'sso.title': 'Single sign-on',
   'sso.lead': 'Signing in with outside accounts, and who can sign in.',

@@ -572,7 +572,7 @@ export class EasyCMS<C extends Config = Config> {
       (message) => logger.info(message),
       (entry) => this.audit.record(entry),
     )
-    this.audit = new AuditLog(this as unknown as EasyCMS)
+    this.audit = new AuditLog(this as unknown as EasyCMS, (fn) => this.afterCommit(fn))
     this.integrations = new Integrations(this as unknown as EasyCMS)
     this.emailProviders = new EmailProviders(this as unknown as EasyCMS)
     this.signIn = new SignInProviders(this as unknown as EasyCMS)

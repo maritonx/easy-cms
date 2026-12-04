@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto'
 import {
   type AdminRoles,
   type AdminStatus,
@@ -8,10 +9,11 @@ import {
   type RestHandler,
 } from '@easy-cms/core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { db, open, SECRET, tempProject } from './helpers.js'
+import { db, open, rawQuery, SECRET, SQLITE, table, tempProject } from './helpers.js'
 
 /** The audit log (`audit`): who changed what and when, sign-ins, admin actions. */
 let cms: Awaited<ReturnType<typeof open>>
+let cwd: string
 let handle: RestHandler
 const tokens: Record<string, Record<string, string>> = {}
 
@@ -57,7 +59,8 @@ const login = (email: string, password: string) =>
   call('/auth/login', 'POST', undefined, { email, password })
 
 beforeAll(async () => {
-  cms = await open(config(), tempProject())
+  cwd = tempProject()
+  cms = await open(config(), cwd)
   handle = createRestHandler(cms, { getClientIp: () => '203.0.113.7' })
   for (const [email, role] of [
     ['admin@x.co', 'admin'],
@@ -216,9 +219,8 @@ describe('tamper evidence', () => {
     expect((await call(`/audit-logs/${first?.id}`, 'DELETE', 'admin')).status).toBe(404)
   })
 
-  it('notices the newest entries deleted, by the next check at the latest', async () => {
-    await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
-    // Two new entries, then deleted from the database: ids are never reused.
+  it('notices the newest entries deleted at once, and on every check after', async () => {
+    const start = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
     await cms.create('posts', { title: 'Will vanish' })
     await cms.create('posts', { title: 'Will vanish too' })
     const { docs } = await cms.db.find({
@@ -228,10 +230,75 @@ describe('tamper evidence', () => {
       page: 1,
     })
     for (const row of docs) await cms.db.delete({ collection: 'audit-logs', id: row.id })
-    const before = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
-    // This check's own entry comes after the hole, so the next one sees it.
-    const after = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
-    expect(after.gaps - before.gaps).toBe(2)
+    // This server wrote them, so it misses them right away; then they are a hole before its entry.
+    const now = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
+    const next = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
+    expect(now.gaps - start.gaps).toBe(2)
+    expect(next.gaps - start.gaps).toBe(2)
+  })
+
+  it('finds an entry copied over another (the id is signed too)', async () => {
+    const start = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
+    await cms.create('posts', { title: 'Kept' })
+    await cms.create('posts', { title: 'Erased' })
+    const { docs } = await log('?target=posts&limit=2')
+    const [erased, kept] = docs
+    // UPDATE … SET (every column but id) = (SELECT … WHERE id = kept) WHERE id = erased
+    const { id: _, ...copy } = (await cms.db.findById({
+      collection: 'audit-logs',
+      id: kept?.id as number,
+    })) as Record<string, unknown>
+    await cms.db.update({ collection: 'audit-logs', id: erased?.id as number, data: copy })
+
+    const found = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
+    expect(found.invalid).toEqual([...start.invalid, erased?.id])
+    expect(found.gaps).toBe(start.gaps)
+  })
+
+  it('notices the id counter set back after the newest entries were deleted', async () => {
+    const start = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
+    for (const title of ['One', 'Two', 'Three']) await cms.create('posts', { title })
+    const { docs } = await cms.db.find({
+      collection: 'audit-logs',
+      sort: ['-id'],
+      limit: 4,
+      page: 1,
+    })
+    const kept = Number(docs[3]?.id)
+    for (const row of docs.slice(0, 3))
+      await cms.db.delete({ collection: 'audit-logs', id: row.id })
+    const audit = table(cwd, 'audit_logs')
+    await rawQuery(
+      cwd,
+      SQLITE
+        ? `update sqlite_sequence set seq = ${kept} where name = '${audit}'`
+        : `select setval(pg_get_serial_sequence('${audit}', 'id'), ${kept})`,
+    )
+    // New entries take the deleted ones' ids: the first one gives it away.
+    for (const title of ['Four', 'Five', 'Six']) await cms.create('posts', { title })
+    const { docs: rewound } = await log('?action=audit.rewound')
+    expect(rewound[0]?.detail).toEqual({ id: kept + 1, missing: 3 })
+
+    // Every check counts them, though no id is missing any more.
+    const first = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
+    const second = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
+    expect(first.gaps - start.gaps).toBe(3)
+    expect(second.gaps - start.gaps).toBe(3)
+    expect(second.invalid).toEqual(start.invalid)
+  })
+
+  it("doesn't take a rolled-back save for a rewind (SQLite uses its id again)", async () => {
+    const start = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
+    await expect(
+      cms.transaction(async (tx) => {
+        await tx.create('posts', { title: 'Rolled back' })
+        throw new Error('no')
+      }),
+    ).rejects.toThrow('no')
+    await cms.create('posts', { title: 'Saved' })
+    const end = await json<AuditVerification>(call('/admin/audit/verify', 'POST', 'admin'))
+    expect(end.gaps).toBe(start.gaps + (SQLITE ? 0 : 1))
+    expect(end.invalid).toEqual(start.invalid)
   })
 
   it('deletes entries older than `keep` days, once a day', async () => {
@@ -246,5 +313,55 @@ describe('tamper evidence', () => {
     expect(await cms.db.findById({ collection: 'audit-logs', id: row.id })).not.toBeNull()
     await audit.upkeep(new Date(Date.now() + 2 * 86_400_000))
     expect(await cms.db.findById({ collection: 'audit-logs', id: row.id })).toBeNull()
+  })
+})
+
+describe('entries signed without their id, by older versions', () => {
+  /** An entry as 1.61 signed it: every signed field, not the id. */
+  const legacy = (action: string, createdAt: string) => {
+    const row = { action, target: 'posts', via: 'system', createdAt, updatedAt: createdAt }
+    const values = [action, 'posts', null, null, null, null, 'system', null, null, null, null]
+    const payload = JSON.stringify([...values, createdAt])
+    const signature = createHmac('sha256', SECRET).update(`audit:${payload}`).digest('base64url')
+    return { ...row, signature }
+  }
+
+  it('still verify, are signed with their ids by a check, and copies of them are found', async () => {
+    const old = await open(config(), tempProject())
+    try {
+      const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString()
+      const rows = []
+      for (const [action, at] of [
+        ['create', day(3)],
+        ['update', day(2)],
+        ['delete', day(1)],
+      ] as const)
+        rows.push(await old.db.create({ collection: 'audit-logs', data: legacy(action, at) }))
+      const [first, second, third] = rows
+      // Copied over the next one: the same signature twice.
+      const { id: _, ...copy } = first as Record<string, unknown>
+      await old.db.update({ collection: 'audit-logs', id: second?.id as number, data: copy })
+      await old.create('posts', { title: 'After the upgrade' })
+
+      const checked = await old.audit.verify()
+      expect(checked.invalid).toEqual([second?.id])
+      expect(checked.gaps).toBe(0)
+      const now = await old.db.findById({ collection: 'audit-logs', id: third?.id as number })
+      expect(now?.signature).not.toBe(third?.signature)
+
+      // Put back from an old copy of the database, over a newer entry: older than the check.
+      await old.create('posts', { title: 'Erased' })
+      const { docs } = await old.db.find({
+        collection: 'audit-logs',
+        sort: ['-id'],
+        limit: 1,
+        page: 1,
+      })
+      const { id: __, ...replay } = third as Record<string, unknown>
+      await old.db.update({ collection: 'audit-logs', id: docs[0]?.id as number, data: replay })
+      expect((await old.audit.verify()).invalid).toEqual([second?.id, docs[0]?.id])
+    } finally {
+      await old.destroy()
+    }
   })
 })
