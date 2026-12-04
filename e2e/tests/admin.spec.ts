@@ -163,16 +163,40 @@ test('themes the admin with brand.font and admin.css, the login page too (#389)'
   // The hooks the docs promise, on the pages they name.
   await english(page)
   await login(page, ADMIN)
-  for (const hook of ['app', 'sidebar', 'nav', 'main', 'page-header'])
+  // The top bar is there on wide screens too, hidden.
+  for (const hook of ['app', 'topbar', 'sidebar', 'nav', 'main', 'page-header'])
     await expect(page.locator(`[data-ecms="${hook}"]`).first()).toBeAttached()
-  await expect(page.locator('[data-ecms="main"]')).toHaveAttribute('data-ecms-view', 'dashboard')
+  const main = page.locator('[data-ecms="main"]')
+  await expect(main).toHaveAttribute('data-ecms-view', 'dashboard')
   await page.goto('/admin/collections/posts')
-  await expect(page.locator('[data-ecms="main"]')).toHaveAttribute('data-ecms-view', 'list')
+  await expect(main).toHaveAttribute('data-ecms-view', 'list')
   await expect(page.locator('[data-ecms="page-header"]')).toBeVisible()
   await page.goto('/admin/collections/posts/new')
-  await expect(page.locator('[data-ecms="main"]')).toHaveAttribute('data-ecms-view', 'create')
+  await expect(main).toHaveAttribute('data-ecms-view', 'create')
   await expect(page.locator('[data-ecms="edit-sidebar"]')).toBeVisible()
   expect((await variables()).radius).toBe('10px')
+
+  // A post's edit page, a global, and an admin page of a plugin (the form builder's overview).
+  const me = (await (await page.request.get('/api/cms/auth/me')).json()) as { csrfToken: string }
+  const headers = { 'x-csrf-token': me.csrfToken, origin: new URL(page.url()).origin }
+  const created = await page.request.post('/api/cms/posts', {
+    headers,
+    data: { title: `hooks${Date.now()}` },
+  })
+  expect(created.ok()).toBe(true)
+  const { id } = (await created.json()) as { id: number }
+  await page.goto(`/admin/collections/posts/${id}`)
+  await expect(main).toHaveAttribute('data-ecms-view', 'edit')
+  await expect(page.locator('[data-ecms="page-header"]')).toBeVisible()
+  await expect(page.locator('[data-ecms="edit-sidebar"]')).toBeVisible()
+  await page.goto('/admin/globals/site')
+  await expect(main).toHaveAttribute('data-ecms-view', 'global')
+  await expect(page.locator('[data-ecms="page-header"]')).toBeVisible()
+  await expect(page.locator('[data-ecms="edit-sidebar"]')).toBeVisible()
+  await page.goto('/admin/p/forms-overview')
+  await expect(main).toHaveAttribute('data-ecms-view', 'page')
+  await expect(page.locator('[data-ecms="page-header"]')).toBeVisible()
+  expect((await page.request.delete(`/api/cms/posts/${id}`, { headers })).ok()).toBe(true)
 })
 
 test('list actions and components in the list’s and edit page’s headers (#508)', async ({
