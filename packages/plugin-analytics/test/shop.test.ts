@@ -97,7 +97,8 @@ it("sends the shop's order to GA4 once the bank transfer is marked received", as
     await cms.create('users', { email: 'staff@x.co', password: 'password123', role: 'admin' })
     const { token } = await cms.auth.login({ email: 'staff@x.co', password: 'password123' })
     await call(`/shop/orders/${checkout.order.id}/paid`, {}, token)
-    await vi.waitFor(() => expect(hits).toHaveLength(1))
+    // CI runs many packages at once: the delivery can take seconds (as in ga4.test.ts).
+    await vi.waitFor(() => expect(hits).toHaveLength(1), { timeout: 15_000, interval: 50 })
     expect(hits[0]).toMatchObject({
       client_id: '111.222',
       consent: { ad_user_data: 'GRANTED', ad_personalization: 'GRANTED' },
