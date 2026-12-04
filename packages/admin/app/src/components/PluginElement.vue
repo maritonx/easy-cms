@@ -38,6 +38,8 @@ const props = defineProps<{
   query?: AdminListQuery
   /** A layout of a list (`admin.list.layouts`): its documents; it may send `select` and `open`. */
   list?: ListLayoutState
+  /** In place of the edit page's form (`admin.edit.component`): the save's errors by path. */
+  errors?: Record<string, string[]>
 }>()
 const emit = defineEmits<{
   change: [unknown]
@@ -138,6 +140,13 @@ function context(): ElementContext {
       : undefined,
     query: props.query ? JSON.parse(JSON.stringify(props.query)) : undefined,
     ...listProps(),
+    errors: props.errors
+      ? Object.fromEntries(
+          Object.entries(props.errors)
+            .filter(([, messages]) => messages.length > 0)
+            .map(([path, messages]) => [path, messages.join(' ')]),
+        )
+      : undefined,
     api,
   }
 }

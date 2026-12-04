@@ -14,6 +14,7 @@ import { notify } from '../lib/toast'
 import { missingLocales, TRANSLATION } from '../lib/translation'
 import ConfirmDialog from './ConfirmDialog.vue'
 import DeleteDialog from './DeleteDialog.vue'
+import ErrorSummary from './ErrorSummary.vue'
 import FormSkeleton from './FormSkeleton.vue'
 import LiveNotice from './LiveNotice.vue'
 import LocaleSwitcher from './LocaleSwitcher.vue'
@@ -42,6 +43,8 @@ const headingId = useId()
 const dialog = ref<HTMLDialogElement>()
 
 const form = ref<Record<string, unknown>>({})
+/** Beside your own form (`admin.edit.component`): the fields of the side column. */
+const sideFields = computed(() => collection?.fields.filter((f) => f.position === 'sidebar') ?? [])
 const password = ref('')
 const doc = ref<Doc | null>(null)
 const baseline = ref('')
@@ -281,7 +284,13 @@ onMounted(() => {
         <template v-else-if="loading" />
         <template v-else-if="collection">
           <p v-if="!canSave" class="notice notice-warning">{{ t('edit.readOnly') }}</p>
-          <FieldList v-model="form" :fields="collection.fields" :errors="errors" :read-only="!canSave" />
+          <!-- Your own form (`admin.edit.component`, #390), then the side column's fields. -->
+          <template v-if="collection.editComponent">
+            <ErrorSummary :errors="errors" :fields="collection.fields" />
+            <PluginElement :component="collection.editComponent" :errors="errors" :read-only="!canSave" data-ecms="edit-component" />
+            <FieldList v-model="form" :fields="sideFields" :errors="errors" :read-only="!canSave" />
+          </template>
+          <FieldList v-else v-model="form" :fields="collection.fields" :errors="errors" :read-only="!canSave" />
           <PluginElement v-for="(panel, i) in collection.sidebar ?? []" :key="`${i}-${panel.tag}`" :component="panel" :read-only="!canSave" />
           <label v-if="isUsers && canSave && mayHavePassword(form.email)" class="field">
             <span class="field-label">

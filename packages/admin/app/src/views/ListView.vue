@@ -40,7 +40,15 @@ import {
   UserRound,
   X,
 } from '@lucide/vue'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  computed,
+  defineAsyncComponent,
+  nextTick,
+  onBeforeUnmount,
+  onMounted,
+  ref,
+  watch,
+} from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import ActionDialog from '../components/ActionDialog.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -268,6 +276,41 @@ const actions = useActions(
 /** The list actions this user may press: two as buttons, the rest (all, on small screens) in More. */
 const listActions = computed(() => collection?.listActions ?? [])
 const listActionsMenu = ref(false)
+const listActionsButton = ref<HTMLButtonElement>()
+const listActionsList = ref<HTMLElement>()
+/** More's menu opens from its right edge, or its left where that would leave the screen. */
+const listActionsStart = ref(false)
+async function openListActions() {
+  listActionsStart.value = false
+  listActionsMenu.value = true
+  await nextTick()
+  const menu = listActionsList.value
+  if (!menu) return
+  if (menu.getBoundingClientRect().left < 8) listActionsStart.value = true
+  menu.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus()
+}
+function closeListActions(refocus = true) {
+  listActionsMenu.value = false
+  if (refocus) listActionsButton.value?.focus()
+}
+/** In More's menu: arrows, Home and End move; Escape closes it, back on More; Tab leaves it. */
+function onListActionsKey(event: KeyboardEvent) {
+  const items = [
+    ...(listActionsList.value?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []),
+  ].filter((el) => el.offsetParent !== null && !(el as HTMLButtonElement).disabled)
+  const at = items.indexOf(document.activeElement as HTMLElement)
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    const step = event.key === 'ArrowDown' ? 1 : -1
+    items[(at + step + items.length) % items.length]?.focus()
+  } else if (event.key === 'Home' || event.key === 'End') {
+    event.preventDefault()
+    ;(event.key === 'Home' ? items[0] : items.at(-1))?.focus()
+  } else if (event.key === 'Escape') {
+    event.preventDefault()
+    closeListActions()
+  } else if (event.key === 'Tab') closeListActions(false)
+}
 async function pressList(action: AdminListAction) {
   listActionsMenu.value = false
   actions.start(action, { list: (await listWhere()) ?? {} })
@@ -1773,17 +1816,26 @@ async function deleteSelected(query = '') {
         </button>
         <div v-if="listActions.length" :class="['list-actions-more', { needed: listActions.length > 2 }]">
           <button
+            ref="listActionsButton"
             type="button"
             class="btn btn-icon"
             :aria-label="t('actions.more')"
             :title="t('actions.more')"
             :aria-expanded="listActionsMenu"
             aria-haspopup="menu"
-            @click="listActionsMenu = !listActionsMenu"
+            @click="listActionsMenu ? closeListActions(false) : openListActions()"
+            @keydown.down.prevent="openListActions()"
           >
             <Ellipsis :size="16" aria-hidden="true" />
           </button>
-          <div v-if="listActionsMenu" class="menu" role="menu">
+          <div
+            v-if="listActionsMenu"
+            ref="listActionsList"
+            :class="['menu', { start: listActionsStart }]"
+            role="menu"
+            :aria-label="t('actions.more')"
+            @keydown="onListActionsKey"
+          >
             <button
               v-for="(action, i) in listActions"
               :key="action.name"
@@ -1857,103 +1909,110 @@ async function deleteSelected(query = '') {
         <Search :size="16" class="search-icon" aria-hidden="true" />
         <input v-model="search" class="input" type="search" :placeholder="useFolders && currentFolder !== null ? t('folders.searchIn', { name: here?.name ?? '' }) : isMedia ? t('media.searchNameAlt') : t('list.search', { field: titleLabel })" />
       </label>
-      <div v-if="isMedia" class="type-filter" role="group" :aria-label="t('media.fileType')">
-        <button type="button" :class="['chip-btn', { on: mediaType === null }]" :aria-pressed="mediaType === null" @click="setMediaType(null)">{{ t('media.typeAll') }}</button>
-        <button v-for="type in MEDIA_TYPES" :key="type" type="button" :class="['chip-btn', { on: mediaType === type }]" :aria-pressed="mediaType === type" @click="setMediaType(type)">{{ t(`media.type.${type}`) }}</button>
-      </div>
-      <span v-if="searchShort" class="muted" role="status">{{ t('list.searchMin', { count: collection.searchMin ?? 1 }) }}</span>
-      <label v-if="collection.drafts" :class="['filter', { on: statusFilter }]">
-        <span class="visually-hidden">{{ t('list.status') }}</span>
-        <select
-          :value="statusFilter"
-          @change="setStatusFilter(($event.target as HTMLSelectElement).value)"
+      <!-- On a phone: one row that scrolls sideways, under the search. -->
+      <div class="filter-strip">
+        <!-- First: on a phone the strip scrolls, and this is what opens every filter. -->
+        <FilterPanel
+          v-if="filterFields.length"
+          ref="filterPanel"
+          :fields="filterFields"
+          :conditions="conditions"
+          :time-zone="timeZone"
+          @apply="setConditions"
+        />
+        <div v-if="isMedia" class="type-filter" role="group" :aria-label="t('media.fileType')">
+          <button type="button" :class="['chip-btn', { on: mediaType === null }]" :aria-pressed="mediaType === null" @click="setMediaType(null)">{{ t('media.typeAll') }}</button>
+          <button v-for="type in MEDIA_TYPES" :key="type" type="button" :class="['chip-btn', { on: mediaType === type }]" :aria-pressed="mediaType === type" @click="setMediaType(type)">{{ t(`media.type.${type}`) }}</button>
+        </div>
+        <span v-if="searchShort" class="muted" role="status">{{ t('list.searchMin', { count: collection.searchMin ?? 1 }) }}</span>
+        <label v-if="collection.drafts" :class="['filter', { on: statusFilter }]">
+          <span class="visually-hidden">{{ t('list.status') }}</span>
+          <select
+            :value="statusFilter"
+            @change="setStatusFilter(($event.target as HTMLSelectElement).value)"
+          >
+            <option value="">{{ t('list.statusAll') }}</option>
+            <option value="published">{{ t('list.statusIs', { status: t('status.published') }) }}</option>
+            <option value="draft">{{ t('list.statusIs', { status: t('status.draft') }) }}</option>
+            <option v-if="collection.schedule" value="scheduled">{{ t('list.statusScheduled') }}</option>
+          </select>
+        </label>
+        <button
+          v-if="owner && session.user"
+          type="button"
+          :class="['btn', 'btn-sm', 'mine', { on: mine }]"
+          :aria-pressed="mine"
+          :title="t('list.mineHint')"
+          @click="setQuick(owner, mine ? null : { equals: String(session.user.id) })"
         >
-          <option value="">{{ t('list.statusAll') }}</option>
-          <option value="published">{{ t('list.statusIs', { status: t('status.published') }) }}</option>
-          <option value="draft">{{ t('list.statusIs', { status: t('status.draft') }) }}</option>
-          <option v-if="collection.schedule" value="scheduled">{{ t('list.statusScheduled') }}</option>
-        </select>
-      </label>
-      <button
-        v-if="owner && session.user"
-        type="button"
-        :class="['btn', 'btn-sm', 'mine', { on: mine }]"
-        :aria-pressed="mine"
-        :title="t('list.mineHint')"
-        @click="setQuick(owner, mine ? null : { equals: String(session.user.id) })"
-      >
-        <UserRound :size="14" aria-hidden="true" />
-        {{ t('list.mine') }}
-      </button>
-      <label v-for="f in quickFields" :key="f.name" :class="['filter', { on: quickValue(f.name) }]">
-        <span class="visually-hidden">{{ label(f.label, f.name) }}</span>
-        <select
-          :value="quickValue(f.name)"
-          @change="setQuick(f.name, ($event.target as HTMLSelectElement).value ? { in: [($event.target as HTMLSelectElement).value] } : null)"
-        >
-          <option value="">{{ t('list.filterAll', { field: label(f.label, humanize(f.name)) }) }}</option>
-          <option v-for="o in f.options" :key="o.value" :value="o.value">
-            {{ label(f.label, humanize(f.name)) }}: {{ label(o.label, o.value) }}
-          </option>
-        </select>
-      </label>
-      <FilterPanel
-        v-if="filterFields.length"
-        ref="filterPanel"
-        :fields="filterFields"
-        :conditions="conditions"
-        :time-zone="timeZone"
-        @apply="setConditions"
-      />
-      <button v-if="activeFilters" type="button" class="btn btn-ghost btn-sm" @click="clearFilters">
-        <X :size="14" aria-hidden="true" />
-        {{ t('list.clearFilters') }}
-      </button>
-      <div v-if="isMedia" class="view-switch" role="group" :aria-label="t('list.view')">
-        <button type="button" :class="['btn', 'btn-sm', 'btn-icon', { on: view === 'grid' }]" :aria-pressed="view === 'grid'" :aria-label="t('list.viewGrid')" :title="t('list.viewGrid')" @click="setView('grid')">
-          <LayoutGrid :size="15" aria-hidden="true" />
+          <UserRound :size="14" aria-hidden="true" />
+          {{ t('list.mine') }}
         </button>
-        <button type="button" :class="['btn', 'btn-sm', 'btn-icon', { on: view === 'table' }]" :aria-pressed="view === 'table'" :aria-label="t('list.viewTable')" :title="t('list.viewTable')" @click="setView('table')">
-          <ListIcon :size="15" aria-hidden="true" />
+        <label v-for="f in quickFields" :key="f.name" :class="['filter', { on: quickValue(f.name) }]">
+          <span class="visually-hidden">{{ label(f.label, f.name) }}</span>
+          <select
+            :value="quickValue(f.name)"
+            @change="setQuick(f.name, ($event.target as HTMLSelectElement).value ? { in: [($event.target as HTMLSelectElement).value] } : null)"
+          >
+            <option value="">{{ t('list.filterAll', { field: label(f.label, humanize(f.name)) }) }}</option>
+            <option v-for="o in f.options" :key="o.value" :value="o.value">
+              {{ label(f.label, humanize(f.name)) }}: {{ label(o.label, o.value) }}
+            </option>
+          </select>
+        </label>
+        <button v-if="activeFilters" type="button" class="btn btn-ghost btn-sm" @click="clearFilters">
+          <X :size="14" aria-hidden="true" />
+          {{ t('list.clearFilters') }}
         </button>
-      </div>
-      <div v-if="calendarConfig || boardConfig || layouts.length" class="view-switch" role="group" :aria-label="t('calendar.mode')">
-        <button v-if="!noTable" type="button" :class="['btn', 'btn-sm', { on: !calendarMode && !boardMode && !activeLayout }]" :aria-pressed="!calendarMode && !boardMode && !activeLayout" @click="setShow('list')">
-          <ListIcon :size="15" aria-hidden="true" />
-          {{ t('calendar.list') }}
-        </button>
-        <button v-for="layout in layouts" :key="layout.name" type="button" :class="['btn', 'btn-sm', { on: activeLayout === layout }]" :aria-pressed="activeLayout === layout" :data-layout="layout.name" @click="setShow(layout.name)">
-          <component :is="layoutIcon(layout.icon)" :size="15" aria-hidden="true" />
-          {{ label(layout.label, layout.name) }}
-        </button>
-        <button v-if="calendarConfig" type="button" :class="['btn', 'btn-sm', { on: calendarMode }]" :aria-pressed="calendarMode" @click="setShow('calendar')">
-          <CalendarDays :size="15" aria-hidden="true" />
-          {{ t('calendar.calendar') }}
-        </button>
-        <button v-if="boardConfig" type="button" :class="['btn', 'btn-sm', { on: boardMode }]" :aria-pressed="boardMode" @click="setShow('board')">
-          <Columns3 :size="15" aria-hidden="true" />
-          {{ t('board.board') }}
-        </button>
-      </div>
-      <div v-if="!grid && !calendarMode && !boardMode && !activeLayout" class="view-switch" role="group" :aria-label="t('list.density')">
-        <button type="button" class="btn btn-sm btn-icon" :class="{ active: density === 'comfortable' }" :aria-pressed="density === 'comfortable'" :aria-label="t('list.comfortable')" :title="t('list.comfortable')" @click="setDensity('comfortable')">
-          <Rows3 :size="15" aria-hidden="true" />
-        </button>
-        <button type="button" class="btn btn-sm btn-icon" :class="{ active: density === 'compact' }" :aria-pressed="density === 'compact'" :aria-label="t('list.compact')" :title="t('list.compact')" @click="setDensity('compact')">
-          <Rows4 :size="15" aria-hidden="true" />
-        </button>
-      </div>
-      <div v-if="columnFields.length && !grid && !calendarMode && !boardMode && !activeLayout" ref="columnsMenu" class="columns">
-        <button type="button" class="btn btn-sm" :aria-expanded="columnsOpen" aria-haspopup="true" @click="columnsOpen = !columnsOpen">
-          <Columns3 :size="15" aria-hidden="true" />
-          {{ t('list.columns') }}
-        </button>
-        <div v-if="columnsOpen" class="menu">
-          <p class="menu-title">{{ t('list.showColumns') }}</p>
-          <label v-for="f in columnFields" :key="f.name" class="menu-item">
-            <input type="checkbox" :checked="shownColumns.includes(f.name)" @change="toggleColumn(f.name)" />
-            {{ label(f.label, humanize(f.name)) }}
-          </label>
+        <div v-if="isMedia" class="view-switch" role="group" :aria-label="t('list.view')">
+          <button type="button" :class="['btn', 'btn-sm', 'btn-icon', { on: view === 'grid' }]" :aria-pressed="view === 'grid'" :aria-label="t('list.viewGrid')" :title="t('list.viewGrid')" @click="setView('grid')">
+            <LayoutGrid :size="15" aria-hidden="true" />
+          </button>
+          <button type="button" :class="['btn', 'btn-sm', 'btn-icon', { on: view === 'table' }]" :aria-pressed="view === 'table'" :aria-label="t('list.viewTable')" :title="t('list.viewTable')" @click="setView('table')">
+            <ListIcon :size="15" aria-hidden="true" />
+          </button>
+        </div>
+        <div v-if="calendarConfig || boardConfig || layouts.length" class="view-switch" role="group" :aria-label="t('calendar.mode')">
+          <button v-if="!noTable" type="button" :class="['btn', 'btn-sm', { on: !calendarMode && !boardMode && !activeLayout }]" :aria-pressed="!calendarMode && !boardMode && !activeLayout" @click="setShow('list')">
+            <ListIcon :size="15" aria-hidden="true" />
+            {{ t('calendar.list') }}
+          </button>
+          <button v-for="layout in layouts" :key="layout.name" type="button" :class="['btn', 'btn-sm', { on: activeLayout === layout }]" :aria-pressed="activeLayout === layout" :data-layout="layout.name" @click="setShow(layout.name)">
+            <component :is="layoutIcon(layout.icon)" :size="15" aria-hidden="true" />
+            {{ label(layout.label, layout.name) }}
+          </button>
+          <button v-if="calendarConfig" type="button" :class="['btn', 'btn-sm', { on: calendarMode }]" :aria-pressed="calendarMode" @click="setShow('calendar')">
+            <CalendarDays :size="15" aria-hidden="true" />
+            {{ t('calendar.calendar') }}
+          </button>
+          <button v-if="boardConfig" type="button" :class="['btn', 'btn-sm', { on: boardMode }]" :aria-pressed="boardMode" @click="setShow('board')">
+            <Columns3 :size="15" aria-hidden="true" />
+            {{ t('board.board') }}
+          </button>
+        </div>
+        <!-- The table's own tools stay together at the end: a wrapped row never leaves one alone. -->
+        <div v-if="!grid && !calendarMode && !boardMode && !activeLayout" class="table-tools">
+          <div class="view-switch" role="group" :aria-label="t('list.density')">
+            <button type="button" class="btn btn-sm btn-icon" :class="{ active: density === 'comfortable' }" :aria-pressed="density === 'comfortable'" :aria-label="t('list.comfortable')" :title="t('list.comfortable')" @click="setDensity('comfortable')">
+              <Rows3 :size="15" aria-hidden="true" />
+            </button>
+            <button type="button" class="btn btn-sm btn-icon" :class="{ active: density === 'compact' }" :aria-pressed="density === 'compact'" :aria-label="t('list.compact')" :title="t('list.compact')" @click="setDensity('compact')">
+              <Rows4 :size="15" aria-hidden="true" />
+            </button>
+          </div>
+          <div v-if="columnFields.length" ref="columnsMenu" class="columns">
+            <button type="button" class="btn btn-sm" :aria-expanded="columnsOpen" aria-haspopup="true" @click="columnsOpen = !columnsOpen">
+              <Columns3 :size="15" aria-hidden="true" />
+              {{ t('list.columns') }}
+            </button>
+            <div v-if="columnsOpen" class="menu">
+              <p class="menu-title">{{ t('list.showColumns') }}</p>
+              <label v-for="f in columnFields" :key="f.name" class="menu-item">
+                <input type="checkbox" :checked="shownColumns.includes(f.name)" @change="toggleColumn(f.name)" />
+                {{ label(f.label, humanize(f.name)) }}
+              </label>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -2865,6 +2924,16 @@ button.menu-item {
 .list-actions-more .menu {
   min-width: 12rem;
 }
+/* As tall as the buttons beside it. */
+.list-actions-more > .btn-icon {
+  width: 2.25rem;
+  min-height: 2.25rem;
+}
+/* Where the right edge would leave the screen (e.g. on a phone): from the left edge. */
+.list-actions-more .menu.start {
+  right: auto;
+  left: 0;
+}
 .list-header {
   display: flex;
   align-items: center;
@@ -2879,9 +2948,13 @@ button.menu-item {
   gap: 0.5rem;
   margin-bottom: 0.9rem;
 }
+/* Its items are the row's own on a larger screen. */
+.filter-strip {
+  display: contents;
+}
 .search {
   position: relative;
-  flex: 1 1 16rem;
+  flex: 1 1 13rem;
   max-width: 22rem;
 }
 .search-icon {
@@ -2920,7 +2993,7 @@ button.menu-item {
   box-shadow: var(--shadow-sm);
 }
 /* One height for the toolbar: the search's. */
-.filters > .btn,
+.filter-strip > .btn,
 .filters :deep(.filter-wrap > .btn),
 .columns > .btn {
   min-height: 2.5rem;
@@ -2948,9 +3021,14 @@ button.menu-item {
   background-color: var(--accent-soft);
   color: var(--accent-ink);
 }
+.table-tools {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-left: auto;
+}
 .columns {
   position: relative;
-  margin-left: auto;
 }
 .menu {
   position: absolute;
@@ -3408,10 +3486,37 @@ button.tree-toggle:hover {
   .list-actions-more .menu-item.inline {
     display: flex;
   }
+  /* Room for a finger. */
+  .list-actions-more .menu-item {
+    min-height: max(2.75rem, 44px);
+  }
   .search {
+    flex-basis: 100%;
     max-width: none;
   }
-  .columns {
+  /* The filters, the views and the rest in one row the width of the screen, scrolled sideways
+     (the filter panel opens as a sheet, so nothing is clipped): the rows show sooner. */
+  .filter-strip {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    /* Room for the focus ring. */
+    padding: 3px;
+    margin: -3px;
+  }
+  .filter-strip::-webkit-scrollbar {
+    display: none;
+  }
+  .filter-strip > * {
+    flex: none;
+  }
+  /* Rows are cards on a phone: no row height, and no columns. */
+  .table-tools {
     display: none;
   }
   thead {

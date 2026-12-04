@@ -175,6 +175,35 @@ describe('PluginElement', () => {
     wrapper.unmount()
   })
 
+  it('in place of the form: gives the save’s errors by path, one message each (#390)', async () => {
+    const wrapper = mount(PluginElement, {
+      props: {
+        component: { tag: 'ecms-test' },
+        errors: { title: ['Required', 'Too short'], 'meta.title': ['Too long'], empty: [] },
+      },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const element = wrapper.element.querySelector('ecms-test') as TestElement & {
+      errors: Record<string, string>
+    }
+    expect(element.errors).toEqual({ title: 'Required Too short', 'meta.title': 'Too long' })
+    await wrapper.setProps({ errors: {} })
+    expect(element.errors).toEqual({})
+    wrapper.unmount()
+  })
+
+  it('leaves errors undefined for other components', async () => {
+    const wrapper = mount(PluginElement, {
+      props: { component: { tag: 'ecms-test' } },
+      attachTo: document.body,
+    })
+    await flushPromises()
+    const element = wrapper.element.querySelector('ecms-test') as TestElement & { errors?: unknown }
+    expect(element.errors).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('ignores query events outside a list', async () => {
     const wrapper = mount(PluginElement, {
       props: { component: { tag: 'ecms-test' } },

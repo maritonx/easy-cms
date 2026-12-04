@@ -99,6 +99,11 @@ export interface AdminElementProps {
   totalPages: number | null | undefined
   selection: readonly (string | number)[] | undefined
   loading: boolean | undefined
+  /**
+   * In place of the edit page's form (`admin.edit.component`, #390): what a save found wrong, a
+   * field's path (e.g. `meta.title`) → its message; `{}` when nothing is. Otherwise undefined.
+   */
+  errors: Readonly<Record<string, string>> | undefined
 }
 
 /** The `detail` of a `set-field` event. */

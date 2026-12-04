@@ -75,10 +75,24 @@ describe('upload with hasMany', () => {
 
     const tooMany = await errorOf({ gallery: [a, b, c, d] })
     expect(tooMany).toBeInstanceOf(ValidationError)
-    expect(tooMany.errors).toEqual([{ field: 'gallery', message: 'must have at most 3 files' }])
+    expect(tooMany.errors).toEqual([
+      {
+        field: 'gallery',
+        message: 'must have at most 3 files',
+        rule: 'maxItems',
+        params: { max: 3 },
+      },
+    ])
 
     const tooFew = await errorOf({ files: [] })
-    expect(tooFew.errors).toEqual([{ field: 'files', message: 'must have at least 1 file' }])
+    expect(tooFew.errors).toEqual([
+      {
+        field: 'files',
+        message: 'must have at least 1 file',
+        rule: 'minItems',
+        params: { min: 1 },
+      },
+    ])
 
     const notImage = await errorOf({ gallery: [a, pdf] })
     expect(notImage.errors[0]).toMatchObject({

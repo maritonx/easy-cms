@@ -147,6 +147,34 @@ describe('validateFields', () => {
   const validate = (data: Record<string, unknown>, list: Field[] = fields) =>
     validateFields(list, data, { operation: 'create', root: data })
 
+  it('names the built-in check that failed, for messages in other languages', async () => {
+    const list: Field[] = [
+      { name: 'email', type: 'email', required: true },
+      { name: 'name', type: 'text', maxLength: 3 },
+      { name: 'age', type: 'number', min: 18 },
+      { name: 'size', type: 'select', options: ['s', 'm'] },
+      { name: 'note', type: 'text', validate: () => 'not today' },
+    ]
+    const result = await validate({ name: 'long', age: 5, size: 'xl', note: 'x' }, list)
+    expect(result.errors).toEqual([
+      { field: 'email', message: 'is required', rule: 'required' },
+      {
+        field: 'name',
+        message: 'must be at most 3 characters',
+        rule: 'maxLength',
+        params: { max: 3 },
+      },
+      { field: 'age', message: 'must be at least 18', rule: 'min', params: { min: 18 } },
+      { field: 'size', message: 'must be one of: s, m', rule: 'option' },
+      // A field's own check: its words, no rule.
+      { field: 'note', message: 'not today' },
+    ])
+    const email = await validate({ email: 'nope' }, list.slice(0, 1))
+    expect(email.errors).toEqual([
+      { field: 'email', message: 'must be a valid email address', rule: 'email' },
+    ])
+  })
+
   it('normalizes values and drops unknown keys', async () => {
     const result = await validate({ title: 'T', count: '3', extra: 'dropped', rows: [{ n: 1 }] })
     expect(result.errors).toEqual([])

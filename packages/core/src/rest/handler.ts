@@ -2596,7 +2596,13 @@ function errorResponse(
     const { code } = error
     const errors =
       error instanceof ValidationError
-        ? error.errors.map((e) => ({ message: e.message, field: e.field, code }))
+        ? error.errors.map((e) => ({
+            message: e.message,
+            field: e.field,
+            code,
+            ...(e.rule ? { rule: e.rule } : {}),
+            ...(e.params ? { params: e.params } : {}),
+          }))
         : [{ message: error.message, code }]
     if (error instanceof UnauthorizedError) headers.set('www-authenticate', 'Bearer')
     if (error instanceof TooManyRequestsError && error.retryAfter !== undefined)

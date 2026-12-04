@@ -141,7 +141,6 @@ runs once with the list's filter as it is:
     {
       name: 'sync',
       label: { en: 'Sync now', th: 'ซิงก์ตอนนี้' },
-      primary: true,
       run: async ({ cms, user, where }) => {
         // What the list shows this user: drafts too, in a collection with drafts.
         const { totalDocs } = await cms.find('orders', {
@@ -159,6 +158,8 @@ runs once with the list's filter as it is:
   when the button was pressed, or `{}`. It returns `{ message }`, `{ open }` or nothing, as above.
 - `fields`, `confirm` and `primary` are as for actions. `primary` makes a filled button; the others
   are outlined. After two buttons the rest are in **More**, and on small screens all of them are.
+  The list's **New** button is filled already, so keep `primary` for a collection without one: a
+  page reads best with a single main button.
 - `when({ user })` and `access({ user })` say whether the button shows and who may press it. By
   default, whoever may update the collection: its `update` access asked without a document, so an
   access rule that returns a `where` (some documents) lets them. With roles from the admin,

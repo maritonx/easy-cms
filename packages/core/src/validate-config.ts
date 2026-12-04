@@ -1636,6 +1636,15 @@ function validateContainer(
         else {
           const header: unknown = (edit as { header?: unknown }).header
           if (header !== undefined) validateComponents(header, `${path}.admin.edit.header`, add)
+          const component: unknown = (edit as { component?: unknown }).component
+          if (component !== undefined) {
+            validateComponent(component, `${path}.admin.edit.component`, add)
+            if ((admin as { layout?: unknown }).layout !== undefined)
+              add(
+                `${path}.admin.edit.component`,
+                'replaces the form, so admin.layout would not show: set one of them',
+              )
+          }
         }
       }
       validateGroup((admin as { group?: unknown }).group, nav, `${path}.admin.group`, add)

@@ -153,6 +153,8 @@ admin: {
 - `admin.description` ของ field เพิ่มคำอธิบายใต้ field
 - [plugin SEO](./seo) ย้าย field ของตัวเองไปที่แท็บ **SEO** (ตั้ง `tab: false` ถ้าอยากให้อยู่ใต้ field อื่นเหมือนเดิม)
 
+ถ้าอยากวาดฟอร์มเอง เช่น เป็นขั้นตอนทีละหน้า ให้ตั้ง `admin.edit.component`: [แทนฟอร์ม](./plugins#edit-component)
+
 ### เงื่อนไข {#conditions}
 
 `admin.condition` แสดง field เฉพาะเมื่อ field ข้างเคียงตรงเงื่อนไข:

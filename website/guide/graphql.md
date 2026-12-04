@@ -163,7 +163,7 @@ Errors come in `errors` with a code in `extensions.code`, the same codes as
 | `UNAUTHORIZED` | Not logged in where that is needed. |
 | `FORBIDDEN` | Not allowed. |
 | `NOT_FOUND` | No such document (updating or deleting). |
-| `VALIDATION_ERROR` | Invalid data; `extensions.fields` lists each field's problem. |
+| `VALIDATION_ERROR` | Invalid data; `extensions.fields` lists each field's problem, with `rule` and `params` [as over REST](./rest-api#errors). |
 | `BAD_USER_INPUT` | A wrong argument or a malformed request, e.g. `limit: 500`. |
 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `TOO_MANY_REQUESTS` | As over REST. |
 | `QUERY_TOO_DEEP`, `QUERY_TOO_LARGE` | Over a [limit](#limits). |
