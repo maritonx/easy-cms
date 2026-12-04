@@ -296,6 +296,12 @@ export interface DatabaseAdapter {
    * e.g. a remote libSQL (Turso) database. `backups.sqlite` wins.
    */
   readonly backupAdapter?: (options: { url: string; tablePrefix?: string }) => DatabaseAdapter
+  /**
+   * The local files the database keeps locks on while it is open (a SQLite file, its -wal and
+   * -shm), for a database at `cwd`. A dev server must not open them in the same process: closing
+   * any descriptor of a file drops every POSIX lock the process holds on it, the database's too.
+   */
+  readonly lockedFiles?: (cwd: string) => readonly string[]
 }
 
 export interface BundleHints {

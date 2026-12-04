@@ -28,6 +28,7 @@ import {
   useLogger,
 } from '@nuxt/kit'
 import type { NuxtModule } from '@nuxt/schema'
+import { protectLockedFiles } from './locked-files.js'
 import { missingConfigHint } from './setup-hint.js'
 
 export interface ModuleOptions {
@@ -234,6 +235,19 @@ export const reload = ${nuxt.options.dev ? JSON.stringify({ file: shellFile, opt
 
     // The database file changes at runtime; don't restart the dev server for it.
     nuxt.options.ignore.push('**/*.db', '**/*.db-*', 'easy-cms/migrations/**')
+    // `nuxi dev` doesn't read that list: it hashes every changed file of the project root,
+    // opening and closing it in this process, which drops SQLite's locks on a `file:./cms.db`
+    // (see protectLockedFiles). The server resolves the URL from the working directory; the
+    // root is the same one when `nuxi dev` runs there. Kept until the process exits: the server
+    // keeps its connection across Nuxt restarts.
+    if (nuxt.options.dev && rawConfig?.db?.lockedFiles) {
+      protectLockedFiles([
+        ...new Set([
+          ...rawConfig.db.lockedFiles(process.cwd()),
+          ...rawConfig.db.lockedFiles(rootDir),
+        ]),
+      ])
+    }
     nuxt.options.watch.push(configPath)
 
     logger.info(
