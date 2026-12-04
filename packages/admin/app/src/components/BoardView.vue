@@ -14,8 +14,9 @@ import {
   groupCards,
   moveTo,
 } from '../lib/board'
+import { cellText, loadCellTitles } from '../lib/cells'
 import { titleOf } from '../lib/fields'
-import { formatDate, label, t } from '../lib/i18n'
+import { label, t } from '../lib/i18n'
 import { notify } from '../lib/toast'
 import ActionDialog from './ActionDialog.vue'
 
@@ -35,6 +36,12 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ open: [to: string] }>()
 
+const cardFields = computed(() =>
+  (props.collection.board?.fields ?? [])
+    .map((name) => props.collection.fields.find((f) => f.name === name))
+    .filter((f) => f !== undefined),
+)
+
 const docs = ref<Doc[]>([])
 const tooMany = ref(false)
 const loading = ref(true)
@@ -50,6 +57,8 @@ async function refetch() {
     docs.value = found.docs
     tooMany.value = found.tooMany
     error.value = ''
+    // Related documents by title, as the list shows them.
+    void loadCellTitles(cardFields.value, found.docs)
   } catch (e) {
     if (current === loads) error.value = (e as Error).message
   } finally {
@@ -61,22 +70,10 @@ defineExpose({ refetch })
 
 const columns = computed(() => boardColumns(props.collection))
 const groups = computed(() => groupCards(props.collection, docs.value))
-const cardFields = computed(() =>
-  (props.collection.board?.fields ?? [])
-    .map((name) => props.collection.fields.find((f) => f.name === name))
-    .filter((f) => f !== undefined),
-)
-
-/** A value as a card shows it: an option's label, a date, or the text. */
+/** A value as a card shows it: as the list's column does (`''` hides the field). */
 function shown(name: string, value: unknown): string {
-  if (value === null || value === undefined || value === '') return ''
   const field = props.collection.fields.find((f) => f.name === name)
-  if (field?.type === 'select' && typeof value === 'string')
-    return label(field.options?.find((o) => o.value === value)?.label, value)
-  if (field?.type === 'date' && typeof value === 'string') return formatDate(value)
-  if (typeof value === 'boolean') return value ? t('common.yes') : t('common.no')
-  if (typeof value === 'object') return ''
-  return String(value)
+  return field ? cellText(field, value) : ''
 }
 
 // --- What a card may do: loaded when it is picked up (drag, "Move to…") ------------------------
