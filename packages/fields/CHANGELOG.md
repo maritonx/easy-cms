@@ -1,5 +1,12 @@
 # @easy-cms/fields
 
+## 1.61.1
+
+### Patch Changes
+
+- Updated dependencies [45b5caa]
+  - @easy-cms/core@1.61.1
+
 ## 1.61.0
 
 ### Patch Changes
