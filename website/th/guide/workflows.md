@@ -56,7 +56,7 @@ await cms.workflows.sendEvent('payment.confirmed', { chargeId: event.data.object
 |---|---|
 | `step.run(name, fn, { retries? })` | รัน `fn` ครั้งเดียวและเก็บผลไว้ (JSON ไม่เกิน 256 KB) ถ้า throw จะรันใหม่ภายหลัง (ค่าเริ่มต้นลองใหม่ 5 ครั้ง หลัง 1 นาที, 5 นาที, 30 นาที, 2 ชม., 12 ชม.) ถ้าเป็น `NonRetryableError` หรือครบจำนวนครั้งแล้ว จะ throw `StepFailedError` เข้าไปใน workflow |
 | `step.sleep(name, duration)` | พักรอ (`'10m'`, `'2h'`, `'3d'` หรือมิลลิวินาที) |
-| `step.waitForEvent(event, { match?, timeout? })` | รอ `sendEvent(event, payload)` ที่ payload มีค่าตาม `match` แล้วคืน payload หรือคืน `null` เมื่อเลย `timeout` event ที่ส่งมาหลังเริ่มรันแต่ก่อนถึง step นี้ก็นับ (event เก็บไว้ 7 วัน) |
+| `step.waitForEvent(event, { match?, timeout? })` | รอ `sendEvent(event, payload)` ที่ payload มีค่าตาม `match` แล้วคืน payload หรือคืน `null` เมื่อเลย `timeout` event ที่ส่งมาหลังเริ่มรันแต่ก่อนถึง step นี้ก็นับ (event เก็บไว้ 7 วัน) event หนึ่งตัวใช้ได้กับการรอเพียงครั้งเดียวในการรันหนึ่ง: ถ้ารอ event ชื่อเดียวกันอีกครั้ง จะได้ event ตัวอื่น โดยเริ่มจากตัวที่เก่าที่สุด |
 | `step.now()`, `step.random()` | เวลาและเลขสุ่มที่เก็บไว้แบบ step |
 
 **ย้อนกลับเอง** ดัก `StepFailedError` แล้วย้อนสิ่งที่ทำไปด้วย step ของมันเอง (saga):

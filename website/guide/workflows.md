@@ -58,7 +58,7 @@ it, a run gets a random id. Inside `cms.transaction`, a run starts once the tran
 |---|---|
 | `step.run(name, fn, { retries? })` | Runs `fn` once and keeps its result (JSON, up to 256 KB). A throw runs it again later (5 retries by default, after 1m, 5m, 30m, 2h, 12h); `NonRetryableError`, or the last retry, throws `StepFailedError` into the workflow. |
 | `step.sleep(name, duration)` | Waits (`'10m'`, `'2h'`, `'3d'`, or milliseconds). |
-| `step.waitForEvent(event, { match?, timeout? })` | Waits for `sendEvent(event, payload)` whose payload has `match`'s values, and returns the payload, or `null` once `timeout` passes. An event sent after the run started but before it got here counts (events are kept 7 days). |
+| `step.waitForEvent(event, { match?, timeout? })` | Waits for `sendEvent(event, payload)` whose payload has `match`'s values, and returns the payload, or `null` once `timeout` passes. An event sent after the run started but before it got here counts (events are kept 7 days). An event goes to one wait of a run: a second wait for the same event takes another one, the oldest first. |
 | `step.now()`, `step.random()` | The time and a random number, kept like steps. |
 
 **Undo by hand.** Catch `StepFailedError` and undo what was done in steps of their own (a saga):

@@ -72,6 +72,15 @@ const config = defineConfig({
       },
     }),
     defineWorkflow({
+      name: 'two-approvals',
+      run: async ({ step }) => {
+        // Two waits for the same event: each takes an event of its own.
+        const first = await step.waitForEvent('approved', { match: { doc: 'a' } })
+        const second = await step.waitForEvent('approved', { match: { doc: 'a' } })
+        return [first, second]
+      },
+    }),
+    defineWorkflow({
       name: 'versioned',
       version: 1,
       run: async ({ step }) => {
@@ -146,6 +155,50 @@ describe('durable workflows (ADR-0077, #514)', () => {
     await cms.runJobs(later(61))
     expect((await cms.workflows.get('r1'))?.status).toBe('completed')
     expect(did).toEqual(['remind:acked'])
+    await cms.destroy()
+  })
+
+  it('gives each wait for the same event an event of its own', async () => {
+    const cms = await open(config)
+    await cms.workflows.start('two-approvals', {}, { id: 'approvals-1' })
+    await cms.jobs.idle()
+    await cms.workflows.sendEvent('approved', { doc: 'a', by: 'ann' })
+    await cms.jobs.idle()
+    // One event, two waits: the second still waits.
+    expect(await cms.workflows.get('approvals-1')).toMatchObject({
+      status: 'waiting',
+      waitingFor: 'approved',
+    })
+    await cms.workflows.sendEvent('approved', { doc: 'a', by: 'bob' })
+    await cms.jobs.idle()
+    expect(await cms.workflows.get('approvals-1')).toMatchObject({
+      status: 'completed',
+      output: [
+        { doc: 'a', by: 'ann' },
+        { doc: 'a', by: 'bob' },
+      ],
+    })
+
+    // Sent before the run got to its waits, the same payload twice: each wait takes one, oldest
+    // first, and a third event is left for no one.
+    await cms.workflows.start('two-approvals', {}, { id: 'approvals-2' })
+    await cms.workflows.sendEvent('approved', { doc: 'b', n: 1 })
+    await cms.workflows.sendEvent('approved', { doc: 'a', n: 1 })
+    await cms.workflows.sendEvent('approved', { doc: 'a', n: 1 })
+    await cms.jobs.idle()
+    expect(await cms.workflows.get('approvals-2')).toMatchObject({
+      status: 'completed',
+      output: [
+        { doc: 'a', n: 1 },
+        { doc: 'a', n: 1 },
+      ],
+    })
+    await cms.workflows.start('two-approvals', {}, { id: 'approvals-3' })
+    await cms.workflows.sendEvent('approved', { doc: 'a', n: 2 })
+    await cms.jobs.idle()
+    // Events are kept for runs that wait later: this run takes the one sent after it started.
+    expect(await cms.workflows.get('approvals-3')).toMatchObject({ status: 'waiting' })
+    expect((await cms.workflows.get('approvals-3'))?.steps[0]?.output).toEqual({ doc: 'a', n: 2 })
     await cms.destroy()
   })
 
