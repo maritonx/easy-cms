@@ -47,7 +47,8 @@ const readOnly = computed(() => !global?.permissions.update)
 /** Publishing may be left out of a role (Settings → Roles): then the main button saves a draft. */
 const canPublish = computed(() => !!global && global.permissions.publish !== false)
 const draftOnly = computed(() => !!global?.drafts && !canPublish.value)
-const dirty = computed(() => snapshot(form.value) !== baseline.value)
+// Nothing to lose while the global loads: the form isn't it yet (leaving then asked to confirm).
+const dirty = computed(() => !loading.value && snapshot(form.value) !== baseline.value)
 /** Unsaved changes kept in this browser. */
 const localDraft = useLocalDraft(() => `global:${slug}`, form, dirty)
 const layoutRef = ref<InstanceType<typeof FieldLayout>>()

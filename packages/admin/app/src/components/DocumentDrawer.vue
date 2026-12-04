@@ -60,7 +60,10 @@ const canSave = computed(() =>
   props.id === null ? !!collection?.permissions.create : (permissions.value?.update ?? false),
 )
 const canDelete = computed(() => props.id !== null && (permissions.value?.delete ?? false))
-const dirty = computed(() => snapshot([form.value, password.value]) !== baseline.value)
+// Nothing to lose while the document loads: the form isn't it yet.
+const dirty = computed(
+  () => !loading.value && snapshot([form.value, password.value]) !== baseline.value,
+)
 const singular = computed(() =>
   collection ? label(collection.labels?.singular, singularize(collection.slug)) : '',
 )

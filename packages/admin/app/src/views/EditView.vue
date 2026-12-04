@@ -274,7 +274,10 @@ function undoChanges() {
   localDraft.clear()
 }
 // The baseline holds the form only: a password typed in is a change, never part of a snapshot.
-const dirty = computed(() => snapshot(form.value) !== baseline.value || password.value !== '')
+// Nothing to lose while the document loads: the form isn't it yet (leaving then asked to confirm).
+const dirty = computed(
+  () => !loading.value && (snapshot(form.value) !== baseline.value || password.value !== ''),
+)
 /** Unsaved changes kept in this browser (passwords never are). */
 const localDraft = useLocalDraft(() => `${slug}:${id ?? 'new'}`, form, dirty)
 const layoutRef = ref<InstanceType<typeof FieldLayout>>()
