@@ -176,6 +176,15 @@ point a Stripe webhook at `/api/cms/shop/payments/stripe/webhook` (events
 `payment_intent.succeeded`, `payment_intent.payment_failed`), so orders are made even when a
 customer closes the page.
 
+A cart makes **one order** too, even when the same checkout is sent twice (a double click, a retry,
+two tabs). Each checkout makes its own transaction, but making an order first claims the cart (it
+is marked purchased only if it isn't yet). A second bank transfer for a cart that was already
+ordered is marked `failed` ("The cart was already ordered") and its checkout answers with the
+cart's order. A card payment that was actually taken still makes its own order, so no money is
+left without one; staff refund the extra. Disable the pay button while `busy`, so a double click
+doesn't start a second card payment at all. (Before 1.61.4, a bank transfer sent twice made two
+orders.)
+
 Without a webhook, or when one is lost, the scheduled jobs catch up: a payment still pending
 after a few minutes is checked with its provider (the adapter's `confirm`), and gets its order if
 the money is in. A method with `expiresIn` gives up on payments that didn't go through in that
