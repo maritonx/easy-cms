@@ -832,6 +832,90 @@ export class Orders {
   private async makeOrder(tx: Data, status: 'paid' | 'pending'): Promise<Data> {
     const snapshot = tx.checkout as Snapshot
     const context = snapshot.context ?? {}
+    const cart = idOf(tx.cart)
+    // One order per cart: the first payment to make an order claims the cart, so the same
+    // checkout sent twice (a double click, a retry, two tabs) can't make a second order.
+    // `null`: bought already; `undefined`: no cart (or it was deleted).
+    const marked =
+      cart === null
+        ? undefined
+        : await this.cms
+            .update(
+              CARTS,
+              cart,
+              { purchasedAt: new Date().toISOString() },
+              { where: { purchasedAt: { exists: false } }, context, depth: 0 },
+            )
+            .catch((error) => {
+              if (error instanceof NotFoundError) return undefined
+              throw error
+            })
+    const claimed = Boolean(marked)
+    if (marked === null && status === 'pending') {
+      const other = await this.cartOrder(cart as ID, tx.id as ID)
+      if (other) {
+        // Nothing was paid on this one: give it up and answer with the cart's order.
+        await this.setTransaction(tx, {
+          status: 'failed',
+          error: `The cart was already ordered (order ${other.orderNumber})`,
+        })
+        return other
+      }
+    }
+    // A payment that was taken makes its order even when the cart was bought by another.
+    try {
+      return await this.createOrder(tx, snapshot, status)
+    } catch (error) {
+      if (claimed)
+        await this.cms
+          .update(CARTS, cart as ID, { purchasedAt: null }, { context, depth: 0 })
+          .catch(() => {})
+      throw error
+    }
+  }
+
+  /**
+   * The order another transaction made from a bought cart, waiting a moment for one that is
+   * being made. `null` when the cart was marked bought some other way.
+   */
+  private async cartOrder(cart: ID, except: ID): Promise<Data | null> {
+    for (let i = 0; i < 50; i++) {
+      const found = await this.cms.find(TRANSACTIONS, {
+        where: {
+          and: [
+            { cart: { equals: cart } },
+            { id: { not_equals: except } },
+            { order: { exists: true } },
+          ],
+        },
+        sort: 'createdAt',
+        limit: 1,
+        depth: 0,
+      })
+      const tx = found.docs[0] as Data | undefined
+      if (tx) return this.order(tx.order)
+      // Another payment claimed the cart and is making its order.
+      const making = await this.cms.count(TRANSACTIONS, {
+        where: {
+          and: [
+            { cart: { equals: cart } },
+            { id: { not_equals: except } },
+            { status: { equals: 'processing' } },
+          ],
+        },
+      })
+      if (making === 0) return null
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+    throw new QueryError('The order is still being made; try again in a moment')
+  }
+
+  private async createOrder(
+    tx: Data,
+    snapshot: Snapshot,
+    status: 'paid' | 'pending',
+  ): Promise<Data> {
+    const context = snapshot.context ?? {}
     const who: Who = { user: null, context }
     let short = false
     for (const line of snapshot.lines) if (!(await this.take(line, -line.quantity))) short = true
@@ -861,10 +945,6 @@ export class Orders {
       },
       { context, depth: 0 },
     )) as Data
-    if (tx.cart)
-      await this.cms
-        .update(CARTS, idOf(tx.cart) as ID, { purchasedAt: new Date().toISOString() }, { context })
-        .catch(() => {})
     await this.setTransaction(tx, {
       status: status === 'paid' ? 'succeeded' : 'pending',
       order: order.id,

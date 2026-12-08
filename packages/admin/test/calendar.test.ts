@@ -101,6 +101,15 @@ describe('calendar mode (#272)', () => {
     ).toBe('#10')
   })
 
+  it('keeps a draft status only for collections with drafts', () => {
+    const doc = { id: 11, title: 'Cut', startsAt: '2026-11-01T03:00:00.000Z', status: 'confirmed' }
+    const link = { href: '', to: '' }
+    // A booking's own `status` field: no Draft badge.
+    expect(eventOf(events, doc, link)?.extendedProps.status).toBeUndefined()
+    const posts = { ...events, drafts: true } as AdminCollection
+    expect(eventOf(posts, { ...doc, status: 'draft' }, link)?.extendedProps.status).toBe('draft')
+  })
+
   it('shows a scheduled publish at its moment, outlined in its collection colour', () => {
     const job = {
       id: 3,

@@ -451,6 +451,57 @@ describe('paying by card', () => {
         delete adapter.expiresIn
       }
     }))
+
+  /** A guest's cart with two red shirts. */
+  async function redCart() {
+    const added = await call('POST', '/shop/cart/add', {
+      body: { product: shirt, variant: red, quantity: 2 },
+    })
+    return { id: added.body.cart.id, secret: added.body.secret }
+  }
+
+  it('makes one order when the same bank transfer checkout is sent several times at once', () =>
+    withStock(async () => {
+      const cart = await redCart()
+      const results = await Promise.all(
+        [1, 2, 3, 4].map(() =>
+          call('POST', '/shop/checkout', {
+            body: { cart, method: 'bank-transfer', email: 'twice@example.com' },
+          }),
+        ),
+      )
+      // Each gets the one order, or finds the cart bought.
+      const made = results.filter((r) => r.status === 200)
+      expect(results.every((r) => r.status === 200 || r.status === 404)).toBe(true)
+      expect(new Set(made.map((r) => r.body.order.id)).size).toBe(1)
+      expect(await cms.count('orders', { where: { email: { equals: 'twice@example.com' } } })).toBe(
+        1,
+      )
+      expect((await doc('variants', red)).inventory).toBe(8)
+      const txs = await cms.find('transactions', {
+        where: { cart: { equals: cart.id } },
+        depth: 0,
+      })
+      for (const tx of txs.docs as Body[])
+        if (!tx.order)
+          expect(tx).toMatchObject({ status: 'failed', error: expect.stringContaining('already') })
+    }))
+
+  it('still makes the order of a second card payment taken for the same cart', () =>
+    withStock(async () => {
+      const cart = await redCart()
+      for (let i = 0; i < 2; i++) {
+        const started = await call('POST', '/shop/checkout', {
+          body: { cart, method: 'card', email: 'paid-twice@example.com' },
+        })
+        expect(started.status).toBe(200)
+      }
+      // Both were paid (the provider says yes to each): the money is there, so are the orders.
+      await upkeep(10)
+      expect(
+        await cms.count('orders', { where: { email: { equals: 'paid-twice@example.com' } } }),
+      ).toBe(2)
+    }))
 })
 
 describe('orders in the admin', () => {
