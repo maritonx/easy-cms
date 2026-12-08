@@ -134,7 +134,8 @@ export function eventOf(
       to: link.to,
       collection: collection.slug,
       docId: String(doc.id),
-      ...(typeof doc.status === 'string' ? { status: doc.status } : {}),
+      // Only with drafts: a `status` field of its own (a booking's) is not a draft status.
+      ...(collection.drafts && typeof doc.status === 'string' ? { status: doc.status } : {}),
     },
   }
 }
