@@ -1,5 +1,9 @@
 # @easy-cms/core
 
+## 1.61.4
+
+No changes in this release.
+
 ## 1.61.3
 
 ### Patch Changes
