@@ -1,6 +1,6 @@
 {
   "name": "@easy-cms/admin",
-  "version": "1.61.3",
+  "version": "1.61.4",
   "description": "Prebuilt admin UI for Easy CMS",
   "license": "MIT",
   "type": "module",
