@@ -2,6 +2,11 @@
 // BASE_URL (default http://127.0.0.1:4000), PERF_PASSWORD, PERF_USERS (200), PERF_SECONDS (300)
 // and PERF_DOCS. Each editor signs in, then sends a request, waits 1 to 3 seconds, and again:
 // 90% reads, 10% saves. Latencies are per kind of request, after a 30-second warm-up.
+//
+// Lists by page number are what a site and the admin send. The site (no sign-in) pages up to
+// the config's `maxPage` (100); an editor may jump to any page with "go to", now and then. Up to
+// #583 every editor jumped to a random page out of 80,000 in 30% of requests, which held most
+// connections; one page deep in the list on its own is still measured by load.ts.
 import { writeFileSync } from 'node:fs'
 import { TAGS } from './schema.ts'
 
@@ -41,9 +46,13 @@ const newest = (await (await fetch(`${BASE}/posts?sort=-id&limit=1&draft=true`, 
 }
 const maxId = newest.docs[0]?.id ?? DOCS
 const pages = Math.floor((DOCS * 0.8) / 10)
+/** `maxPage` in perf/easy-cms.config.ts: deeper pages by number are refused to the site. */
+const MAX_PAGE = 100
 
 type Kind = { name: string; write: boolean; weight: number; run: (s: Session) => Promise<Response> }
 const get = (s: Session, path: string) => fetch(`${BASE}${path}`, { headers: s.headers })
+/** As a site would read: not signed in, so published posts only and `maxPage` applies. */
+const anonymous = (path: string) => fetch(`${BASE}${path}`)
 const patch = (s: Session, path: string, body: unknown) =>
   fetch(`${BASE}${path}`, {
     method: 'PATCH',
@@ -53,9 +62,15 @@ const patch = (s: Session, path: string, body: unknown) =>
 
 const KINDS: Kind[] = [
   {
-    name: 'list a page',
+    name: 'list a page (site)',
     write: false,
-    weight: 30,
+    weight: 28,
+    run: () => anonymous(`/posts?limit=10&page=${1 + rand(MAX_PAGE)}&locale=en`),
+  },
+  {
+    name: 'go to a page (admin)',
+    write: false,
+    weight: 2,
     run: (s) => get(s, `/posts?limit=10&page=${1 + rand(pages)}&locale=en`),
   },
   {

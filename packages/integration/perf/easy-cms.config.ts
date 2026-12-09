@@ -16,6 +16,8 @@ export default defineConfig({
     writeConnections: 4,
     tablePrefix: `load${docs}_`,
   }),
+  // As the Databases guide advises: the site pages by number up to here, then by cursor.
+  maxPage: 100,
   ...schema,
   ...slowdown(),
 })
