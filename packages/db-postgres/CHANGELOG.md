@@ -1,5 +1,14 @@
 # @easy-cms/db-postgres
 
+## 1.61.6
+
+### Patch Changes
+
+- 89709f5: The `writeConnections` get their own `application_name`: `applicationName` with `-write` (`easy-cms-write` by default), so `pg_stat_activity` tells them from the read pool. A filter on `application_name = 'easy-cms'` now sees the read pool only.
+- Updated dependencies [b208eee]
+  - @easy-cms/core@1.61.6
+  - @easy-cms/drizzle@1.61.6
+
 ## 1.61.5
 
 ### Patch Changes

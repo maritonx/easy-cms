@@ -1,5 +1,12 @@
 # @easy-cms/email-smtp
 
+## 1.61.6
+
+### Patch Changes
+
+- Updated dependencies [b208eee]
+  - @easy-cms/core@1.61.6
+
 ## 1.61.5
 
 ### Patch Changes

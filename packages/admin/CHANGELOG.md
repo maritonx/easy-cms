@@ -1,5 +1,9 @@
 # @easy-cms/admin
 
+## 1.61.6
+
+No changes in this release.
+
 ## 1.61.5
 
 ### Patch Changes

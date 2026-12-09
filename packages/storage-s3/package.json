@@ -1,6 +1,6 @@
 {
   "name": "@easy-cms/storage-s3",
-  "version": "1.61.5",
+  "version": "1.61.6",
   "description": "S3-compatible upload storage for Easy CMS: AWS S3, Cloudflare R2, MinIO",
   "license": "MIT",
   "type": "module",
