@@ -36,17 +36,30 @@ easy-cms GET /api/cms/:collection        42 ms   (server)
 ```
 
 - **request:** `easy-cms <METHOD> <route>` โดย route เป็นแบบ template (`/api/cms/:collection/:id`)
-  มี `http.request.method`, `http.route` และ `http.response.status_code` ถ้า framework trace
-  request อยู่แล้ว (Next.js ทำ) span จะอยู่ใน span ของ framework ส่วน `easy-cms serve`
-  จะเป็น server span เอง health check ไม่ถูก trace
+  มี `http.request.method`, `http.route` และ `http.response.status_code` ถ้าเป็น
+  [endpoint](./plugins#endpoints) route คือ `path` ของมัน (`/u/:name`) ส่วน request ที่ไม่ตรงกับ
+  route ไหนเลย (404) จะเป็น `other` ถ้า framework trace request อยู่แล้ว (Next.js ทำ) span
+  จะอยู่ใน span ของ framework ส่วน `easy-cms serve` จะเป็น server span เอง health check
+  ไม่ถูก trace
 - **Local API:** `easy-cms find posts`, `easy-cms update posts`, `easy-cms findGlobal site`…
   รวมถึงตอนโค้ดของคุณเองเรียก Local API ภายใน request ที่ถูก trace
 - **ฐานข้อมูล:** `db <call> <collection>` มี `db.system.name` (`postgresql`, `sqlite`),
   `db.operation.name` และ `db.collection.name` Easy CMS ไม่ trace SQL ทีละคำสั่ง ถ้าต้องการ
   ใช้ instrumentation ของ `pg` หรือ libSQL ได้
 - **งานเบื้องหลัง:** `easy-cms jobs.run` ทุกครั้งที่งานรัน ข้างในมี `easy-cms job <name>` สำหรับ
-  [jobs](./jobs) ของคุณ และ `easy-cms outbox <event> <collection>` สำหรับรายการใน
-  [outbox](./hooks#outbox)
+  [jobs](./jobs) ของคุณ รายการใน [outbox](./hooks#outbox) คือ
+  `easy-cms outbox <event> <collection>` ที่รันทันทีหลัง save จะอยู่ใต้ `easy-cms outbox.run`
+  ซึ่งเริ่ม trace ของตัวเอง และมี link กลับไปที่ span ของการ save เพราะ outbox ยังทำงานต่อหลังส่ง
+  response ไปแล้ว ส่วนที่ retry จะอยู่ใต้ `easy-cms jobs.run`
+
+attribute ของ Easy CMS เอง:
+
+| Attribute | อยู่ที่ |
+|---|---|
+| `easy_cms.operation` | การเรียก Local API: `find`, `create`, `updateGlobal`… |
+| `easy_cms.collection` | การเรียก Local API และรายการใน outbox: slug ของ collection หรือ global |
+| `easy_cms.job` | `easy-cms job <name>`: ชื่อของ job |
+| `easy_cms.event` | รายการใน outbox: `create`, `update`, `draft` หรือ `delete` |
 
 span มีแค่ชื่อ ไม่มีค่า: collection, route, operation, status code และชนิดของ error
 (`error.type` เช่น `VALIDATION_ERROR`) ไม่มีค่าใน `where`, เอกสาร, query string, อีเมล

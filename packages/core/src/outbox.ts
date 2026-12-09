@@ -59,6 +59,8 @@ export class Outbox {
     private readonly db: Database,
     private readonly logger: Logger,
     private readonly runner: OutboxRunner,
+    /** Runs each background drain that `kick` starts (with `telemetry`, in a span of its own). */
+    private readonly drain: (run: () => Promise<void>) => Promise<void> = (run) => run(),
   ) {}
 
   /** The row a save writes. For a create, `doc` has no id yet: it gets the written one. */
@@ -96,12 +98,12 @@ export class Outbox {
       this.again = true
       return
     }
-    this.draining = (async () => {
+    this.draining = this.drain(async () => {
       do {
         this.again = false
         await this.run()
       } while (this.again)
-    })()
+    })
       .catch((error) => this.logger.error(`Outbox: ${(error as Error).message}`, { error }))
       .finally(() => {
         this.draining = undefined

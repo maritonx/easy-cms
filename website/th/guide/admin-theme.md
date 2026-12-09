@@ -153,7 +153,7 @@ admin ตั้งสีของโหมดมืดไว้สองที�
 | `[data-ecms="edit-component"]` | ฟอร์มของคุณที่แทนฟอร์มของ admin (`admin.edit.component`) |
 | `[data-ecms="list-header"]` | component ของคุณเหนือรายการ (`admin.list.header`) |
 | `[data-ecms="list-layout"]` | layout ของรายการที่แสดงแทนตาราง (`admin.list.layouts`) `data-layout` คือชื่อของ layout |
-| `[data-ecms="auth"]` | หน้าเข้าสู่ระบบและหน้าอื่นก่อนเข้าสู่ระบบ `data-ecms-view`: `login`, `setup`, `forgot-password`, `reset-password` |
+| `[data-ecms="auth"]` | หน้าเข้าสู่ระบบและหน้าอื่นก่อนเข้าสู่ระบบ `data-ecms-view`: `login`, `setup`, `forgot-password`, `reset-password`, `verify-email` |
 
 ```css
 /* พื้นหลังที่เรียบกว่าหลังหน้ารายการ และเส้นใต้ส่วนหัวของหน้าแก้ไข */

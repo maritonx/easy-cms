@@ -8,8 +8,8 @@ authenticate requests from browsers and other apps.
 :::
 
 The built-in `users` collection holds the people who use the admin: editors, authors,
-developers. They are separate from any customers or members your site has; keep those in your
-own collection or auth system.
+developers. Customers or members of your site can have accounts in it too, as
+[site members](./members): they sign in on the site and never get into the admin.
 
 ## The users collection
 

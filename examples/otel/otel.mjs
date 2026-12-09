@@ -11,10 +11,13 @@ import { NodeSDK } from '@opentelemetry/sdk-node'
 const sdk = new NodeSDK({
   serviceName: process.env.OTEL_SERVICE_NAME ?? 'easy-cms',
   traceExporter: new OTLPTraceExporter(),
-  metricReader: new PeriodicExportingMetricReader({
-    exporter: new OTLPMetricExporter(),
-    exportIntervalMillis: 15_000,
-  }),
+  // A list: the SDK ignores `metricReader` (singular) and falls back to its default exporter.
+  metricReaders: [
+    new PeriodicExportingMetricReader({
+      exporter: new OTLPMetricExporter(),
+      exportIntervalMillis: 15_000,
+    }),
+  ],
 })
 sdk.start()
 process.on('SIGTERM', () => sdk.shutdown().finally(() => process.exit(0)))

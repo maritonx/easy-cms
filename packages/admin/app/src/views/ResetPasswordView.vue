@@ -7,12 +7,13 @@ import ProviderButtons from '../components/ProviderButtons.vue'
 import { ApiError, api } from '../lib/api'
 import { locale, t } from '../lib/i18n'
 import { resetPassword, session } from '../lib/session'
+import { settings } from '../lib/settings'
 
 /** The page behind a password link: a forgotten password, or an invitation. */
 const route = useRoute()
 const router = useRouter()
 const token = typeof route.query.token === 'string' ? route.query.token : ''
-const state = ref<'checking' | 'ready' | 'invalid' | 'keys'>('checking')
+const state = ref<'checking' | 'ready' | 'invalid' | 'keys' | 'member'>('checking')
 const purpose = ref<'reset' | 'invite'>('reset')
 const email = ref('')
 const password = ref('')
@@ -42,9 +43,11 @@ async function submit() {
   }
   busy.value = true
   try {
-    await resetPassword(token, password.value, locale.value)
+    const { member } = await resetPassword(token, password.value, locale.value)
+    // A site member can't use the admin: they stay here, signed in on the site.
+    if (member) state.value = 'member'
     // After a reset, the user's API keys (if any) are offered for revoking first.
-    if (purpose.value === 'reset') state.value = 'keys'
+    else if (purpose.value === 'reset') state.value = 'keys'
     else await router.replace('/')
   } catch (e) {
     if (e instanceof ApiError && e.fieldErrors.token) state.value = 'invalid'
@@ -57,11 +60,15 @@ async function submit() {
 </script>
 
 <template>
-  <AuthCard :title="purpose === 'invite' ? t('reset.inviteTitle') : t('reset.title')">
+  <AuthCard :title="state === 'member' ? t('reset.memberTitle') : purpose === 'invite' ? t('reset.inviteTitle') : t('reset.title')">
     <p v-if="state === 'checking'" class="muted">…</p>
     <div v-else-if="state === 'invalid'" class="form">
       <p class="notice notice-error" role="alert">{{ t('reset.invalid') }}</p>
       <RouterLink v-if="!session.user" :to="{ name: 'forgot-password' }" class="link">{{ t('reset.again') }}</RouterLink>
+    </div>
+    <div v-else-if="state === 'member'" class="form">
+      <p class="notice" role="status">{{ t('reset.memberDone') }}</p>
+      <a v-if="settings.siteURL" :href="settings.siteURL" class="btn btn-primary">{{ t('member.toSite') }}</a>
     </div>
     <div v-else-if="state === 'keys'" class="form">
       <p class="notice" role="status">{{ t('reset.done') }}</p>

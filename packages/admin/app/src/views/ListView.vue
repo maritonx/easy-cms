@@ -154,7 +154,7 @@ import {
 } from '../lib/status'
 import { adminTimeZone } from '../lib/time-zone'
 import { notify } from '../lib/toast'
-import { inLocale, missingLocales } from '../lib/translation'
+import { inLocale, missingLocales, searchWhere } from '../lib/translation'
 
 const route = useRoute()
 const router = useRouter()
@@ -434,8 +434,14 @@ function whereOf() {
   // Media: the file name or the alt text, as the media picker searches.
   if (search.value && isMedia)
     parts.push({ or: [{ filename: { like: search.value } }, { alt: { like: search.value } }] })
-  else if (search.value && titleField && !searchShort.value)
-    parts.push({ [titleField]: { like: search.value } })
+  else if (search.value && titleField && !searchShort.value) {
+    const field = collection?.fields.find((f) => f.name === titleField)
+    parts.push(
+      field
+        ? searchWhere(field, search.value, localization)
+        : { [titleField]: { like: search.value } },
+    )
+  }
   if (mediaType.value) parts.push(MEDIA_TYPE_WHERE[mediaType.value])
   parts.push(...conditionsWhere(conditions.value))
   // The open folder; a search also looks in its subfolders.
@@ -762,7 +768,8 @@ const selected = ref<Set<Doc['id']>>(new Set())
 // With versions and drafts, a live document can have a newer draft; the list shows the draft,
 // so it needs to know separately which documents are live.
 const separateDrafts = !!collection?.drafts && !!collection?.versions
-// Lists show the default language, with a column saying which translations are missing.
+// Lists show the default language (or the first with a value), with a column saying which
+// translations are missing.
 const localization = session.schema?.localization ?? null
 const localized = !!localization && (collection?.fields.some((f) => f.localized) ?? false)
 /** Locales each listed document still needs, by id. */
@@ -800,8 +807,7 @@ async function fetchDocs(
   if (localized && localization && collection) {
     const { locales, defaultLocale } = localization
     const next = new Map(missing.value)
-    for (const d of docs)
-      next.set(String(d.id), missingLocales(collection.fields, d, locales, defaultLocale))
+    for (const d of docs) next.set(String(d.id), missingLocales(collection.fields, d, locales))
     missing.value = next
     docs = docs.map((d) => inLocale(collection.fields, d, defaultLocale, locales) as Doc)
   }

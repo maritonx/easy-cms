@@ -37,8 +37,9 @@ Updating or deleting a document the user may not even read answers `404`, as for
 doesn't exist, so ids tell nothing about what exists. One they may read but not change answers
 `403`.
 
-**If you define no rule, only logged-in users are allowed.** Make public content public on
-purpose, e.g. `read: () => true`.
+**If you define no rule, only logged-in users of the admin are allowed** (`isStaff`):
+[site members](./members) such as customers don't count. Make public content public on purpose,
+e.g. `read: () => true`, and let members in with `isSignedIn`.
 
 Helpers: `anyone`, `isStaff`, `isAdmin`, and `isSignedIn`. `isStaff` means a user of the admin:
 [site members](./members) such as customers don't count, `isSignedIn` counts them too. `isAdmin`

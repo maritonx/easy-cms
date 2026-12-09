@@ -62,19 +62,27 @@ await fetch('/api/cms/auth/signup', {
    หรือไม่ จึงไม่มีใครรู้ว่าใครสมัครไว้
 2. ลิงก์ในอีเมลเปิด `pages.verifyEmail` บนเว็บพร้อม `?token=` หน้านั้นส่ง token ไปที่ `POST /api/cms/auth/verify-email`
    (`{ token }`) เพื่อยืนยันอีเมลและเข้าสู่ระบบ
-3. ถ้าไม่เปิด `verifyEmail` การสมัครจะเข้าสู่ระบบทันที (`201` พร้อม session)
+3. ถ้าไม่เปิด `verifyEmail` การสมัครจะเข้าสู่ระบบทันที (`200` พร้อม session เหมือนการล็อกอิน)
 
 การกันสแปมเหมือนของ[ฟอร์ม](./forms): token (ส่งเร็วเกินไปหรือเกินหนึ่งวันจะถูกปฏิเสธ) ช่องซ่อนที่บอตชอบกรอก (`website`)
 จำกัดการสมัครต่อ IP และ Cloudflare Turnstile เมื่อตั้ง `signUp.turnstile: { siteKey, secretKey }` คำตอบของการขอ token
 บอก `turnstile` ด้วย (site key หรือ `null`)
+
+แต่ละ IP สมัครได้ `auth.maxLoginAttempts` ครั้ง (5) ภายใน `auth.lockWindow` (15 นาที) นับการสมัครที่สำเร็จด้วย เกินจากนั้น
+การสมัครจะตอบ `429` "Too many sign-ups from this address" การล็อกอินจาก IP นั้นไม่ได้รับผลกระทบ
 
 การสมัครต้องตั้งค่า[อีเมล](./email) และใน production ต้องมี URL ของเว็บสำหรับลิงก์: `admin.siteURL` แบบ URL เต็ม หรือ `serverURL`
 
 ## ลิงก์ในอีเมล {#email-links}
 
 ลิงก์ "ลืมรหัสผ่าน" ของสมาชิกเปิด `pages.resetPassword` บนเว็บ ซึ่งส่ง token และรหัสผ่านใหม่ไปที่
-`POST /api/cms/auth/reset-password` หน้าเหล่านี้เป็น path (บน `admin.siteURL` หรือ `serverURL`) หรือ URL เต็มก็ได้ ถ้าไม่ตั้ง
-ลิงก์จะเปิดหน้าของระบบจัดการ
+`POST /api/cms/auth/reset-password` หน้าเหล่านี้เป็น path (บน `admin.siteURL` หรือ `serverURL`) หรือ URL เต็มก็ได้
+
+ถ้าไม่ตั้ง ลิงก์จะเปิดหน้าของระบบจัดการ ซึ่งไม่พาสมาชิกเข้าระบบจัดการ:
+
+- `/admin/verify-email` ยืนยันอีเมลเมื่อสมาชิกกด **ยืนยันอีเมล** (ไม่ยืนยันทันทีที่เปิด ตัวสแกนอีเมลที่เปิดลิงก์จึงไม่ทำให้ลิงก์ใช้ไม่ได้)
+  แล้วบอกว่ายืนยันอีเมลแล้วและเข้าสู่ระบบบนหน้าเว็บให้แล้ว พร้อมลิงก์ไป `admin.siteURL` ถ้าตั้งไว้ ลิงก์ที่หมดอายุหรือใช้ไปแล้วจะบอกตามนั้น
+- `/admin/reset-password` ตั้งรหัสผ่านใหม่ แล้วบอกว่าเปลี่ยนรหัสผ่านแล้วและเข้าสู่ระบบบนหน้าเว็บให้แล้ว
 
 `emails.verifyEmail` เปลี่ยนข้อความอีเมลยืนยันได้ เหมือน `auth.emails`
 
@@ -83,6 +91,9 @@ await fetch('/api/cms/auth/signup', {
 สมาชิกล็อกอินแบบเดียวกับ admin: `POST /api/cms/auth/login` ตั้ง session cookie (ส่ง `x-csrf-token` จาก
 `GET /api/cms/auth/me` มากับการเขียน) หรือใช้ token กับ `Authorization: Bearer` ผู้ใช้ของ session มี `member: true` ในโค้ดฝั่ง
 server ใช้ `cms.forRequest(request)` เพื่อรู้ว่าเป็นใคร
+
+ก่อนยืนยันอีเมล การล็อกอินจะตอบ `401` "Confirm your email first" และหน้าเข้าสู่ระบบของระบบจัดการก็บอกเช่นนั้น สมาชิกที่ล็อกอินที่หน้าเข้าสู่ระบบ
+ของระบบจัดการจะถูกออกจากระบบทันที พร้อมบอกว่าบัญชีนี้ใช้กับหน้าเว็บ
 
 เมื่อใช้ [plugin multi-tenant](./multi-tenant) สมาชิกไม่ได้สังกัด tenant: ใช้เว็บของ request (โดเมนหรือ header) บัญชีเดียวจึงใช้ได้
 กับเว็บของทุก tenant

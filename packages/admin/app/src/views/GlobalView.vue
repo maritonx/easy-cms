@@ -123,12 +123,7 @@ async function refreshTranslations() {
   }
   try {
     const all = await api<Data>('GET', `/globals/${slug}?depth=0&draft=true&locale=all`)
-    untranslated.value = missingLocales(
-      global?.fields ?? [],
-      all,
-      localization.locales,
-      localization.defaultLocale,
-    )
+    untranslated.value = missingLocales(global?.fields ?? [], all, localization.locales)
   } catch {
     untranslated.value = []
   }

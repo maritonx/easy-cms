@@ -22,6 +22,12 @@ export const router = createRouter({
       name: 'reset-password',
       component: () => import('./views/ResetPasswordView.vue'),
     },
+    // A member's sign-up link without `auth.members.pages.verifyEmail`: the same.
+    {
+      path: '/verify-email',
+      name: 'verify-email',
+      component: () => import('./views/VerifyEmailView.vue'),
+    },
     {
       path: '/',
       component: () => import('./components/AppLayout.vue'),
@@ -114,7 +120,7 @@ router.beforeEach(async (to, from) => {
     await logout()
     return true
   }
-  if (name === 'reset-password') return true
+  if (name === 'reset-password' || name === 'verify-email') return true
   if (!session.user) {
     if (!session.hasUsers) return name === 'setup' ? true : { name: 'setup' }
     if (name === 'login' || name === 'forgot-password') return true

@@ -166,6 +166,25 @@ describe('localization (FR-L10N)', () => {
     await cms.destroy()
   })
 
+  it("finds a field's value in any locale, as the admin list searches", async () => {
+    const cms = await open(config)
+    const post = await cms.create(
+      'posts',
+      { title: 'Only English', status: 'published' },
+      { locale: 'en' },
+    )
+    await thaiPost(cms)
+    // The list reads `locale=all` and shows the first locale with a value: its search names each.
+    const where = { or: [{ 'title.th': { like: 'English' } }, { 'title.en': { like: 'English' } }] }
+    const found = await cms.find('posts', { where, locale: 'all' })
+    expect(found.docs.map((d) => d.id)).toEqual([post.id])
+    // A plain path is the default locale's: `where` has no fallback.
+    expect(await cms.count('posts', { where: { title: { like: 'English' } }, locale: 'all' })).toBe(
+      0,
+    )
+    await cms.destroy()
+  })
+
   it('works with versions, preview and globals', async () => {
     const cms = await open(config)
     const post = await thaiPost(cms)
