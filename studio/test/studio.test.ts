@@ -841,8 +841,12 @@ describe('Templates made for their work (#528)', () => {
     await frame.getByText('Clinic website').first().waitFor({ timeout: 30_000 })
     await frame.getByText('Spring campaign').first().waitFor()
 
-    // The switcher keeps its choice in a cookie; the admin reloads with it.
+    // The switcher keeps its choice in a cookie; the admin reloads with it. Wait for the reload,
+    // or the `goto` below can be cut short by it.
+    const reloaded = page.waitForEvent('framenavigated', { predicate: (f) => f === frame })
     await frame.getByLabel('Tenant').selectOption({ label: 'Northwind' })
+    await reloaded
+    await frame.waitForLoadState()
     await frame.getByText('Spring campaign').first().waitFor({ timeout: 30_000 })
     await expect.poll(() => frame.getByText('Clinic website').count()).toBe(0)
     await frame.goto(`${origin}/admin/`)
