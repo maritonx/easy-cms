@@ -75,6 +75,9 @@ SQL on its tables may.
 Options in the URL (`?prepare=false`) and the `PG*` environment variables still apply when
 the option isn't set. `statementTimeoutMs` has no default because migrations and backups can
 take a while: `easy-cms migrate` and `easy-cms backup` read the same config, so leave them room.
+In production it is a safety net, not a fix: a slow query then fails instead of holding a
+connection for long. Set it on the server's config only (from an environment variable, say), well
+above your slowest normal request, and fix the query it catches.
 
 **How many connections.** Every instance opens up to `max`, so the total is instances ×
 `max`. Keep it under 10–20% of the server's `max_connections` (`SHOW max_connections`), leaving
@@ -230,14 +233,18 @@ faster or slower from one run to the next, so compare numbers from the same run.
   with one or two characters would read every row, so it is refused (`400`).
 - **Keep queries inside blocks off public pages** at this size, or copy what you query to a field
   of its own ([Blocks](./fields#queries-inside-blocks-on-large-collections)).
-- With 200 editors at once and these slow queries in the mix, reads wait for connections (p95
-  18 s, saves 31 s): one slow kind of request slows every other. Find it in the access log (`logs`) and move
-  it to a cursor, an index or a cache, and give saves [connections of their own](#connections).
+- With 200 editors at once and these slow queries in the mix, reads wait for connections: one
+  slow kind of request slows every other. Find it in the access log (`logs`) and move it to a
+  cursor, an index or a cache, and give saves [connections of their own](#connections), which
+  keeps them quick while reads wait.
 
 #### How these numbers are made
 
 Each night the Perf workflow seeds 1,000,000 posts in Postgres, starts `easy-cms serve`, runs the
-200 editors for two minutes, then each kind of request on its own for 10 seconds. To judge a change,
+200 editors for two minutes, then each kind of request on its own for 10 seconds. The editors
+send 90% reads and 10% saves. Lists by page number are what a site and the admin send: the site,
+not signed in, pages up to `maxPage: 100`, and in 2% of requests an editor jumps to any page with
+"go to". A random page deep in the list is measured on its own, in the table above. To judge a change,
 it builds the commit of the last successful night too and measures both on the same runner, in the
 order base, head, head, base. A kind of request whose p95 is more than 25% slower than base in both
 halves fails the run; in one half, it is a warning. Between runners the same request moves by about
