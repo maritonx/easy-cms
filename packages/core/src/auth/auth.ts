@@ -1,4 +1,4 @@
-import type { AuthUser, ID, RequestContext } from '../access.js'
+import type { AuthUser, ID, RequestContext, Where } from '../access.js'
 import { stripFields } from '../access-control.js'
 import {
   API_KEYS,
@@ -810,14 +810,7 @@ export class Auth {
     if (!this.cms.config.collections.some((c) => c.slug === API_KEYS)) return null
     const parsed = parseApiKey(token)
     if (!parsed) return null
-    const { docs } = await this.db.find({
-      collection: API_KEYS,
-      where: { prefix: { equals: parsed.prefix } },
-      sort: [],
-      limit: 1,
-      page: 1,
-    })
-    const key = docs[0]
+    const key = await this.findFirst(API_KEYS, { prefix: { equals: parsed.prefix } })
     if (!key || !secretMatches(parsed.secret, key.keyHash)) return null
     const now = new Date()
     if (typeof key.expiresAt === 'string' && key.expiresAt <= now.toISOString()) return null
@@ -869,15 +862,18 @@ export class Auth {
     }
   }
 
-  private async findSession(token: string) {
-    const result = await this.db.find({
-      collection: SESSIONS,
-      where: { tokenHash: { equals: hashToken(token) } },
-      sort: [],
-      limit: 1,
-      page: 1,
-    })
-    return result.docs[0]
+  private findSession(token: string) {
+    return this.findFirst(SESSIONS, { tokenHash: { equals: hashToken(token) } })
+  }
+
+  /**
+   * The first document matching `where`, for lookups made on every request. Two rows, not one:
+   * a page that comes back full makes `find` count every match too (cached per `where`, so per
+   * token here, which is a query on most requests).
+   */
+  private async findFirst(collection: string, where: Where): Promise<RawDocument | undefined> {
+    const { docs } = await this.db.find({ collection, where, sort: [], limit: 2, page: 1 })
+    return docs[0]
   }
 
   private async toAuthUser(user: RawDocument): Promise<AuthUser> {

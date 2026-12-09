@@ -323,12 +323,19 @@ async function respondNow(
       return await healthResponse(probe, cms)
     }
     const { token, via } = readToken(request)
-    const signedIn = token ? await cms.auth.verify(token) : null
-    // A script sending a bad key should hear so, not get anonymous access.
-    if (!signedIn && via === 'bearer' && token?.startsWith('ecms_'))
-      throw new UnauthorizedError('Invalid or expired API key')
-    // The config's `onRequest` (e.g. a tenant plugin): the context, and the user within it.
-    const { user, context } = await cms.applyOnRequest(request.headers, url, signedIn)
+    // Who asks, and the context. For a request that may write, on the connections for writes
+    // like the save itself: on the others, it waited behind slow reads before every save.
+    const identify = async () => {
+      const signedIn = token ? await cms.auth.verify(token) : null
+      // A script sending a bad key should hear so, not get anonymous access.
+      if (!signedIn && via === 'bearer' && token?.startsWith('ecms_'))
+        throw new UnauthorizedError('Invalid or expired API key')
+      // The config's `onRequest` (e.g. a tenant plugin): the context, and the user within it.
+      return { signedIn, ...(await cms.applyOnRequest(request.headers, url, signedIn)) }
+    }
+    const method = request.method.toUpperCase()
+    const writing = method === 'GET' || method === 'HEAD' ? undefined : cms.db.writing?.bind(cms.db)
+    const { signedIn, user, context } = await (writing ? writing(identify) : identify())
     requestLog.userId = user?.id
     requestLog.user = user
     requestLog.context = context
@@ -343,7 +350,6 @@ async function respondNow(
       trustProxy: options.trustProxy === true,
     }
 
-    const method = request.method.toUpperCase()
     // Requests per client (`rateLimit`); a cron running jobs isn't counted.
     const isJobsRun = !root && segments[0] === 'jobs' && segments[1] === 'run'
     const wait = isJobsRun ? undefined : cms.rateLimiter?.hit(user, options.getClientIp?.(request))
