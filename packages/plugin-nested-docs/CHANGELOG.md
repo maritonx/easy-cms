@@ -1,5 +1,12 @@
 # @easy-cms/plugin-nested-docs
 
+## 1.61.5
+
+### Patch Changes
+
+- Updated dependencies [7fb7d80]
+  - @easy-cms/core@1.61.5
+
 ## 1.61.4
 
 ### Patch Changes
