@@ -1,5 +1,13 @@
 # @easy-cms/plugin-seo
 
+## 1.61.6
+
+### Patch Changes
+
+- Updated dependencies [b208eee]
+  - @easy-cms/core@1.61.6
+  - @easy-cms/richtext@1.61.6
+
 ## 1.61.5
 
 ### Patch Changes

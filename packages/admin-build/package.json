@@ -1,6 +1,6 @@
 {
   "name": "@easy-cms/admin-build",
-  "version": "1.61.5",
+  "version": "1.61.6",
   "description": "Builds Easy CMS admin components written in Vue, React or Svelte into the admin's custom-element modules (easy-cms build:admin)",
   "license": "MIT",
   "type": "module",

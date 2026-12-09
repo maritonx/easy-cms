@@ -1,6 +1,6 @@
 {
   "name": "@easy-cms/core",
-  "version": "1.61.5",
+  "version": "1.61.6",
   "description": "The code-first CMS and app backend for Nuxt and Next.js",
   "license": "MIT",
   "type": "module",
