@@ -49,6 +49,16 @@ PGlite is handy locally and in tests: real Postgres with nothing to install. A c
 db: process.env.DATABASE_URL ? postgres({ url: process.env.DATABASE_URL }) : postgres({ pglite: '.pglite' }),
 ```
 
+### Versions
+
+The Postgres releases of February 12, 2026 (14.21, 15.16, 16.12, 17.8 and 18.2) fixed
+CVE-2026-2006 with a check that was too strict: `substring()` on a long text that Postgres stores
+apart from its row (TOAST) can fail with an encoding error although the text is valid. Any text
+with multibyte characters can hit it, Thai included (3 bytes a letter in UTF-8), for example an
+excerpt cut from a long body in SQL. The releases of February 26 (14.22, 15.17, 16.13, 17.9 and
+18.3) fix it, so use one of those or later. Easy CMS's own queries don't call `substring()`; your
+SQL on its tables may.
+
 ### Connections
 
 | Option | Default | |
