@@ -64,7 +64,7 @@ export interface PostgresAdapterOptions extends DrizzleAdapterOptions {
   readonly connectTimeoutMs?: number
   /**
    * `application_name` of the connections, shown in `pg_stat_activity`. Default `PGAPPNAME`,
-   * then `'easy-cms'`.
+   * then `'easy-cms'`. The `writeConnections` add `-write` to it.
    */
   readonly applicationName?: string
   /**
@@ -185,14 +185,15 @@ function postgresJsConnection(url: string, options: PostgresAdapterOptions): Con
   const set = <T>(key: string, value: T | undefined) =>
     value === undefined ? {} : { [key]: value }
   const seconds = (ms: number | undefined) => (ms === undefined ? undefined : ms / 1000)
-  const open = (max: number) =>
+  const name = options.applicationName ?? (process.env.PGAPPNAME || 'easy-cms')
+  const open = (max: number, applicationName: string) =>
     postgresJs(url, {
       max,
       ...set('prepare', options.prepare),
       ...set('idle_timeout', seconds(options.idleTimeoutMs)),
       ...set('connect_timeout', seconds(options.connectTimeoutMs)),
       connection: {
-        application_name: options.applicationName ?? (process.env.PGAPPNAME || 'easy-cms'),
+        application_name: applicationName,
         ...set('statement_timeout', options.statementTimeoutMs),
         ...((options.customPlans ?? prepares(url, options))
           ? { plan_cache_mode: 'force_custom_plan' }
@@ -201,8 +202,11 @@ function postgresJsConnection(url: string, options: PostgresAdapterOptions): Con
       // Keep Easy CMS quiet: Postgres NOTICEs (e.g. "relation already exists, skipping") are expected.
       onnotice: () => {},
     })
-  const client = open(options.max ?? 10)
-  const writer = options.writeConnections ? open(options.writeConnections) : undefined
+  const client = open(options.max ?? 10, name)
+  // Its own name, so pg_stat_activity tells the two pools apart. Postgres keeps 63 bytes of it.
+  const writer = options.writeConnections
+    ? open(options.writeConnections, `${name}-write`)
+    : undefined
   const runner: SqlRunner = {
     async query(text, params = []) {
       return [...(await client.unsafe(text, [...params] as never[]))] as Record<string, unknown>[]

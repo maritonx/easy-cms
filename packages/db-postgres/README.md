@@ -31,7 +31,7 @@ export default defineConfig({
 | `statementTimeoutMs` | — | Cancels longer statements (not behind PgBouncer: set it on the role) |
 | `idleTimeoutMs` | — | Closes idle connections after this long |
 | `connectTimeoutMs` | `30000` | Gives up opening a connection after this long |
-| `applicationName` | `easy-cms` | Shown in `pg_stat_activity` |
+| `applicationName` | `easy-cms` | Shown in `pg_stat_activity` (`-write` added for `writeConnections`) |
 | `pglite` | — | Data directory (relative to the project), `memory://`, or a `PGlite` instance. Needs `@electric-sql/pglite`. |
 | `tablePrefix` | `ecms_` | Prefix of every table Easy CMS creates |
 | `migrationDir` | `easy-cms/migrations` | Where migration files are written |

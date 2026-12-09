@@ -70,7 +70,7 @@ SQL on its tables may.
 | `statementTimeoutMs` | — | Cancels a statement that runs longer. Not behind PgBouncer (see below) |
 | `idleTimeoutMs` | — | Closes connections left idle this long |
 | `connectTimeoutMs` | `30000` | Gives up opening a connection after this long |
-| `applicationName` | `easy-cms` | Shown in `pg_stat_activity`. `PGAPPNAME` also works |
+| `applicationName` | `easy-cms` | Shown in `pg_stat_activity` (`easy-cms-write` for `writeConnections`). `PGAPPNAME` also works |
 
 Options in the URL (`?prepare=false`) and the `PG*` environment variables still apply when
 the option isn't set. `statementTimeoutMs` has no default because migrations and backups can
