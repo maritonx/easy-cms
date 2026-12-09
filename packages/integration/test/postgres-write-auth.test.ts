@@ -18,7 +18,7 @@ describe.runIf(DIALECT === 'postgres')('A save through REST, with writeConnectio
     const cwd = tempProject()
     const cms = await open(config, cwd)
     const handle = createRestHandler(cms)
-    await cms.create('users', { email: 'ed@x.co', password: 'password123' })
+    await cms.create('users', { email: 'ed@x.co', password: 'password123', role: 'editor' })
     const { token } = await cms.auth.login({ email: 'ed@x.co', password: 'password123' })
     const post = await cms.create('posts', { title: 'before' })
     const request = (method: string, body?: unknown) =>
