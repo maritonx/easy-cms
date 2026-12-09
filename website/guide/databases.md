@@ -81,8 +81,8 @@ take a while: `easy-cms migrate` and `easy-cms backup` read the same config, so 
 room for your app, migrations and admin tools.
 
 **Saves behind slow reads.** When slow reads hold every connection, a save waits for one. With
-`writeConnections`, creates, updates and deletes (and every read they make) use connections of
-their own, so editors can save while the site is busy. Count them in the total. Not with PGlite.
+`writeConnections`, creates, updates and deletes (and every read they make, from looking up who
+sent the request on) use connections of their own, so editors can save while the site is busy. Count them in the total. Not with PGlite.
 
 ```ts
 db: postgres({ url: process.env.DATABASE_URL, max: 10, writeConnections: 2 })
