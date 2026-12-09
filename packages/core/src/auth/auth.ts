@@ -63,6 +63,7 @@ const INVALID = 'Invalid email or password'
 /** What sign-up tokens sign, and the least time between loading the form and sending it. */
 const SIGNUP_FORM = 'easy-cms-signup'
 const SIGNUP_MIN_TIME = 2_000
+const SIGNUP_LIMITED = 'Too many sign-ups from this address. Try again later.'
 /** The hidden field of the sign-up form that bots fill in. */
 export const SIGNUP_HONEYPOT = 'website'
 
@@ -281,7 +282,8 @@ export class Auth {
     const signup = this.config.auth.members.signUp
     if (!signup) throw new NotFoundError(USERS, 'signup')
     const key = `signup|${args.ip ?? ''}`
-    await this.checkRateLimit(key)
+    // Its own message: this limit counts sign-ups, not failed logins.
+    await this.checkRateLimit(key, SIGNUP_LIMITED)
     const refuse = (field: string, message: string) =>
       new ValidationError(USERS, [{ field, message }])
     if (typeof args.honeypot === 'string' && args.honeypot !== '') {
@@ -900,16 +902,16 @@ export class Auth {
     return new Date(Date.now() - this.config.auth.lockWindow * 1000).toISOString()
   }
 
-  private async checkRateLimit(key: string) {
+  private async checkRateLimit(
+    key: string,
+    message = 'Too many failed login attempts. Try again later.',
+  ) {
     const recent = await this.db.count({
       collection: LOGIN_ATTEMPTS,
       where: { key: { equals: key }, createdAt: { gt: this.windowStart() } },
     })
     if (recent >= this.config.auth.maxLoginAttempts) {
-      throw new TooManyRequestsError(
-        'Too many failed login attempts. Try again later.',
-        this.config.auth.lockWindow,
-      )
+      throw new TooManyRequestsError(message, this.config.auth.lockWindow)
     }
   }
 

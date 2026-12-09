@@ -31,6 +31,18 @@ const ssoError = computed(() => {
 /** Without passwords (`auth.password: false`), the password form is for admins, folded away. */
 const showPassword = ref(session.password)
 
+/** Why logging in failed, for the person at the form. */
+function failure(e: unknown): string {
+  if (e instanceof MemberAccountError) return t('login.member')
+  if (!(e instanceof ApiError)) return t('login.failed')
+  if (e.status === 429) return t('login.locked')
+  // `auth.password: false`: the password was right, but only admins use one.
+  if (e.status === 401 && e.message.startsWith('Sign in with')) return t('sso.useProvider')
+  // The password was right, but the account signed up and hasn't confirmed its email yet.
+  if (e.status === 401 && e.message.startsWith('Confirm your email')) return t('login.unconfirmed')
+  return t('login.failed')
+}
+
 async function submit() {
   busy.value = true
   error.value = ''
@@ -42,15 +54,7 @@ async function submit() {
         : homePath()
     await router.replace(redirect)
   } catch (e) {
-    error.value =
-      e instanceof MemberAccountError
-        ? t('login.member')
-        : e instanceof ApiError && e.status === 429
-          ? t('login.locked')
-          : // `auth.password: false`: the password was right, but only admins use one.
-            e instanceof ApiError && e.status === 401 && e.message.startsWith('Sign in with')
-            ? t('sso.useProvider')
-            : t('login.failed')
+    error.value = failure(e)
   } finally {
     busy.value = false
   }

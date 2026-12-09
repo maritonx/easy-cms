@@ -1,4 +1,5 @@
 import type * as Otel from '@opentelemetry/api'
+import { INTERNAL_COLLECTIONS } from './builtins.js'
 import type { Database } from './database.js'
 import { ConfigError } from './errors.js'
 import { setTraceIds } from './logger.js'
@@ -124,7 +125,29 @@ export class Telemetry {
   ): Promise<T> {
     if (!this.tracer) return fn(undefined)
     const spanKind = { internal: 0, server: 1, client: 2 }[kind] as Otel.SpanKind
-    return this.tracer.startActiveSpan(name, { kind: spanKind, attributes }, async (span) => {
+    return this.active(this.tracer, name, { kind: spanKind, attributes }, fn)
+  }
+
+  /**
+   * Background work that a request starts and that outlives it (the outbox after a save): a span
+   * that starts its own trace, with a link to the active span. Inside the request's trace it
+   * would sit under a span that ended long before.
+   */
+  async detached<T>(name: string, fn: () => Promise<T>): Promise<T> {
+    if (!this.tracer) return fn()
+    const from = this.api.trace.getActiveSpan()?.spanContext()
+    const links = from && this.api.isSpanContextValid(from) ? [{ context: from }] : []
+    return this.active(this.tracer, name, { root: true, links }, () => fn())
+  }
+
+  /** Runs `fn` in a new active span, which errors mark. */
+  private active<T>(
+    tracer: Otel.Tracer,
+    name: string,
+    options: Otel.SpanOptions,
+    fn: (span: Otel.Span) => Promise<T>,
+  ): Promise<T> {
+    return tracer.startActiveSpan(name, options, async (span) => {
       try {
         return await fn(span)
       } catch (error) {
@@ -224,31 +247,157 @@ function errorType(error: unknown): string {
 }
 
 /**
- * A REST path as a route: collection and global slugs and ids become parameters, so spans and
- * metrics have a few names, not one per document.
+ * The built-in REST routes (rest/handler.ts) as templates, for `routeOf`: add one with each new
+ * route, or its requests are named `other`. `:collection` and `:global` match only the config's
+ * slugs; any other parameter matches one segment.
  */
-export function routeOf(path: string | null, root: boolean): string {
-  if (path === null) return 'other'
-  if (root) return path
-  const parts = path.split('/').filter(Boolean)
-  const [first] = parts
-  const fixed = new Set([
-    'auth',
-    'admin',
-    'jobs',
-    'search',
-    'realtime',
-    'healthz',
-    'readyz',
-    'api-keys',
-  ])
-  const word = /^[a-z][a-z.-]{0,39}$/
-  const route = parts.map((part, i) => {
-    if (i === 0) return fixed.has(part) || part === 'globals' ? part : ':collection'
-    if (first === 'globals' && i === 1) return ':global'
-    if (first === 'admin' || first === 'auth') return word.test(part) ? part : ':param'
-    if (i === 1) return /^\d+$/.test(part) || !word.test(part) ? ':id' : part
-    return word.test(part) ? part : ':id'
-  })
-  return `/${route.join('/')}`
+const BUILT_IN_ROUTES = [
+  // `/users/<action>` too, as before 0.60.
+  ...[
+    'login',
+    'logout',
+    'me',
+    'init',
+    'signup',
+    'verify-email',
+    'forgot-password',
+    'reset-password',
+    'first-register',
+  ].flatMap((action) => [`/auth/${action}`, `/users/${action}`]),
+  '/auth/identities',
+  '/auth/identities/:id',
+  '/auth/test',
+  '/auth/:provider/login',
+  '/auth/:provider/link',
+  '/auth/:provider/callback',
+  '/jobs/run',
+  '/search',
+  '/realtime',
+  '/api-keys',
+  '/admin/status',
+  '/admin/backups',
+  '/admin/backups/settings',
+  '/admin/backups/:id',
+  '/admin/backups/:id/download',
+  '/admin/email',
+  '/admin/email/provider',
+  '/admin/email/suppressions',
+  '/admin/email/suppressions/:id',
+  '/admin/email/log',
+  '/admin/email/verify',
+  '/admin/email/test',
+  '/admin/sign-in',
+  '/admin/sign-in/rules',
+  '/admin/audit',
+  '/admin/audit.csv',
+  '/admin/audit/verify',
+  '/admin/roles',
+  '/admin/roles/:id',
+  '/admin/roles/:id/history',
+  '/admin/ai',
+  '/admin/ai/status',
+  '/admin/ai/translate',
+  '/admin/ai/alt-text',
+  '/admin/integrations',
+  '/admin/integrations/:id',
+  '/admin/integrations/:id/app',
+  '/admin/integrations/:id/authorize',
+  '/admin/integrations/:id/callback',
+  '/admin/integrations/:id/consent',
+  '/admin/integrations/:id/lookup/:name',
+  '/admin/integrations/:id/pending/:pending',
+  '/admin/integrations/:id/connections',
+  '/admin/integrations/:id/connections/:connection',
+  '/admin/integrations/:id/connections/:connection/test',
+  '/admin/integrations/:id/webhook/:token',
+  '/admin/deliveries',
+  '/admin/deliveries/:kind',
+  '/admin/deliveries/:kind/retry',
+  '/admin/deliveries/:kind/:id',
+  '/admin/deliveries/:kind/:id/retry',
+  '/admin/jobs',
+  '/admin/jobs/run',
+  '/admin/jobs/:name',
+  '/admin/jobs/outbox/:id',
+  '/admin/jobs/scheduled/:id',
+  '/admin/jobs/tasks/retry-failed',
+  '/admin/jobs/tasks/:id/retry',
+  '/admin/jobs/tasks/:id/cancel',
+  '/admin/jobs/workflows/retry-failed',
+  '/admin/jobs/workflows/:id/retry',
+  '/admin/jobs/workflows/:id/cancel',
+  '/admin/ui/schema',
+  '/admin/ui/dashboard',
+  '/admin/ui/counts',
+  '/admin/ui/search',
+  '/admin/ui/scheduled',
+  '/admin/ui/bulk',
+  '/admin/ui/sso',
+  '/admin/ui/block-summaries',
+  '/admin/ui/media-usage',
+  '/admin/ui/modules/:name',
+  '/admin/ui/css/:file',
+  '/admin/ui/total/:collection',
+  '/admin/ui/owned/:collection',
+  '/admin/ui/access/:collection/:id',
+  '/admin/ui/views/:collection',
+  '/admin/ui/views/:collection/default',
+  '/admin/ui/views/:collection/:id',
+  '/media/file/:name',
+  '/media/private/:name',
+  '/media/uploads',
+  '/media/uploads/complete',
+  '/globals/:global',
+  ...['', '/:id', '/:id/restore'].map((rest) => `/globals/:global/versions${rest}`),
+  '/globals/:global/schedule',
+  '/globals/:global/schedule/:id',
+  ...['compute', 'preview', 'unpublish', 'discard-draft'].map((a) => `/globals/:global/${a}`),
+  '/:collection',
+  '/:collection/:id',
+  '/:collection/export.csv',
+  '/:collection/compute',
+  '/:collection/preview',
+  '/:collection/bulk',
+  '/:collection/bulk/:id',
+  '/:collection/bulk/:id/cancel',
+  '/:collection/actions/:name',
+  '/:collection/list-actions/:name',
+  '/:collection/:id/transitions',
+  '/:collection/:id/transitions/:name',
+  '/:collection/:id/actions/:name',
+  '/:collection/:id/password-link',
+  ...['', '/:id', '/:id/restore'].map((rest) => `/:collection/:id/versions${rest}`),
+  '/:collection/:id/schedule',
+  '/:collection/:id/schedule/:id',
+  ...['compute', 'preview', 'unpublish', 'discard-draft'].map((a) => `/:collection/:id/${a}`),
+]
+
+/** More fixed segments first: `/:collection/bulk` before `/:collection/:id`. */
+const ROUTES = BUILT_IN_ROUTES.map((route) => {
+  const parts = route.split('/').slice(1)
+  return { route, parts, fixed: parts.filter((p) => !p.startsWith(':')).length }
+}).sort((a, b) => b.fixed - a.fixed)
+
+/** What `:collection` and `:global` may be: the config's slugs. */
+export interface RouteSlugs {
+  readonly collections: readonly { readonly slug: string }[]
+  readonly globals: readonly { readonly slug: string }[]
+}
+
+/**
+ * The built-in route of a path under the API (its decoded segments) as a template, e.g.
+ * `/:collection/:id`; `undefined` when none has it. Spans and metrics then have a few names, and
+ * never a value from the path: no ids or emails, and no new series for each made-up URL.
+ */
+export function routeOf(segments: readonly string[], slugs: RouteSlugs): string | undefined {
+  const fits = (part: string, segment: string) => {
+    if (part === ':collection')
+      return !INTERNAL_COLLECTIONS.has(segment) && slugs.collections.some((c) => c.slug === segment)
+    if (part === ':global') return slugs.globals.some((g) => g.slug === segment)
+    return part.startsWith(':') || part === segment
+  }
+  return ROUTES.find(
+    ({ parts }) =>
+      parts.length === segments.length && parts.every((part, i) => fits(part, segments[i] ?? '')),
+  )?.route
 }

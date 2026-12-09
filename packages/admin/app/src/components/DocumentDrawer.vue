@@ -172,12 +172,7 @@ async function refreshTranslations() {
       `/${props.slug}/${encodeURIComponent(String(props.id))}?depth=0&draft=true&locale=all`,
     )
     allLocales.value = all
-    untranslated.value = missingLocales(
-      collection?.fields ?? [],
-      all,
-      localization.locales,
-      localization.defaultLocale,
-    )
+    untranslated.value = missingLocales(collection?.fields ?? [], all, localization.locales)
   } catch {
     untranslated.value = []
   }

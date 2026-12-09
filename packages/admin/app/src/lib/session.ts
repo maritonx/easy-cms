@@ -111,7 +111,12 @@ export async function login(email: string, password: string): Promise<void> {
     email,
     password,
   })
-  if (result.user.member) throw new MemberAccountError()
+  if (result.user.member) {
+    // The login set the session cookie: end it, or the member stays signed in in this browser.
+    // `api` sends the CSRF header from the cookie the login set.
+    await api('POST', '/auth/logout').catch(() => {})
+    throw new MemberAccountError()
+  }
   await loadSession()
 }
 
@@ -120,10 +125,31 @@ export async function forgotPassword(email: string, locale: string): Promise<voi
   await api('POST', '/auth/forgot-password', { email, locale })
 }
 
+/** What a link from an email signed in: a site member stays on the site, out of the admin. */
+export interface LinkResult {
+  member: boolean
+}
+
 /** Sets the password from a link and signs in. */
-export async function resetPassword(token: string, password: string, locale: string) {
-  await api('POST', '/auth/reset-password', { token, password, locale })
+export async function resetPassword(
+  token: string,
+  password: string,
+  locale: string,
+): Promise<LinkResult> {
+  const result = await api<{ user: { member?: boolean } }>('POST', '/auth/reset-password', {
+    token,
+    password,
+    locale,
+  })
   await loadSession()
+  return { member: result.user.member === true }
+}
+
+/** Confirms a member's email from the sign-up link, and signs in. */
+export async function verifyEmail(token: string): Promise<LinkResult> {
+  const result = await api<{ user: { member?: boolean } }>('POST', '/auth/verify-email', { token })
+  await loadSession()
+  return { member: result.user.member === true }
 }
 
 export async function registerFirstUser(data: {

@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { AdminNavNode } from '@easy-cms/core'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { setLocale, setMessages, t } from '../app/src/lib/i18n'
@@ -36,7 +39,21 @@ describe('admin.messages', () => {
     expect(t('list.new', { label: 'Deal' })).toBe('New Deal')
     setLocale('th')
     expect(t('dashboard.subtitle')).not.toContain('เนื้อหา')
-    expect(t('list.new', { label: 'ดีล' })).toBe('เพิ่มดีล')
+    expect(t('list.new', { label: 'ดีล' })).toBe('เพิ่ม ดีล')
+  })
+
+  it('spaces a label from the Thai text around it', () => {
+    setLocale('th')
+    expect(t('list.new', { label: 'Post' })).toBe('เพิ่ม Post')
+    expect(t('list.search', { field: 'Title' })).toBe('ค้นหาจาก Title')
+    // No Thai text runs into a placeholder: labels are often English ("เพิ่มPost").
+    // A path, not a URL: this file runs in happy-dom, whose URL readFileSync refuses.
+    const source = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../app/src/lib/i18n.ts'),
+      'utf8',
+    )
+    const th = source.slice(source.indexOf('const th'))
+    expect(th.match(/^.*([\u0E00-\u0E7F]\{\w+\}|\{\w+\}[\u0E00-\u0E7F]).*$/gm)).toBeNull()
   })
 })
 

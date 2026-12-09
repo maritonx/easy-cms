@@ -36,17 +36,29 @@ easy-cms GET /api/cms/:collection        42 ms   (server)
 ```
 
 - **Requests:** `easy-cms <METHOD> <route>`, with the route as a template (`/api/cms/:collection/:id`),
-  `http.request.method`, `http.route` and `http.response.status_code`. When a framework already
-  traces the request (Next.js does), the span sits inside its span; with `easy-cms serve` it is the
-  server span itself. Health checks aren't traced.
+  `http.request.method`, `http.route` and `http.response.status_code`. For an
+  [endpoint](./plugins#endpoints) the route is its `path` (`/u/:name`); a request that no route
+  has (a 404) is `other`. When a framework already traces the request (Next.js does), the span sits
+  inside its span; with `easy-cms serve` it is the server span itself. Health checks aren't traced.
 - **Local API:** `easy-cms find posts`, `easy-cms update posts`, `easy-cms findGlobal site`… also
   when your own code calls the Local API inside a traced request.
 - **Database:** `db <call> <collection>`, with `db.system.name` (`postgresql`, `sqlite`),
   `db.operation.name` and `db.collection.name`. Easy CMS doesn't trace each SQL statement; the
   instrumentation for `pg` or libSQL can, if you need that.
 - **Background work:** `easy-cms jobs.run` for each run of the jobs, with `easy-cms job <name>` for
-  your [jobs](./jobs) and `easy-cms outbox <event> <collection>` for [outbox](./hooks#outbox)
-  entries inside.
+  your [jobs](./jobs) inside. An [outbox](./hooks#outbox) entry is
+  `easy-cms outbox <event> <collection>`. Right after a save it sits under `easy-cms outbox.run`,
+  which starts a trace of its own with a link to the save's span: the outbox goes on after the
+  response is sent. Retries sit under `easy-cms jobs.run`.
+
+Easy CMS's own attributes:
+
+| Attribute | On |
+|---|---|
+| `easy_cms.operation` | Local API calls: `find`, `create`, `updateGlobal`… |
+| `easy_cms.collection` | Local API calls and outbox entries: the collection's or the global's slug |
+| `easy_cms.job` | `easy-cms job <name>`: the job's name |
+| `easy_cms.event` | Outbox entries: `create`, `update`, `draft` or `delete` |
 
 Spans carry names, not values: collections, routes, operations, status codes and the kind of an
 error (`error.type`, e.g. `VALIDATION_ERROR`). Never the values of a `where`, documents, query

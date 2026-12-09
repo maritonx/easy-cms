@@ -196,6 +196,30 @@ describe('signing up', () => {
     const { url } = await linkTo('cat@example.com')
     expect(url?.startsWith('https://shop.example.com/account/reset?token=')).toBe(true)
   })
+
+  it('limits sign-ups per IP, saying so rather than failed logins', async () => {
+    const signUp = (n: number) =>
+      call('/auth/signup', {
+        method: 'POST',
+        body: { email: `many${n}@example.com`, password: 'many-password-1', token: oldToken() },
+        headers: { 'x-test-ip': '10.0.0.41' },
+      })
+    // `maxLoginAttempts` (5) sign-ups go through, successful ones counted too.
+    for (const n of [1, 2, 3, 4, 5]) expect((await signUp(n)).status).toBe(202)
+    const limited = await signUp(6)
+    expect(limited.status).toBe(429)
+    expect(limited.json.errors[0].message).toMatch(/^Too many sign-ups/)
+    // Logging in from that IP isn't affected.
+    expect(
+      (
+        await call('/auth/login', {
+          method: 'POST',
+          body: { email: 'admin@example.com', password: 'admin-password' },
+          headers: { 'x-test-ip': '10.0.0.41' },
+        })
+      ).status,
+    ).toBe(200)
+  })
 })
 
 describe('members', () => {

@@ -64,12 +64,16 @@ await fetch('/api/cms/auth/signup', {
    is signed up.
 2. The email's link opens `pages.verifyEmail` on the site with `?token=`. The page sends it to
    `POST /api/cms/auth/verify-email` (`{ token }`), which confirms the email and signs in.
-3. Without `verifyEmail`, signing up signs in at once (`201` with the session).
+3. Without `verifyEmail`, signing up signs in at once (`200` with the session, like logging in).
 
 Spam protection is the same as the [form builder's](./forms): the token (sent too quickly or
 a day later is refused), a hidden field bots fill in (`website`), sign-ups per IP, and Cloudflare
 Turnstile with `signUp.turnstile: { siteKey, secretKey }`. The token's request also says
 `turnstile` (the site key, or `null`).
+
+Each IP may sign up `auth.maxLoginAttempts` times (5) within `auth.lockWindow` (15 minutes),
+successful sign-ups included; after that, sign-up answers `429` "Too many sign-ups from this
+address". Logging in from that IP isn't affected.
 
 Signing up needs [email](./email), and a site URL in production for the links: `admin.siteURL`
 as a full URL, or `serverURL`.
@@ -78,7 +82,16 @@ as a full URL, or `serverURL`.
 
 Members' "forgot password" links open `pages.resetPassword` on the site, which sends the token
 and the new password to `POST /api/cms/auth/reset-password`. Pages can be paths (on
-`admin.siteURL`, else `serverURL`) or full URLs. Without them, links open the admin's pages.
+`admin.siteURL`, else `serverURL`) or full URLs.
+
+Without them, links open the admin's pages, which keep members out of the admin:
+
+- `/admin/verify-email` confirms the email when the member presses **Confirm my email** (not on
+  opening, so a mail scanner that opens links doesn't use the link up). It then says the email is
+  confirmed and they are signed in on the website, with a link to `admin.siteURL` when it is set.
+  An expired or used link says so.
+- `/admin/reset-password` sets the new password, then says it changed and they are signed in on
+  the website.
 
 `emails.verifyEmail` changes the confirmation email's text, like `auth.emails`.
 
@@ -88,6 +101,10 @@ Members sign in like admins: `POST /api/cms/auth/login` sets the session cookie 
 `x-csrf-token` from `GET /api/cms/auth/me` with writes), or returns a token for
 `Authorization: Bearer`. The session's user has `member: true`. In server code,
 `cms.forRequest(request)` gives the user.
+
+Until the email is confirmed, login answers `401` "Confirm your email first", and the admin's
+login page says so too. A member who logs in on the admin's login page is signed out again and
+told the account is for the website.
 
 With the [multi-tenant plugin](./multi-tenant), members aren't in a tenant: they use the site
 of the request (its domain or header), so one account works on every tenant's site.

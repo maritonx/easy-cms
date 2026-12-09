@@ -624,14 +624,19 @@ export class EasyCMS<C extends Config = Config> {
       config.taskRetentionDays ?? DEFAULT_RETENTION_DAYS,
     ) as unknown as WorkflowsOfConfig<C>
     this.outbox = config.collections.some((c) => c.slug === OUTBOX)
-      ? new Outbox(db, logger, (entry, done, mark) =>
-          this.telemetry
-            ? this.telemetry.span(
-                `easy-cms outbox ${entry.event} ${entry.target}`,
-                { 'easy_cms.event': entry.event, 'easy_cms.collection': entry.target },
-                () => this.runOutbox(entry, done, mark),
-              )
-            : this.runOutbox(entry, done, mark),
+      ? new Outbox(
+          db,
+          logger,
+          (entry, done, mark) =>
+            this.telemetry
+              ? this.telemetry.span(
+                  `easy-cms outbox ${entry.event} ${entry.target}`,
+                  { 'easy_cms.event': entry.event, 'easy_cms.collection': entry.target },
+                  () => this.runOutbox(entry, done, mark),
+                )
+              : this.runOutbox(entry, done, mark),
+          // Kicked by a save, it runs on after the request's span ended: a trace of its own.
+          (run) => (this.telemetry ? this.telemetry.detached('easy-cms outbox.run', run) : run()),
         )
       : undefined
     this.realtime = config.collections.some((c) => c.slug === REALTIME_EVENTS)

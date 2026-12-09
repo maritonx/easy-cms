@@ -15,24 +15,45 @@ function isEmpty(field: AdminField, value: unknown): boolean {
 }
 
 /**
- * Locales a document still needs translating into: some localized field has a value in the
- * default locale but none in that locale. `doc` comes from `locale=all` (`{ th, en }` maps).
+ * Locales a document still needs translating into: some localized field has a value in another
+ * locale but none in that one. The default locale counts too: a document written only in Thai,
+ * on a site whose default is English, still needs English. `doc` comes from `locale=all`
+ * (`{ th, en }` maps).
  */
 export function missingLocales(
   fields: readonly AdminField[],
   doc: Data,
   locales: readonly string[],
-  defaultLocale: string,
 ): string[] {
   const localized = fields.filter((f) => f.localized)
-  return locales.filter(
-    (locale) =>
-      locale !== defaultLocale &&
-      localized.some((field) => {
-        const map = doc[field.name]
-        return isMap(map) && !isEmpty(field, map[defaultLocale]) && isEmpty(field, map[locale])
-      }),
+  return locales.filter((locale) =>
+    localized.some((field) => {
+      const map = doc[field.name]
+      return (
+        isMap(map) &&
+        isEmpty(field, map[locale]) &&
+        locales.some((other) => other !== locale && !isEmpty(field, map[other]))
+      )
+    }),
   )
+}
+
+/**
+ * The list's search on a field. A localized field matches in any locale, default first: rows show
+ * the first locale with a value (`inLocale`), and `where` has no fallback, so matching the
+ * default locale alone missed documents not written in it. Explicit `title.th` paths keep the
+ * server from localizing them, and each locale's column keeps its own index.
+ */
+export function searchWhere(
+  field: AdminField,
+  text: string,
+  localization: { locales: readonly string[]; defaultLocale: string } | null,
+): Record<string, unknown> {
+  if (!field.localized || !localization || localization.locales.length < 2)
+    return { [field.name]: { like: text } }
+  const { locales, defaultLocale } = localization
+  const order = [defaultLocale, ...locales.filter((l) => l !== defaultLocale)]
+  return { or: order.map((locale) => ({ [`${field.name}.${locale}`]: { like: text } })) }
 }
 
 /**

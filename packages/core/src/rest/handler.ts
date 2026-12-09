@@ -205,9 +205,38 @@ function respond(
   // Probes every few seconds would drown the traces too.
   const probe = !root && (path === '/healthz' || path === '/readyz')
   if (!cms.telemetry || probe) return run()
-  const route =
-    root || path === null ? routeOf(path, root) : `${cms.config.routes.api}${routeOf(path, root)}`
-  return cms.telemetry.request(request.method, route, run)
+  return cms.telemetry.request(request.method, routeName(cms, request.method, path, root), run)
+}
+
+/**
+ * The request's route for spans and metrics: the template of the endpoint (`/u/:name`) or
+ * built-in route (`/api/cms/:collection/:id`) it takes, else `other`. Never a value from the
+ * path: ids and emails stay out, and made-up URLs don't make new metric series.
+ */
+function routeName(cms: EasyCMS, method: string, path: string | null, root: boolean): string {
+  let segments: string[]
+  try {
+    if (path === null) return 'other'
+    segments = pathSegments(path)
+  } catch {
+    return 'other' // A malformed path: a 404.
+  }
+  // Picked as `customEndpoint` picks them; a path one has with other methods may be built in.
+  const endpoints = cms.config.endpoints
+    .filter((e) => !!e.root === root && matchPath(e.path, segments))
+    .sort((a, b) => fixedSegments(b) - fixedSegments(a))
+  const verb = method.toUpperCase()
+  const endpoint = endpoints.find((e) => {
+    const v = e.method.toUpperCase()
+    return v === verb || (v === 'GET' && verb === 'HEAD')
+  })
+  const template = (e: { path: string }) => `/${e.path.split('/').filter(Boolean).join('/')}`
+  const route = endpoint
+    ? template(endpoint)
+    : ((root ? undefined : routeOf(segments, cms.config)) ??
+      (endpoints[0] ? template(endpoints[0]) : undefined))
+  if (route === undefined) return 'other'
+  return root ? route : `${cms.config.routes.api}${route}`
 }
 
 /**

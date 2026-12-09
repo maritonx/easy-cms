@@ -149,6 +149,7 @@ describe('the data-ecms hooks in the guide (admin-theme.md)', () => {
       'setup',
       'forgot-password',
       'reset-password',
+      'verify-email',
     ])
     for (const view of views) expect(routes, `a route named ${view}`).toContain(view)
   })

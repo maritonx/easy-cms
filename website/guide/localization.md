@@ -72,8 +72,11 @@ fallback. Live preview follows the chosen language; `preview` receives it as `lo
 preview: ({ doc, locale }) => `/${locale}/posts/${doc.slug}`
 ```
 
-Lists show the default language, with a **Translations** column: a language counts as translated
-when every localized field filled in the default language is filled in it too.
+Lists show the default language, or the first language with a value, with a **Translations**
+column: a language still needs translating when a localized field has a value in another language
+but none in it. That includes the default language: a post written only in Thai, on a site whose
+default is English, lists English as not translated. The list's search finds a localized title in
+any language, so a post shown by its Thai title is found by that title.
 
 The admin's own interface language (English or Thai) is separate: each user switches it at the
 bottom of the menu or on their Account page.

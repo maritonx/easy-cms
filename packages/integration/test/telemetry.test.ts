@@ -6,6 +6,7 @@ import {
   defineConfig,
   jsonLogger,
 } from '@easy-cms/core'
+import { createRootEndpointHandler } from '@easy-cms/core/internal'
 import { metrics, SpanKind, trace } from '@opentelemetry/api'
 import {
   AggregationTemporality,
@@ -127,7 +128,8 @@ describe('telemetry (#179)', () => {
     })
     const finished = spans.getFinishedSpans()
     const outer = finished.find((s) => s.name === 'GET /api/cms/[...path]')
-    const inner = finished.find((s) => s.name.startsWith('easy-cms GET /api/cms/'))
+    // No route has the path: a name of its own, not the path's words.
+    const inner = finished.find((s) => s.name === 'easy-cms GET other')
     expect(inner?.kind).toBe(SpanKind.INTERNAL)
     expect(inner?.parentSpanContext?.spanId).toBe(outer?.spanContext().spanId)
     expect(inner?.attributes['http.response.status_code']).toBe(404)
@@ -195,6 +197,78 @@ describe('telemetry (#179)', () => {
     expect(spans.getFinishedSpans().map((s) => s.name)).toEqual(
       expect.arrayContaining(['easy-cms jobs.run', 'easy-cms job tick', 'easy-cms job boom']),
     )
+    await cms.destroy()
+  })
+
+  it('names routes by their templates, never by values from the path', async () => {
+    const cms = await open(
+      config({
+        endpoints: [
+          { path: '/u/:name', method: 'get', root: true, handler: () => ({ ok: true }) },
+          { path: '/reports/:id', method: 'get', handler: () => ({ ok: true }) },
+        ],
+      }),
+    )
+    const handle = createRestHandler(cms)
+    const root = createRootEndpointHandler(cms)
+    await root(new Request('http://cms.test/u/somchai@example.test'))
+    await handle(new Request(`${BASE}/reports/somchai`))
+    await handle(new Request(`${BASE}/posts/somchai`))
+    await handle(new Request(`${BASE}/opening-hours`))
+    await handle(new Request(`${BASE}/posts/1/opening-hours/x`))
+
+    const requests = spans.getFinishedSpans().filter((s) => s.name.startsWith('easy-cms GET'))
+    expect(requests.map((s) => [s.name, s.attributes['http.route']])).toEqual([
+      ['easy-cms GET /u/:name', '/u/:name'],
+      ['easy-cms GET /api/cms/reports/:id', '/api/cms/reports/:id'],
+      ['easy-cms GET /api/cms/:collection/:id', '/api/cms/:collection/:id'],
+      ['easy-cms GET other', 'other'],
+      ['easy-cms GET other', 'other'],
+    ])
+    const routes = (await points('http.server.request.duration')).map(
+      (p) => p.attributes['http.route'],
+    )
+    expect(JSON.stringify(routes)).not.toMatch(/somchai|opening-hours/)
+    await cms.destroy()
+  })
+
+  it("runs the outbox after a save in a trace of its own, linked to the save's", async () => {
+    const cms = await open(
+      config({
+        outbox: true,
+        collections: [
+          {
+            slug: 'posts',
+            fields: [{ name: 'title', type: 'text' }],
+            hooks: { afterChange: [() => {}] },
+          },
+        ],
+      }),
+    )
+    const tracer = trace.getTracer('framework')
+    await tracer.startActiveSpan('POST /api/cms/posts', async (request) => {
+      await cms.create('posts', { title: 'Hello' })
+      request.end()
+    })
+    await cms.flushOutbox()
+
+    const finished = spans.getFinishedSpans()
+    const create = finished.find((s) => s.name === 'easy-cms create posts')
+    const run = finished.find((s) => s.name === 'easy-cms outbox.run')
+    const entry = finished.find((s) => s.name === 'easy-cms outbox create posts')
+    expect(run?.parentSpanContext).toBeUndefined()
+    expect(run?.spanContext().traceId).not.toBe(create?.spanContext().traceId)
+    expect(run?.links.map((l) => l.context.spanId)).toEqual([create?.spanContext().spanId])
+    expect(entry?.parentSpanContext?.spanId).toBe(run?.spanContext().spanId)
+    expect(entry?.attributes).toEqual({
+      'easy_cms.event': 'create',
+      'easy_cms.collection': 'posts',
+    })
+    // Its database calls are in its trace too, not the request's.
+    const requestTrace = create?.spanContext().traceId
+    expect(
+      finished.filter((s) => s.spanContext().traceId === requestTrace && s.name.includes('outbox')),
+    ).toEqual([])
     await cms.destroy()
   })
 

@@ -16,7 +16,7 @@ import { ICON_NAMES } from '../app/src/lib/icons'
 import { menuOrder } from '../app/src/lib/menu'
 import { decodeText, parseCsv } from '../app/src/lib/text-preview'
 import { initials, textOn } from '../app/src/lib/theme'
-import { inLocale, missingLocales } from '../app/src/lib/translation'
+import { inLocale, missingLocales, searchWhere } from '../app/src/lib/translation'
 
 const fields: AdminField[] = [
   { name: 'title', type: 'text', required: true },
@@ -238,10 +238,36 @@ describe('translations', () => {
       body: { th: filled, en: empty, ja: null },
       slug: 'hi',
     }
-    expect(missingLocales(localizedFields, doc, ['th', 'en', 'ja'], 'th')).toEqual(['en', 'ja'])
-    // Fields empty in the default locale don't count.
+    expect(missingLocales(localizedFields, doc, ['th', 'en', 'ja'])).toEqual(['en', 'ja'])
+    // Fields empty in every locale don't count.
     const short = { title: { th: 'สวัสดี', en: 'Hello' }, body: { th: empty, en: null } }
-    expect(missingLocales(localizedFields, short, ['th', 'en'], 'th')).toEqual([])
+    expect(missingLocales(localizedFields, short, ['th', 'en'])).toEqual([])
+  })
+
+  it('counts the default locale as missing when only another has a value', () => {
+    // Written only in Thai, on a site whose default is English: English still needs it.
+    const thaiOnly = { title: { en: null, th: 'สวัสดี' }, body: { en: empty, th: filled } }
+    expect(missingLocales(localizedFields, thaiOnly, ['en', 'th'])).toEqual(['en'])
+    // A field filled only outside the default locale makes the default locale missing too.
+    const mixed = { title: { en: 'Hello', th: 'สวัสดี' }, body: { en: empty, th: filled } }
+    expect(missingLocales(localizedFields, mixed, ['en', 'th'])).toEqual(['en'])
+  })
+
+  it('searches a localized title in every locale, default first', () => {
+    const localization = { locales: ['th', 'en'], defaultLocale: 'en' }
+    expect(searchWhere(localizedFields[0] as AdminField, 'สวัส', localization)).toEqual({
+      or: [{ 'title.en': { like: 'สวัส' } }, { 'title.th': { like: 'สวัส' } }],
+    })
+    // Not localized, or one locale: the plain field.
+    const slug = localizedFields[2] as AdminField
+    expect(searchWhere(slug, 'hi', localization)).toEqual({ slug: { like: 'hi' } })
+    const one = { locales: ['th'], defaultLocale: 'th' }
+    expect(searchWhere(localizedFields[0] as AdminField, 'x', one)).toEqual({
+      title: { like: 'x' },
+    })
+    expect(searchWhere(localizedFields[0] as AdminField, 'x', null)).toEqual({
+      title: { like: 'x' },
+    })
   })
 
   it('shows a document in one locale', () => {
