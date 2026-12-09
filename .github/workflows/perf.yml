@@ -91,10 +91,13 @@ jobs:
           mkdir -p perf-data/pg perf-data/project
           # Parallel queries share memory through /dev/shm, 64 MB by default in Docker: at 1M rows
           # they ran out ("could not resize shared memory segment") and failed with 500s.
+          # pg_stat_statements says what each query costs inside Postgres, apart from the time a
+          # request waits for a connection in the pool. Its overhead is the same for base and head.
           docker run -d --name pg --shm-size=1g --user "$(id -u):$(id -g)" -v /etc/passwd:/etc/passwd:ro \
             -v "$PWD/perf-data/pg:/var/lib/postgresql/data" -p 5432:5432 \
             -e POSTGRES_USER=easycms -e POSTGRES_PASSWORD=easycms -e POSTGRES_DB=easycms \
-            postgres:17 -c shared_buffers=1GB -c effective_cache_size=4GB -c max_connections=200
+            postgres:17 -c shared_buffers=1GB -c effective_cache_size=4GB -c max_connections=200 \
+            -c shared_preload_libraries=pg_stat_statements
           for i in $(seq 1 60); do docker exec pg pg_isready -U easycms -h 127.0.0.1 && exit 0; sleep 2; done; exit 1
       - name: Seed
         run: pnpm --filter easy-cms-integration-tests perf:seed
@@ -112,6 +115,62 @@ jobs:
           mkdir -p perf-results
           docker start pg
           for i in $(seq 1 60); do docker exec pg pg_isready -U easycms -h 127.0.0.1 && break; sleep 2; done
+          sql() { docker exec -i pg psql -U easycms -d easycms -v ON_ERROR_STOP=1 -qAt "$@"; }
+          sql -c 'create extension if not exists pg_stat_statements'
+          # Statistics of one round: reset before it, saved after it (warm-up included).
+          pgss_reset() { sql -c 'select pg_stat_statements_reset()' > /dev/null; }
+          pgss_save() {
+            sql > "perf-results/pgss-$1.csv" <<'SQL'
+          copy (
+            select queryid, calls, round(total_exec_time::numeric, 1) as total_ms,
+              round(mean_exec_time::numeric, 2) as mean_ms, round(max_exec_time::numeric, 1) as max_ms,
+              round(stddev_exec_time::numeric, 2) as stddev_ms, rows, shared_blks_hit, shared_blks_read,
+              temp_blks_written, regexp_replace(query, '\s+', ' ', 'g') as query
+            from pg_stat_statements
+            where dbid = (select oid from pg_database where datname = current_database())
+              and query not like '%pg_stat_statements%' and query not like '%perf_pgss%'
+            order by total_exec_time desc
+            limit 100
+          ) to stdout with csv header
+          SQL
+          }
+          # Head, round 2: are queries slower per call under the editors, or do they only run often
+          # enough to keep the pool busy? Time in Postgres excludes the wait for a pool connection.
+          pgss_summary() {
+            sql -v seconds="$editors_seconds" -v pool=20 >> "$GITHUB_STEP_SUMMARY" <<'SQL'
+          with load as (
+            select queryid, calls, total_exec_time, mean_exec_time, query from perf_pgss_editors
+          ), alone as (
+            select queryid, mean_exec_time from pg_stat_statements
+            where dbid = (select oid from pg_database where datname = current_database())
+          ), top as (
+            select load.*, alone.mean_exec_time as alone_ms,
+              100 * load.total_exec_time / sum(load.total_exec_time) over () as share
+            from load left join alone using (queryid)
+            order by load.total_exec_time desc
+            limit 15
+          ), lines (n, line) as (
+            values
+              (1, '### Postgres per query, head round 2'),
+              (2, ''),
+              (3, format('Queries running in Postgres during the editors'' round: %s on average, of %s pool connections (%s s).',
+                round((select sum(total_exec_time) from load)::numeric / (:seconds * 1000), 1), :pool, :seconds)),
+              (4, ''),
+              (5, '| Share of time | Calls under load | Mean under load (ms) | Mean one kind at a time (ms) | Query |'),
+              (6, '|---:|---:|---:|---:|---|'),
+              (1000, ''),
+              (1001, 'All queries of each round: `pgss-*.csv` in the results.'),
+              (1002, '')
+            union all
+            select 6 + row_number() over (order by total_exec_time desc),
+              format('| %s%% | %s | %s | %s | `%s` |', round(share::numeric), calls,
+                round(mean_exec_time::numeric, 1), coalesce(round(alone_ms::numeric, 1)::text, '–'),
+                replace(substr(regexp_replace(query, '\s+', ' ', 'g'), 1, 140), '|', '\|'))
+            from top
+          )
+          select line from lines order by n;
+          SQL
+          }
           dir_of() { [ "$1" = base ] && echo "$GITHUB_WORKSPACE/../base" || echo "$GITHUB_WORKSPACE"; }
           slow_of() { [ "$1" = head ] && echo "${{ inputs.slowdown_queries || '0' }}" || echo 0; }
           serve() {
@@ -131,14 +190,29 @@ jobs:
           for side in base head head base; do
             n=$((n + 1))
             serve "$side"
+            pgss_reset
+            started=$(date +%s)
             (cd packages/integration && node perf/editors.ts "$GITHUB_WORKSPACE/perf-results/editors-$n-$side.json")
+            seconds=$(( $(date +%s) - started ))
+            pgss_save "editors-$n-$side"
+            # Kept for the summary below, to set beside the same queries one kind at a time.
+            if [ "$n" = 2 ]; then
+              editors_seconds=$seconds
+              sql -c 'drop table if exists perf_pgss_editors' \
+                -c "create table perf_pgss_editors as select * from pg_stat_statements
+                    where dbid = (select oid from pg_database where datname = current_database())
+                      and query not like '%pg_stat_statements%' and query not like '%perf_pgss%'"
+            fi
           done
           pkill -f 'easy-cms.js serve' || true
           n=0
           for side in base head head base; do
             n=$((n + 1))
+            pgss_reset
             (cd "$(dir_of "$side")/packages/integration" && PERF_SLOWDOWN_QUERIES=$(slow_of "$side") node load.ts "$PERF_DOCS" 10 20) \
               | tee "perf-results/scenarios-$n-$side.txt"
+            pgss_save "scenarios-$n-$side"
+            if [ "$n" = 2 ]; then pgss_summary || echo "No Postgres summary"; fi
           done
           # What earlier nights and the guide's medians read: the first head round.
           cp perf-results/editors-2-head.json perf-results/results.json
