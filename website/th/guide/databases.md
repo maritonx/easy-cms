@@ -68,7 +68,7 @@ Postgres ที่ออกวันที่ 12 กุมภาพันธ์ 
 | `statementTimeoutMs` | — | ยกเลิก statement ที่รันนานเกินนี้ ใช้หลัง PgBouncer ไม่ได้ (ดูข้างล่าง) |
 | `idleTimeoutMs` | — | ปิด connection ที่ว่างนานเท่านี้ |
 | `connectTimeoutMs` | `30000` | เลิกรอเปิด connection หลังจากนี้ |
-| `applicationName` | `easy-cms` | แสดงใน `pg_stat_activity` ใช้ `PGAPPNAME` ได้ด้วย |
+| `applicationName` | `easy-cms` | แสดงใน `pg_stat_activity` (`easy-cms-write` สำหรับ `writeConnections`) ใช้ `PGAPPNAME` ได้ด้วย |
 
 ตัวเลือกใน URL (`?prepare=false`) และตัวแปร `PG*` ยังใช้ได้ถ้าไม่ได้ตั้งตัวเลือกนั้น `statementTimeoutMs`
 ไม่มีค่าเริ่มต้น เพราะ migration และ backup อาจใช้เวลานาน และ `easy-cms migrate` กับ `easy-cms backup` อ่าน config เดียวกัน จึงควรเผื่อเวลาไว้
