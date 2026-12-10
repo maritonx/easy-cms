@@ -303,7 +303,10 @@ export class SearchIndex {
     private readonly collections: readonly CollectionConfig[],
     private readonly locales: readonly (string | null)[],
     private readonly logger: Logger,
-    /** The published document in a locale, read without access rules; `null` when there is none. */
+    /**
+     * The published document in a locale, read without access rules or fallback; `null` when
+     * there is none.
+     */
     private readonly read: (
       collection: string,
       id: string,
@@ -341,7 +344,8 @@ export class SearchIndex {
 
   /**
    * Indexes a document as it now is, or removes it when it isn't published (or is gone). Reading
-   * it again, rather than taking what a save had, makes running it twice or late harmless.
+   * it again, rather than taking what a save had, makes running it twice or late harmless. A
+   * locale without text of its own is indexed empty, replacing what it held before.
    */
   async sync(collection: string, id: ID): Promise<void> {
     const config = this.configOf(collection)

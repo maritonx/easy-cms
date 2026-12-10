@@ -1488,6 +1488,7 @@ async function route(
             cms,
             { user: ctx.user, context: ctx.context },
             ctx.url.searchParams.get('q') ?? '',
+            { locale: ctx.url.searchParams.get('locale') ?? undefined },
           ),
         },
       }

@@ -177,6 +177,102 @@ describe('search (#177)', () => {
     await cms.destroy()
   })
 
+  it("indexes each locale's own text, not the default locale's fallback", async () => {
+    const memory = memorySearch()
+    const cms = await open(
+      defineConfig({
+        secret: SECRET,
+        db: db(),
+        search: memory,
+        localization: { locales: ['th', 'en'], defaultLocale: 'th' },
+        collections: [
+          {
+            slug: 'posts',
+            search: { fields: ['title', 'body'] },
+            fields: [
+              { name: 'title', type: 'text', localized: true },
+              { name: 'body', type: 'textarea', localized: true },
+            ],
+          },
+        ],
+      }),
+    )
+    const thai = await cms.create('posts', { title: 'แมวน้ำ', body: 'สัตว์ทะเล' })
+    const half = await cms.create('posts', { title: 'นกเพนกวิน', body: 'ขั้วโลกใต้' })
+    await cms.update('posts', half.id, { title: 'Penguin' }, { locale: 'en' })
+    // Reads still fall back; the English index holds English only.
+    expect((await cms.findById('posts', thai.id, { locale: 'en' }))?.title).toBe('แมวน้ำ')
+    expect((await cms.search('แมว', { locale: 'en' })).hits).toEqual([])
+    expect((await cms.search('ขั้วโลก', { locale: 'en' })).hits).toEqual([])
+    expect(titles(await cms.search('penguin', { locale: 'en' }))).toEqual(['Penguin'])
+    expect(titles(await cms.search('แมว'))).toEqual(['แมวน้ำ'])
+
+    // An entry indexed with the fallback before the fix is replaced at the next save.
+    await memory.index([
+      { collection: 'posts', id: String(thai.id), locale: 'en', text: { title: 'แมวน้ำ' } },
+    ])
+    expect((await cms.search('แมว', { locale: 'en' })).hits).toHaveLength(1)
+    await cms.update('posts', thai.id, { body: 'สัตว์ทะเลขั้วโลก' })
+    expect((await cms.search('แมว', { locale: 'en' })).hits).toEqual([])
+
+    expect(await cms.reindexSearch()).toEqual([{ collection: 'posts', documents: 2 }])
+    expect((await cms.search('ขั้วโลก', { locale: 'en' })).hits).toEqual([])
+    expect(titles(await cms.search('ขั้วโลก')).sort()).toEqual(['นกเพนกวิน', 'แมวน้ำ'])
+    await cms.destroy()
+  })
+
+  it('finds localized titles in any locale in the command palette, shown as the list shows them', async () => {
+    const cms = await open(
+      defineConfig({
+        secret: SECRET,
+        db: db(),
+        search: memorySearch(),
+        localization: { locales: ['en', 'th'], defaultLocale: 'en' },
+        collections: [
+          {
+            slug: 'posts',
+            search: { fields: ['title', 'body'] },
+            fields: [
+              { name: 'title', type: 'text', localized: true },
+              { name: 'body', type: 'textarea', localized: true },
+            ],
+          },
+          { slug: 'pages', fields: [{ name: 'title', type: 'text' }] },
+        ],
+      }),
+    )
+    // Written in Thai only, on a site whose default is English.
+    await cms.create('posts', { title: 'แมวน้ำ', body: 'สัตว์ทะเล' }, { locale: 'th' })
+    const seal = await cms.create('posts', { title: 'Seal' })
+    await cms.update('posts', seal.id, { title: 'แมวน้ำสีเทา' }, { locale: 'th' })
+    await cms.create('pages', { title: 'หน้าแมว' })
+    await cms.create('users', { email: 'ad@x.co', password: 'password123', role: 'admin' })
+    const { token } = await cms.auth.login({ email: 'ad@x.co', password: 'password123' })
+    const handle = createRestHandler(cms)
+    const get = (path: string) =>
+      handle(
+        new Request(`http://cms.test/api/cms${path}`, {
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      )
+    const found = async (path: string) =>
+      ((await (await get(path)).json()) as { docs: { title: string }[] }).docs
+        .map((d) => d.title)
+        .sort()
+
+    const q = encodeURIComponent('แมว')
+    expect(await found(`/admin/ui/search?q=${q}`)).toEqual(['Seal', 'หน้าแมว', 'แมวน้ำ'])
+    expect(await found(`/admin/ui/search?q=${q}&locale=th`)).toEqual([
+      'หน้าแมว',
+      'แมวน้ำ',
+      'แมวน้ำสีเทา',
+    ])
+    // The body is only in the Thai index.
+    expect(await found(`/admin/ui/search?q=${encodeURIComponent('ทะเล')}`)).toEqual(['แมวน้ำ'])
+    expect((await get(`/admin/ui/search?q=${q}&locale=fr`)).status).toBe(400)
+    await cms.destroy()
+  })
+
   it('builds an in-memory index again when the CMS starts', async () => {
     const cwd = tempProject()
     const first = await open(config(), cwd)

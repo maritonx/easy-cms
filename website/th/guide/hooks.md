@@ -38,7 +38,7 @@ Hook รันโค้ดของคุณในจังหวะต่าง
 - `slug`: slug ของ collection (หรือ global) ใช้สะดวกเมื่อฟังก์ชันเดียวใช้กับหลายที่
 
 `operation` เป็น `'create'` หรือ `'update'` ตอน update `previousDoc` คือเอกสารก่อนแก้ และ `data`
-มีเฉพาะส่วนที่กำลังเปลี่ยน
+คือเอกสารทั้งฉบับที่จะบันทึก คือ `previousDoc` ที่รวมส่วนที่เปลี่ยนเข้าไปแล้ว
 
 global รองรับ `beforeValidate`, `beforeChange`, `afterChange` และ `afterRead`
 
@@ -111,7 +111,7 @@ import { richTextToPlainText } from '@easy-cms/richtext'
 beforeChange: [
   ({ data }) =>
     data.body === undefined
-      ? data // update ครั้งนี้ไม่ได้เปลี่ยน body
+      ? data // ยังไม่มี body ให้นับ
       : { ...data, readingTime: Math.ceil(richTextToPlainText(data.body).split(/\s+/).length / 200) },
 ],
 ```
@@ -159,7 +159,8 @@ afterRead: [({ doc }) => ({ ...doc, url: `/posts/${doc.slug}` })],
   ให้แก้ `data` ใน `beforeChange` แทน
 - **สิทธิ์:** การเรียก `cms` ใน hook ข้ามกฎสิทธิ์ (เป็นโค้ดฝั่ง server ที่เชื่อถือได้) ส่ง
   `{ user, overrideAccess: false }` เพื่อทำในนามผู้ใช้
-- **update บางส่วน:** ตอน update `data` มีเฉพาะ field ที่กำลังเปลี่ยน ค่าอื่นให้อ่านจาก `previousDoc`
+- **update บางส่วน:** ตอน update `data` เป็นเอกสารทั้งฉบับที่รวมแล้ว แม้ request จะส่งมา field เดียว
+  ถ้าอยากรู้ว่าอะไรเปลี่ยน ให้เทียบกับ `previousDoc`
 
 ## ขั้นต่อไป {#next-steps}
 

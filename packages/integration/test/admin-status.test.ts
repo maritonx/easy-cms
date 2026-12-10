@@ -53,6 +53,8 @@ describe('admin status', () => {
       email: 'console',
       plugins: [{ name: '@acme/stats', version: '1.2.0' }, {}],
       fieldTypes: [],
+      telemetry: false,
+      telemetrySdk: null,
     })
     expect(body.system.version).toMatch(/^\d+\.\d+\.\d+/)
     // Nothing wrong yet.
@@ -137,6 +139,27 @@ describe('admin status', () => {
     } finally {
       process.env.NODE_ENV = production
       await plain.destroy()
+    }
+  })
+
+  it('says when telemetry is on but no OpenTelemetry SDK takes it', async () => {
+    // No SDK in this file: @opentelemetry/api's no-ops send nothing anywhere.
+    const traced = await open(
+      defineConfig({ secret: SECRET, db: db(), telemetry: true, collections: [] }),
+    )
+    try {
+      await traced.create('users', { email: 'a@x.co', password: 'password123', role: 'admin' })
+      const { token } = await traced.auth.login({ email: 'a@x.co', password: 'password123' })
+      const response = await createRestHandler(traced)(
+        new Request('http://cms.test/api/cms/admin/status', {
+          headers: { authorization: `Bearer ${token}` },
+        }),
+      )
+      const body = (await response.json()) as AdminStatus
+      expect(body.system.telemetry).toBe(true)
+      expect(body.system.telemetrySdk).toEqual({ traces: false, metrics: false })
+    } finally {
+      await traced.destroy()
     }
   })
 })

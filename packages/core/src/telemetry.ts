@@ -42,6 +42,7 @@ const DB_CALLS = new Set([
  */
 export class Telemetry {
   private readonly tracer: Otel.Tracer | undefined
+  private readonly meter: Otel.Meter | undefined
   private readonly httpDuration: Otel.Histogram | undefined
   private readonly dbDuration: Otel.Histogram | undefined
   private readonly jobRuns: Otel.Counter | undefined
@@ -57,6 +58,7 @@ export class Telemetry {
     this.tracer = traces ? api.trace.getTracer('easy-cms', VERSION) : undefined
     if (metrics) {
       const meter = api.metrics.getMeter('easy-cms', VERSION)
+      this.meter = meter
       this.httpDuration = meter.createHistogram('http.server.request.duration', {
         unit: 's',
         description: 'Duration of API requests',
@@ -114,6 +116,27 @@ export class Telemetry {
       ])
     }
     return new Telemetry(api, traces, metrics)
+  }
+
+  /**
+   * For each signal that is on, whether an OpenTelemetry SDK takes it, as of now. Without one,
+   * `@opentelemetry/api` hands out no-ops and nothing is sent anywhere (the dashboard says so).
+   */
+  sdk(): { traces?: boolean; metrics?: boolean } {
+    const api = this.api
+    const sdk: { traces?: boolean; metrics?: boolean } = {}
+    if (this.tracer) {
+      // The global tracer provider is a proxy whose delegate stays the API's no-op until an SDK
+      // registers (`setGlobalTracerProvider`); tracers handed out before then follow it, so the
+      // SDK may start after us. A fresh proxy's delegate is that no-op.
+      const provider = api.trace.getTracerProvider() as { getDelegate?: () => unknown }
+      const delegate = provider.getDelegate?.() ?? provider
+      sdk.traces = delegate !== new api.ProxyTracerProvider().getDelegate()
+    }
+    // Meters aren't proxied: one got before an SDK registered stays a no-op for good, so the
+    // meter we got at load says it, not the global provider now.
+    if (this.meter) sdk.metrics = this.meter !== api.createNoopMeter()
+    return sdk
   }
 
   /** Runs `fn` in a span; with traces off, just runs it. Errors mark the span and go on. */

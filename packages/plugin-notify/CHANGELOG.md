@@ -1,5 +1,12 @@
 # @easy-cms/plugin-notify
 
+## 1.62.0
+
+### Patch Changes
+
+- Updated dependencies [8fdef6c]
+  - @easy-cms/core@1.62.0
+
 ## 1.61.6
 
 ### Patch Changes

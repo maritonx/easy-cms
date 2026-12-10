@@ -15,7 +15,13 @@ import StatusBadges from '../components/StatusBadges.vue'
 import ZoneNote from '../components/ZoneNote.vue'
 import { api, type Doc, type Paginated, toQuery } from '../lib/api'
 import { counts, countText, more, refreshCounts } from '../lib/counts'
-import { createReusableTemplate, dashboardBlocks, fieldText, statText } from '../lib/dashboard'
+import {
+  createReusableTemplate,
+  dashboardBlocks,
+  fieldText,
+  statText,
+  telemetryText,
+} from '../lib/dashboard'
 import { titleOf } from '../lib/fields'
 import { formatDate, label, locale, singularize, t } from '../lib/i18n'
 import { collectionIcon } from '../lib/icons'
@@ -328,7 +334,7 @@ const system = computed(() => {
             : s.email,
     // Older servers don't say.
     search: s.search === 'memory' ? t('status.searchMemory') : (s.search ?? null),
-    telemetry: s.telemetry === true,
+    telemetry: telemetryText(s),
     plugins: named,
     unnamed: s.plugins.length - named.length,
     fieldTypes: s.fieldTypes,
@@ -573,7 +579,10 @@ const time = (value: string) =>
           </template>
           <template v-if="system.telemetry">
             <dt>{{ t('status.telemetry') }}</dt>
-            <dd>{{ t('status.telemetryOn') }}</dd>
+            <dd :class="{ warn: system.telemetry.warn }">
+              <TriangleAlert v-if="system.telemetry.warn" :size="14" aria-hidden="true" />
+              {{ t(system.telemetry.key) }}
+            </dd>
           </template>
         </dl>
         <template v-if="system.plugins.length || system.unnamed">
@@ -1055,6 +1064,12 @@ const time = (value: string) =>
 }
 .system dd {
   margin: 0;
+}
+.system dd.warn {
+  color: var(--warning-text);
+}
+.system dd.warn svg {
+  vertical-align: -2px;
 }
 .system h3 {
   margin: 0.25rem 1.1rem 0.4rem;

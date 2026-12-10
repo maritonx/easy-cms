@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest'
-import { routeOf } from '../src/telemetry.js'
+import { createNoopMeter, metrics, type Tracer, trace } from '@opentelemetry/api'
+import { afterEach, describe, expect, it } from 'vitest'
+import { routeOf, Telemetry } from '../src/telemetry.js'
 
 // Routes in spans and metrics (#179): the built-in routes as templates, never values from a path.
 
@@ -36,5 +37,40 @@ describe('routeOf', () => {
     // Internal collections aren't served.
     expect(route('/sessions/1')).toBeUndefined()
     expect(route('')).toBeUndefined()
+  })
+})
+
+// Without an SDK, @opentelemetry/api hands out no-ops: the dashboard says so (Telemetry.sdk).
+describe('whether an OpenTelemetry SDK takes the telemetry', () => {
+  afterEach(() => {
+    trace.disable()
+    metrics.disable()
+  })
+  // Stand-ins for an SDK's providers: anything registered but the API's no-ops. No span is
+  // started here, so the tracer is never used.
+  const tracerProvider = { getTracer: () => ({}) as Tracer }
+  const meterProvider = { getMeter: () => Object.create(createNoopMeter()) }
+
+  it('says no for each signal while no SDK is registered', async () => {
+    const telemetry = await Telemetry.load(true)
+    expect(telemetry?.sdk()).toEqual({ traces: false, metrics: false })
+    const tracesOnly = await Telemetry.load({ metrics: false })
+    expect(tracesOnly?.sdk()).toEqual({ traces: false })
+  })
+
+  it('says yes once an SDK is registered, before or after the CMS starts', async () => {
+    metrics.setGlobalMeterProvider(meterProvider)
+    const telemetry = await Telemetry.load(true)
+    expect(telemetry?.sdk()).toEqual({ traces: false, metrics: true })
+    // Tracers handed out earlier follow the SDK, so it is checked as the status is read.
+    trace.setGlobalTracerProvider(tracerProvider)
+    expect(telemetry?.sdk()).toEqual({ traces: true, metrics: true })
+  })
+
+  it('says no for metrics when the SDK came after the CMS: its meter stays a no-op', async () => {
+    const telemetry = await Telemetry.load(true)
+    metrics.setGlobalMeterProvider(meterProvider)
+    trace.setGlobalTracerProvider(tracerProvider)
+    expect(telemetry?.sdk()).toEqual({ traces: true, metrics: false })
   })
 })

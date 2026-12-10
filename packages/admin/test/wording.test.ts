@@ -39,7 +39,7 @@ describe('admin.messages', () => {
     expect(t('list.new', { label: 'Deal' })).toBe('New Deal')
     setLocale('th')
     expect(t('dashboard.subtitle')).not.toContain('เนื้อหา')
-    expect(t('list.new', { label: 'ดีล' })).toBe('เพิ่ม ดีล')
+    expect(t('list.new', { label: 'ดีล' })).toBe('เพิ่มดีล')
   })
 
   it('spaces a label from the Thai text around it', () => {
@@ -54,6 +54,43 @@ describe('admin.messages', () => {
     )
     const th = source.slice(source.indexOf('const th'))
     expect(th.match(/^.*([\u0E00-\u0E7F]\{\w+\}|\{\w+\}[\u0E00-\u0E7F]).*$/gm)).toBeNull()
+  })
+
+  it('drops the space between a Thai label and the Thai text around it', () => {
+    setLocale('th')
+    // Thai puts no space between Thai words: before a label…
+    expect(t('list.new', { label: 'ดีล' })).toBe('เพิ่มดีล')
+    expect(t('list.search', { field: 'ชื่อเรื่อง' })).toBe('ค้นหาจากชื่อเรื่อง')
+    expect(t('list.new', { label: 'Post' })).toBe('เพิ่ม Post')
+    // …and after one.
+    expect(t('bulk.deleteDone', { label: 'ดีล 3 รายการ' })).toBe('ลบดีล 3 รายการแล้ว')
+    expect(t('bulk.deleteDone', { label: 'deal' })).toBe('ลบ deal แล้ว')
+    // A label that starts in Thai and ends in English, or the other way round.
+    expect(t('bulk.deleteDone', { label: 'ดีล CRM' })).toBe('ลบดีล CRM แล้ว')
+    expect(t('bulk.deleteDone', { label: 'CRM ดีล' })).toBe('ลบ CRM ดีลแล้ว')
+    expect(t('jobs.changedBy', { by: 'สมชาย', at: '9 ธ.ค. 2569' })).toBe(
+      'สมชายเปลี่ยนเมื่อ 9 ธ.ค. 2569',
+    )
+    // Between two placeholders, both sides are values.
+    setMessages({ th: { 'dashboard.editedAt': '{label} {date}' } })
+    expect(t('dashboard.editedAt', { label: 'ดีล', date: 'ใหม่' })).toBe('ดีลใหม่')
+    expect(t('dashboard.editedAt', { label: 'ดีล', date: 'Q4' })).toBe('ดีล Q4')
+  })
+
+  it('keeps the space next to numbers and code in Thai, and in other languages', () => {
+    setLocale('th')
+    expect(t('list.count', { count: 3 })).toBe('3 รายการ')
+    expect(t('list.count', { count: '๓' })).toBe('๓ รายการ')
+    expect(t('nav.attention', { n: 2 })).toBe('มี 2 รายการที่ต้องจัดการ')
+    expect(t('ai.featuresOn', { on: 1, all: 4 })).toBe('เปิด 1/4 ฟีเจอร์')
+    // A placeholder left unfilled stays as it is.
+    expect(t('list.new')).toBe('เพิ่ม {label}')
+    // The config's own Thai texts follow the same rule.
+    setMessages({ th: { 'list.new': 'สร้าง {label} ใหม่' } })
+    expect(t('list.new', { label: 'ดีล' })).toBe('สร้างดีลใหม่')
+    setLocale('en')
+    setMessages({ en: { 'list.new': 'สร้าง {label} ใหม่' } })
+    expect(t('list.new', { label: 'ดีล' })).toBe('สร้าง ดีล ใหม่')
   })
 })
 

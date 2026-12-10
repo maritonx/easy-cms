@@ -40,7 +40,8 @@ Every hook also gets:
 - `slug`: the collection's (or global's) slug, handy when one function serves several.
 
 `operation` is `'create'` or `'update'`. On an update, `previousDoc` is the document before the
-change, and `data` holds only what is being changed.
+change, and `data` is the whole document as it will be saved: `previousDoc` with the changes
+merged in.
 
 Globals support `beforeValidate`, `beforeChange`, `afterChange` and `afterRead`.
 
@@ -122,7 +123,7 @@ import { richTextToPlainText } from '@easy-cms/richtext'
 beforeChange: [
   ({ data }) =>
     data.body === undefined
-      ? data // not changing on this update
+      ? data // no body to measure yet
       : { ...data, readingTime: Math.ceil(richTextToPlainText(data.body).split(/\s+/).length / 200) },
 ],
 ```
@@ -172,8 +173,8 @@ afterRead: [({ doc }) => ({ ...doc, url: `/posts/${doc.slug}` })],
   hooks again. Change `data` in `beforeChange` instead.
 - **Access:** `cms` calls inside hooks skip access rules (trusted server code). Pass
   `{ user, overrideAccess: false }` to act as the user.
-- **Partial updates:** on an update, `data` has only the fields being changed; read the rest
-  from `previousDoc`.
+- **Partial updates:** on an update, `data` is the whole merged document, even when the request
+  sent one field. To see what changed, compare it with `previousDoc`.
 
 ## Next steps
 

@@ -45,8 +45,10 @@ const { hits, total } = await cms.search('น้ำท่วม', { limit: 10 })
 - **Published documents only.** With [drafts](./drafts), a draft isn't indexed, and a draft saved
   on a published document leaves the published version in the index until it is published.
   Unpublishing or deleting a document takes it out.
-- With [localization](./localization), each locale is indexed on its own; searches look in one
-  locale (the default unless `locale` is given).
+- With [localization](./localization), each locale is indexed on its own, with its own values
+  only: the default locale's text that fills an empty value on reads isn't indexed for it, so a
+  post written only in Thai isn't found by an English search. Searches look in one locale (the
+  default unless `locale` is given).
 
 The configuration is checked at startup: a field that doesn't exist or holds no text, or `search`
 on a collection without an adapter, stops it with the reason.
@@ -74,7 +76,8 @@ GET /api/cms/search?q=coffee&collections=posts,pages&limit=5
 ```
 
 The admin's command palette (<kbd>⌘K</kbd> or <kbd>Ctrl K</kbd>) lists the index's matches
-first, then documents whose title matches, drafts included.
+first, then documents whose title matches, drafts included. With localization it looks in every
+locale's index and every locale's title.
 
 ## Keeping the index current
 
@@ -89,6 +92,11 @@ update is harmless.
 
 `easy-cms search:reindex [collection]` (or `cms.reindexSearch()`) builds the index again from the
 database: after adding `search` to a collection, changing its fields, or to repair it.
+
+Indexes built with Easy CMS 1.61.6 or earlier hold the default locale's text for locales that
+had no value of their own. A document is indexed correctly again when it is next saved; run
+`easy-cms search:reindex` to fix every document at once. `memorySearch()` is rebuilt at each start,
+so it needs nothing.
 
 ## `memorySearch()`
 
