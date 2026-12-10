@@ -12,6 +12,7 @@ import type {
   RequestContext,
 } from '@easy-cms/core'
 import { hmac, rateKeys } from '@easy-cms/core/internal'
+import { csvOf, ReportError, reportOf, reportQuery, sums } from './report.js'
 
 /** Daily counts per document and locale, and one all-time row each (`day` = `*`). */
 export const VIEWS = 'analytics-views'
@@ -22,7 +23,7 @@ export const SALTS = 'analytics-salts'
 /** The field of the document's all-time views, kept up to date by the job. */
 export const FIELD = 'views'
 /** The all-time row's `day`. */
-const ALL = '*'
+export const ALL = '*'
 /** The same visitor opening the same document again within this time is one view. */
 export const REPEAT = 30 * 60_000
 
@@ -94,7 +95,7 @@ export function timeZoneOf(options: ViewsOptions): string {
   return zone
 }
 
-const ID = /^[A-Za-z0-9_-]{1,64}$/
+export const ID = /^[A-Za-z0-9_-]{1,64}$/
 
 type Row = Record<string, unknown> & { id: string | number }
 
@@ -474,6 +475,7 @@ export async function statsOf(args: {
   const views = new Array<number>(days).fill(0)
   const uniques = new Array<number>(days).fill(0)
   const since = dates[0] as string
+  const until = dates[dates.length - 1] as string
   const readAs = { depth: 0, overrideAccess: false, user, context }
 
   if (args.collection !== undefined && args.id !== undefined) {
@@ -483,53 +485,34 @@ export async function statsOf(args: {
       .catch(() => null)
     if (!doc) return null
     const locales: Record<string, number> = {}
-    for (let page = 1; ; page++) {
-      const result = await cms.db.find({
-        collection: VIEWS,
-        where: {
-          and: [
-            { collection: { equals: args.collection } },
-            { doc: { equals: args.id } },
-            { day: { gte: since } },
-          ],
-        },
-        sort: ['id'],
-        limit: 500,
-        page,
-      })
-      for (const row of result.docs as Row[]) {
-        const i = index.get(String(row.day))
-        if (i === undefined) continue
-        views[i] = (views[i] ?? 0) + Number(row.views ?? 0)
-        uniques[i] = (uniques[i] ?? 0) + Number(row.uniques ?? 0)
-        const locale = String(row.locale ?? '')
-        if (locale) locales[locale] = (locales[locale] ?? 0) + Number(row.views ?? 0)
-      }
-      if (result.docs.length < 500) break
+    const rows = await sums(cms, {
+      collections: [args.collection],
+      docs: [args.id],
+      from: since,
+      to: until,
+      by: ['day', 'locale'],
+    })
+    for (const row of rows) {
+      const i = index.get(row.day ?? '')
+      if (i === undefined) continue
+      views[i] = (views[i] ?? 0) + row.views
+      uniques[i] = (uniques[i] ?? 0) + row.uniques
+      if (row.locale) locales[row.locale] = (locales[row.locale] ?? 0) + row.views
     }
     const total = (await totalsOf(cms, args.collection, [args.id])).get(args.id) ?? 0
     return { days, timeZone, dates, views, uniques, total, locales, ipUnknown: args.ipUnknown }
   }
 
-  const perDoc = new Map<string, number>()
-  for (let page = 1; ; page++) {
-    const result = await cms.db.find({
-      collection: VIEWS,
-      where: { day: { gte: since } },
-      sort: ['id'],
-      limit: 500,
-      page,
-    })
-    for (const row of result.docs as Row[]) {
-      const i = index.get(String(row.day))
-      if (i === undefined || !enabled.has(String(row.collection))) continue
-      views[i] = (views[i] ?? 0) + Number(row.views ?? 0)
-      uniques[i] = (uniques[i] ?? 0) + Number(row.uniques ?? 0)
-      const key = `${String(row.collection)}:${String(row.doc)}`
-      perDoc.set(key, (perDoc.get(key) ?? 0) + Number(row.views ?? 0))
-    }
-    if (result.docs.length < 500) break
+  const scope = { collections: [...enabled], from: since, to: until }
+  for (const row of await sums(cms, { ...scope, by: ['day'] })) {
+    const i = index.get(row.day ?? '')
+    if (i === undefined) continue
+    views[i] = (views[i] ?? 0) + row.views
+    uniques[i] = (uniques[i] ?? 0) + row.uniques
   }
+  const perDoc = new Map<string, number>()
+  for (const row of await sums(cms, { ...scope, by: ['collection', 'doc'] }))
+    if (row.views) perDoc.set(`${row.collection}:${row.doc}`, row.views)
   // The five most viewed that this user may read, with their titles.
   const top: { collection: string; id: string; title: string; views: number }[] = []
   for (const [key, n] of [...perDoc].sort((a, b) => b[1] - a[1])) {
@@ -650,7 +633,73 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
     },
   }
 
-  return [beacon, numbers, stats]
+  /** The admin's Analytics page (ADR-0080): its numbers, and the same as CSV. */
+  const reportContext = async (
+    user: AuthUser | null,
+    cms: EasyCMS,
+    context: RequestContext,
+  ): Promise<Response | Parameters<typeof csvOf>[0]> => {
+    if (!user)
+      return Response.json({ errors: [{ message: 'Log in to see views' }] }, { status: 401 })
+    if (!mayView(user, options))
+      return Response.json({ errors: [{ message: 'Not allowed' }] }, { status: 403 })
+    return {
+      cms,
+      config,
+      user,
+      context,
+      enabled: counter.enabled,
+      timeZone: timeZoneOf(options),
+      at: now(),
+    }
+  }
+  const failed = (error: unknown) => {
+    if (error instanceof ReportError)
+      return Response.json({ errors: [{ message: error.message }] }, { status: error.status })
+    throw error
+  }
+
+  const report: Endpoint = {
+    path: '/analytics/views/report.json',
+    method: 'get',
+    handler: async ({ url, user, cms, context }) => {
+      const c = await reportContext(user, cms, context)
+      if (c instanceof Response) return c
+      try {
+        const result = await reportOf(
+          { ...c, ipUnknown: counter.ipUnknown() },
+          reportQuery(url.searchParams),
+        )
+        return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) {
+        return failed(error)
+      }
+    },
+  }
+
+  const csv: Endpoint = {
+    path: '/analytics/views/export.csv',
+    method: 'get',
+    handler: async ({ url, user, cms, context }) => {
+      const c = await reportContext(user, cms, context)
+      if (c instanceof Response) return c
+      const kind = url.searchParams.get('kind') === 'daily' ? 'daily' : 'summary'
+      try {
+        const { name, body } = await csvOf(c, reportQuery(url.searchParams), kind)
+        return new Response(body, {
+          headers: {
+            'content-type': 'text/csv; charset=utf-8',
+            'content-disposition': `attachment; filename="${name}"`,
+            'cache-control': 'no-store',
+          },
+        })
+      } catch (error) {
+        return failed(error)
+      }
+    },
+  }
+
+  return [beacon, numbers, stats, report, csv]
 }
 
 /** `1234` → `1.2K` (or `1.2 พัน` in Thai): for a page that shows a document's views. */

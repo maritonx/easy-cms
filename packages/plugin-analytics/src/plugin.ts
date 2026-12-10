@@ -15,6 +15,7 @@ import {
   versionOf,
 } from './shared.js'
 import {
+  mayView,
   SALTS,
   saltsCollection,
   timeZoneOf,
@@ -79,6 +80,7 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
     const locales = config.localization ? config.localization.locales.map(codeOf) : []
     const l = locales.length > 0 ? { localized: true } : {}
     const adminPath = `/${(config.admin?.path ?? '/admin').replace(/^\/+|\/+$/g, '')}`
+    const apiPath = (config.routes?.api ?? '/api/cms').replace(/\/+$/, '')
     if (views) timeZoneOf(views)
     for (const slug of views?.collections ?? []) {
       const collection = config.collections?.find((c) => c.slug === slug)
@@ -325,6 +327,24 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
             admin: {
               ...config.admin,
               modules: [...new Set([...(config.admin?.modules ?? []), ADMIN_MODULE])],
+              // The menu's Analytics group, for the page of views and reports to come (ADR-0080).
+              nav: (config.admin?.nav ?? []).some((g) => g.id === 'analytics')
+                ? (config.admin?.nav ?? [])
+                : [
+                    ...(config.admin?.nav ?? []),
+                    { id: 'analytics', label: 'Analytics', icon: 'chart-line', order: 300 },
+                  ],
+              pages: [
+                ...(config.admin?.pages ?? []),
+                {
+                  path: 'analytics',
+                  label: { en: 'Views', th: 'ยอดอ่าน' },
+                  icon: 'chart-line',
+                  group: 'analytics',
+                  component: { tag: 'ecms-analytics-page', props: { adminPath, apiPath } },
+                  access: ({ user }) => mayView(user, views),
+                },
+              ],
               dashboard: [
                 ...(config.admin?.dashboard ?? []),
                 {

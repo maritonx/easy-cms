@@ -207,8 +207,9 @@ analyticsPlugin({
 
 Each collection you name gets a read-only `views` field: a column in the admin's list, and in the
 edit page's side column the document's views with a chart of the last 30 days. The dashboard gets
-a **Views** panel with the week's views and the most read documents. Run `easy-cms migrate:create`
-and `easy-cms migrate`: the plugin adds three hidden collections and the field.
+a **Views** panel with the week's views and the most read documents, and the menu an **Analytics**
+group with the [Views page](#views-page). Run `easy-cms migrate:create` and `easy-cms migrate`: the
+plugin adds three hidden collections and the field.
 
 Then say which document a page shows. With `<EasyAnalytics />` in the root layout, in Next.js:
 
@@ -284,6 +285,24 @@ a new post doesn't show "3 views".
 
 Set `timeZone` before the first views. Days already counted keep their old start, so after a change
 the days around it are cut at different hours.
+
+### The Views page {#views-page}
+
+**Analytics → Views** in the admin (`<admin>/p/analytics`) shows the whole site:
+
+- The views, unique visitors and documents viewed in the last 7, 30 or 90 days, between two dates,
+  or since the first view, each compared with the same number of days before.
+- A chart of views and unique visitors per day (per week past 120 days), with the days before as a
+  dashed line.
+- Every document viewed in the range, 50 to a page, sortable, with its views per language and a
+  small trend line. A deleted document keeps its views and shows its ID.
+- Filters for collection and language, and **Export CSV**: one line per document, or one per
+  document, day and language for a spreadsheet.
+
+The range and filters are in the page's address, so a link opens the same view. The same numbers
+come from `GET <api>/analytics/views/report.json` and `GET <api>/analytics/views/export.csv`, for the
+roles in `roles`. The sums are made by the database (SQLite or Postgres); a database adapter without
+raw SQL is read row by row instead.
 
 ## Content Security Policy {#csp}
 
