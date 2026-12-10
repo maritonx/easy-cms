@@ -16,12 +16,12 @@ import {
 } from './shared.js'
 import {
   mayView,
+  readingOf,
   SALTS,
   saltsCollection,
   timeZoneOf,
   VIEWS,
   VISITORS,
-  readingOf,
   type ViewsOptions,
   viewsCollection,
   viewsEndpoints,
