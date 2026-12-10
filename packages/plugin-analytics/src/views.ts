@@ -1,0 +1,612 @@
+// Views of the site's documents, counted by the CMS itself (ADR-0079): no cookie, no IP kept, so
+// no consent to ask. A page names the document it shows; `analytics.js` sends a beacon; the
+// counts are kept per document, locale and day.
+import type {
+  AuthUser,
+  CollectionConfig,
+  Config,
+  EasyCMS,
+  Endpoint,
+  Field,
+  JobConfig,
+  RequestContext,
+} from '@easy-cms/core'
+import { hmac, rateKeys } from '@easy-cms/core/internal'
+
+/** Daily counts per document and locale, and one all-time row each (`day` = `*`). */
+export const VIEWS = 'analytics-views'
+/** Who was counted today: a hash per visitor and document, gone the next day. */
+export const VISITORS = 'analytics-visitors'
+/** The day's random salt of the visitor hash, gone the next day. */
+export const SALTS = 'analytics-salts'
+/** The field of the document's all-time views, kept up to date by the job. */
+export const FIELD = 'views'
+/** The all-time row's `day`. */
+const ALL = '*'
+/** The same visitor opening the same document again within this time is one view. */
+export const REPEAT = 30 * 60_000
+
+export interface ViewsOptions {
+  /** The collections whose documents are counted; each gets a read-only `views` field. */
+  readonly collections: readonly string[]
+  /**
+   * Below this many views, `GET <api>/analytics/views` answers `null`, so a page can hide a
+   * small number. Default 0.
+   */
+  readonly publicMin?: number
+  /** Who sees the numbers in the admin. Default: every admin user who may read the collection. */
+  readonly roles?: readonly string[]
+  /**
+   * Views a visitor's IP may send per `window` seconds. Default 60 a minute; `false`: no limit.
+   */
+  readonly rateLimit?: { readonly max?: number; readonly window?: number } | false
+}
+
+const nobody = () => false
+
+/** Crawlers, previews and tools that say who they are. Pages need JavaScript anyway. */
+const BOT =
+  /bot|crawl|spider|slurp|archiv|facebookexternalhit|embedly|quora link|whatsapp|telegram|discord|preview|headless|lighthouse|pagespeed|gtmetrix|pingdom|uptime|monitor|curl|wget|python|httpclient|okhttp|go-http|java\/|node-fetch|axios|postman|insomnia|phantom|selenium|puppeteer|playwright/i
+
+export const isBot = (userAgent: string | null) => !userAgent || BOT.test(userAgent)
+
+/** `YYYY-MM-DD` in UTC. */
+export const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10)
+
+const ID = /^[A-Za-z0-9_-]{1,64}$/
+
+type Row = Record<string, unknown> & { id: string | number }
+
+export const viewsCollection: CollectionConfig = {
+  slug: VIEWS,
+  labels: { singular: 'Content view count', plural: 'Content view counts' },
+  access: { read: nobody, create: nobody, update: nobody, delete: nobody },
+  fields: [
+    // `<collection>:<doc>:<locale>:<day>`, one row each.
+    { name: 'key', type: 'text', required: true, unique: true },
+    { name: 'collection', type: 'text', required: true, index: true },
+    { name: 'doc', type: 'text', required: true, index: true },
+    { name: 'locale', type: 'text' },
+    { name: 'day', type: 'text', required: true, index: true },
+    { name: 'views', type: 'number' },
+    { name: 'uniques', type: 'number' },
+  ],
+}
+
+export const visitorsCollection: CollectionConfig = {
+  slug: VISITORS,
+  labels: { singular: 'Content visitor', plural: 'Content visitors' },
+  access: { read: nobody, create: nobody, update: nobody, delete: nobody },
+  fields: [
+    { name: 'key', type: 'text', required: true, unique: true },
+    { name: 'day', type: 'text', required: true, index: true },
+    { name: 'lastAt', type: 'text', required: true },
+  ],
+}
+
+export const saltsCollection: CollectionConfig = {
+  slug: SALTS,
+  labels: { singular: 'Content view salt', plural: 'Content view salts' },
+  access: { read: nobody, create: nobody, update: nobody, delete: nobody },
+  fields: [
+    { name: 'day', type: 'text', required: true, unique: true },
+    { name: 'salt', type: 'text', required: true },
+  ],
+}
+
+/** The read-only field of each counted collection: in the side column, with its chart. */
+export function viewsField(collection: string, adminPath: string): Field {
+  return {
+    name: FIELD,
+    type: 'number',
+    defaultValue: 0,
+    index: true,
+    label: { en: 'Views', th: 'ยอดอ่าน' },
+    // Only the job writes it, below the API.
+    access: { create: nobody, update: nobody },
+    admin: {
+      position: 'sidebar',
+      column: true,
+      component: { tag: 'ecms-views-panel', props: { collection, adminPath } },
+    },
+  }
+}
+
+const now = () => Date.now()
+
+/** Creates a row, or finds the one another request just created (unique `key`). */
+async function findOrCreate(
+  cms: EasyCMS,
+  collection: string,
+  key: { name: string; value: string },
+  data: Record<string, unknown>,
+): Promise<{ row: Row; created: boolean }> {
+  const find = async () =>
+    (
+      await cms.db.find({
+        collection,
+        where: { [key.name]: { equals: key.value } },
+        sort: ['id'],
+        limit: 1,
+        page: 1,
+      })
+    ).docs[0] as Row | undefined
+  const found = await find()
+  if (found) return { row: found, created: false }
+  const at = new Date().toISOString()
+  try {
+    const row = (await cms.db.create({
+      collection,
+      data: { [key.name]: key.value, ...data, createdAt: at, updatedAt: at },
+    })) as Row
+    return { row, created: true }
+  } catch (error) {
+    const again = await find()
+    if (again) return { row: again, created: false }
+    throw error
+  }
+}
+
+/** Counting, behind the public endpoints. */
+export function createCounter(config: Config, options: ViewsOptions) {
+  const enabled = new Set(options.collections)
+  const locales = config.localization
+    ? config.localization.locales.map((l) =>
+        typeof l === 'string' ? l : (l as { code: string }).code,
+      )
+    : []
+  const rate =
+    options.rateLimit === false ? null : { max: 60, window: 60, ...(options.rateLimit ?? {}) }
+  const secret = config.secret
+
+  // Per process (a little looser with several servers), keyed by a hash: no IP is kept.
+  let hits = new Map<string, number>()
+  let window = ''
+  const limit = (ip: string, at: number) => {
+    if (!rate) return false
+    const current = String(Math.floor(at / (rate.window * 1000)))
+    if (current !== window) {
+      window = current
+      hits = new Map()
+    }
+    const key = rateKeys(secret, `easy-view-rate:${ip}`, rate.window, at).current
+    const n = (hits.get(key) ?? 0) + 1
+    hits.set(key, n)
+    return n > rate.max
+  }
+
+  // Documents a visitor may read, remembered a few minutes: a view of a draft isn't counted.
+  const readable = new Map<string, { ok: boolean; until: number }>()
+  const canRead = async (
+    cms: EasyCMS,
+    collection: string,
+    id: string,
+    context: RequestContext,
+    at: number,
+  ) => {
+    const key = `${collection}:${id}`
+    const known = readable.get(key)
+    if (known && known.until > at) return known.ok
+    const doc = await cms
+      .findById(collection as never, id, {
+        depth: 0,
+        overrideAccess: false,
+        user: null,
+        context,
+      } as never)
+      .catch(() => null)
+    if (readable.size > 5000) readable.clear()
+    readable.set(key, { ok: doc !== null, until: at + 5 * 60_000 })
+    return doc !== null
+  }
+
+  // The day's salt, from the database so every server hashes alike.
+  let salt: { day: string; value: string } | null = null
+  const saltOf = async (cms: EasyCMS, day: string) => {
+    if (salt?.day === day) return salt.value
+    const random = globalThis.crypto.randomUUID() + globalThis.crypto.randomUUID()
+    const { row } = await findOrCreate(cms, SALTS, { name: 'day', value: day }, { salt: random })
+    salt = { day, value: String(row.salt) }
+    return salt.value
+  }
+
+  /** Adds a view (and a visitor) to the day's row and the all-time row. */
+  const add = async (
+    cms: EasyCMS,
+    collection: string,
+    doc: string,
+    locale: string,
+    day: string,
+    unique: boolean,
+  ) => {
+    for (const d of [day, ALL]) {
+      const { row } = await findOrCreate(
+        cms,
+        VIEWS,
+        { name: 'key', value: `${collection}:${doc}:${locale}:${d}` },
+        { collection, doc, locale, day: d, views: 0, uniques: 0 },
+      )
+      await cms.db.increment({ collection: VIEWS, id: row.id, field: 'views', by: 1 })
+      if (unique) await cms.db.increment({ collection: VIEWS, id: row.id, field: 'uniques', by: 1 })
+    }
+  }
+
+  let ipUnknown = false
+  let warnedNoIp = false
+
+  /**
+   * One beacon. Whatever happens the answer is the same (204), so a bot learns nothing from it.
+   * Returns what was counted, for the tests.
+   */
+  async function count(args: {
+    cms: EasyCMS
+    body: unknown
+    ip: string | undefined
+    userAgent: string | null
+    context: RequestContext
+    at?: number
+  }): Promise<'view' | 'unique' | 'repeat' | 'ignored'> {
+    const { cms, ip, userAgent, context } = args
+    const at = args.at ?? now()
+    const body = args.body as { c?: unknown; id?: unknown; l?: unknown } | null
+    const collection = typeof body?.c === 'string' ? body.c : ''
+    const id = typeof body?.id === 'string' || typeof body?.id === 'number' ? String(body.id) : ''
+    if (!enabled.has(collection) || !ID.test(id)) return 'ignored'
+    if (isBot(userAgent)) return 'ignored'
+    // A locale only where the site has them: anything else would make rows for nothing.
+    const locale = typeof body?.l === 'string' && locales.includes(body.l) ? body.l : ''
+    if (ip && limit(ip, at)) return 'ignored'
+    if (!(await canRead(cms, collection, id, context, at))) return 'ignored'
+    const day = dayOf(at)
+
+    // The admin warns while views arrive without one; it stops once `trustProxy` is set.
+    ipUnknown = !ip
+    if (!ip) {
+      // Behind a proxy without `trustProxy`: views, but no visitors and no repeats.
+      if (!warnedNoIp) {
+        warnedNoIp = true
+        cms.logger.warn(
+          'analyticsPlugin: the client IP is unknown, so views are counted without unique visitors. Set trustProxy behind a proxy.',
+        )
+      }
+      await add(cms, collection, id, locale, day, false)
+      return 'view'
+    }
+
+    const visitor = hmac(
+      await saltOf(cms, day),
+      `${ip}\n${userAgent}\n${collection}\n${id}\n${locale}`,
+      'base64url',
+    ).slice(0, 32)
+    const stamp = new Date(at).toISOString()
+    const { row, created } = await findOrCreate(
+      cms,
+      VISITORS,
+      { name: 'key', value: visitor },
+      { day, lastAt: stamp },
+    )
+    if (created) {
+      await add(cms, collection, id, locale, day, true)
+      return 'unique'
+    }
+    const last = Date.parse(String(row.lastAt))
+    if (Number.isFinite(last) && at - last < REPEAT) return 'repeat'
+    // Claimed first, so two requests at once count once.
+    const { id: rowId, ...data } = row
+    const claimed = await cms.db.update({
+      collection: VISITORS,
+      id: rowId,
+      data: { ...data, lastAt: stamp, updatedAt: stamp },
+      where: { lastAt: { equals: row.lastAt } },
+    })
+    if (!claimed) return 'repeat'
+    await add(cms, collection, id, locale, day, false)
+    return 'view'
+  }
+
+  return { count, canRead, enabled, ipUnknown: () => ipUnknown }
+}
+
+/** All-time views per document of `collection`, every locale together. */
+export async function totalsOf(
+  cms: EasyCMS,
+  collection: string,
+  docs?: readonly string[],
+): Promise<Map<string, number>> {
+  const totals = new Map<string, number>()
+  const where = {
+    and: [
+      { collection: { equals: collection } },
+      { day: { equals: ALL } },
+      ...(docs ? [{ doc: { in: docs } }] : []),
+    ],
+  }
+  for (let page = 1; ; page++) {
+    const result = await cms.db.find({ collection: VIEWS, where, sort: ['id'], limit: 500, page })
+    for (const row of result.docs as Row[]) {
+      const doc = String(row.doc)
+      totals.set(doc, (totals.get(doc) ?? 0) + Number(row.views ?? 0))
+    }
+    if (result.docs.length < 500) break
+  }
+  return totals
+}
+
+/**
+ * Every ten minutes: copies the totals onto the documents' `views` field, and drops the hashes
+ * and salts of past days. The total is written as it is, not added to, so a value a published
+ * draft or a restored version brought back is put right on the next run.
+ */
+export function viewsJob(options: ViewsOptions): JobConfig {
+  return {
+    name: 'analytics:views',
+    every: 600,
+    async run({ cms, now: when }) {
+      const today = dayOf(when.getTime())
+      for (const collection of [VISITORS, SALTS]) {
+        for (;;) {
+          const old = await cms.db.find({
+            collection,
+            where: { day: { lt: today } },
+            sort: ['id'],
+            limit: 500,
+            page: 1,
+          })
+          for (const row of old.docs as Row[]) await cms.db.delete({ collection, id: row.id })
+          if (old.docs.length < 500) break
+        }
+      }
+      await syncTotals(cms, options.collections)
+    },
+  }
+}
+
+/** Puts each document's all-time total into its `views` field, where it differs. */
+export async function syncTotals(cms: EasyCMS, collections: readonly string[]) {
+  for (const collection of collections) {
+    const totals = await totalsOf(cms, collection)
+    for (const [doc, total] of totals) {
+      const current = (await cms
+        .findById(collection as never, doc, { depth: 0 } as never)
+        .catch(() => null)) as Record<string, unknown> | null
+      if (!current) continue
+      const value = typeof current[FIELD] === 'number' ? (current[FIELD] as number) : 0
+      if (value === total) continue
+      // One statement, below hooks, versions and `updatedAt`.
+      await cms.increment(collection as never, doc, FIELD, total - value).catch(() => null)
+    }
+  }
+}
+
+/** What the admin's chart and dashboard panel read. */
+export interface ViewStats {
+  readonly days: number
+  /** `YYYY-MM-DD` in UTC, oldest first. */
+  readonly dates: readonly string[]
+  readonly views: readonly number[]
+  /** Visitors per day: the same person on two days counts twice. */
+  readonly uniques: readonly number[]
+  /** One document: all-time views, and the range's views per locale. */
+  readonly total?: number
+  readonly locales?: Readonly<Record<string, number>>
+  /** The whole site: the documents most viewed in the range. */
+  readonly top?: readonly {
+    readonly collection: string
+    readonly id: string
+    readonly title: string
+    readonly views: number
+  }[]
+  /** The last view arrived without the visitor's IP: `trustProxy` is missing. */
+  readonly ipUnknown: boolean
+}
+
+/** May `user` see the numbers at all? */
+export function mayView(user: AuthUser | null, options: ViewsOptions) {
+  if (!user) return false
+  // Site members (auth.members) have no admin.
+  if (user.member) return false
+  return options.roles ? options.roles.includes(user.role) : true
+}
+
+/** The numbers for the admin: one document (`collection` and `id`), or the whole site. */
+export async function statsOf(args: {
+  cms: EasyCMS
+  config: Config
+  user: AuthUser
+  context: RequestContext
+  days: number
+  collection?: string
+  id?: string
+  at?: number
+  enabled: ReadonlySet<string>
+  ipUnknown: boolean
+}): Promise<ViewStats | null> {
+  const { cms, user, context, days, enabled } = args
+  const at = args.at ?? now()
+  const dates = Array.from({ length: days }, (_, i) => dayOf(at - (days - 1 - i) * 86_400_000))
+  const index = new Map(dates.map((d, i) => [d, i]))
+  const views = new Array<number>(days).fill(0)
+  const uniques = new Array<number>(days).fill(0)
+  const since = dates[0] as string
+  const readAs = { depth: 0, overrideAccess: false, user, context }
+
+  if (args.collection !== undefined && args.id !== undefined) {
+    if (!enabled.has(args.collection) || !ID.test(args.id)) return null
+    const doc = await cms
+      .findById(args.collection as never, args.id, { ...readAs, draft: true } as never)
+      .catch(() => null)
+    if (!doc) return null
+    const locales: Record<string, number> = {}
+    for (let page = 1; ; page++) {
+      const result = await cms.db.find({
+        collection: VIEWS,
+        where: {
+          and: [
+            { collection: { equals: args.collection } },
+            { doc: { equals: args.id } },
+            { day: { gte: since } },
+          ],
+        },
+        sort: ['id'],
+        limit: 500,
+        page,
+      })
+      for (const row of result.docs as Row[]) {
+        const i = index.get(String(row.day))
+        if (i === undefined) continue
+        views[i] = (views[i] ?? 0) + Number(row.views ?? 0)
+        uniques[i] = (uniques[i] ?? 0) + Number(row.uniques ?? 0)
+        const locale = String(row.locale ?? '')
+        if (locale) locales[locale] = (locales[locale] ?? 0) + Number(row.views ?? 0)
+      }
+      if (result.docs.length < 500) break
+    }
+    const total = (await totalsOf(cms, args.collection, [args.id])).get(args.id) ?? 0
+    return { days, dates, views, uniques, total, locales, ipUnknown: args.ipUnknown }
+  }
+
+  const perDoc = new Map<string, number>()
+  for (let page = 1; ; page++) {
+    const result = await cms.db.find({
+      collection: VIEWS,
+      where: { day: { gte: since } },
+      sort: ['id'],
+      limit: 500,
+      page,
+    })
+    for (const row of result.docs as Row[]) {
+      const i = index.get(String(row.day))
+      if (i === undefined || !enabled.has(String(row.collection))) continue
+      views[i] = (views[i] ?? 0) + Number(row.views ?? 0)
+      uniques[i] = (uniques[i] ?? 0) + Number(row.uniques ?? 0)
+      const key = `${String(row.collection)}:${String(row.doc)}`
+      perDoc.set(key, (perDoc.get(key) ?? 0) + Number(row.views ?? 0))
+    }
+    if (result.docs.length < 500) break
+  }
+  // The five most viewed that this user may read, with their titles.
+  const top: { collection: string; id: string; title: string; views: number }[] = []
+  for (const [key, n] of [...perDoc].sort((a, b) => b[1] - a[1])) {
+    if (top.length >= 5) break
+    const split = key.indexOf(':')
+    const collection = key.slice(0, split)
+    const id = key.slice(split + 1)
+    const doc = (await cms
+      .findById(collection as never, id, { ...readAs, draft: true } as never)
+      .catch(() => null)) as Record<string, unknown> | null
+    if (!doc) continue
+    const useAsTitle = args.config.collections?.find((c) => c.slug === collection)?.useAsTitle
+    const title = useAsTitle ? doc[useAsTitle] : undefined
+    top.push({ collection, id, title: typeof title === 'string' && title ? title : id, views: n })
+  }
+  return { days, dates, views, uniques, top, ipUnknown: args.ipUnknown }
+}
+
+/** The endpoints: the beacon, the public numbers and the admin's. */
+export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[] {
+  const counter = createCounter(config, options)
+  const publicMin = options.publicMin ?? 0
+
+  const beacon: Endpoint = {
+    path: '/analytics/view',
+    method: 'post',
+    handler: async ({ request, text, ip, cms, context }) => {
+      // Sent as text/plain: a simple request, no CORS preflight from a frontend elsewhere.
+      const body = await text()
+        .then((t) => (t.length > 1000 ? null : JSON.parse(t)))
+        .catch(() => null)
+      await counter.count({
+        cms,
+        body,
+        ip,
+        userAgent: request.headers.get('user-agent'),
+        context,
+      })
+      return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
+    },
+  }
+
+  const numbers: Endpoint = {
+    path: '/analytics/views',
+    method: 'get',
+    handler: async ({ url, cms, context }) => {
+      const collection = url.searchParams.get('collection') ?? ''
+      const ids = [
+        ...new Set(
+          (url.searchParams.get('ids') ?? '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter((s) => ID.test(s)),
+        ),
+      ]
+      if (!counter.enabled.has(collection))
+        return Response.json(
+          { errors: [{ message: `Views are not counted for "${collection}"` }] },
+          { status: 404 },
+        )
+      if (ids.length === 0 || ids.length > 100)
+        return Response.json(
+          { errors: [{ message: 'ids: 1 to 100 document IDs, comma-separated' }] },
+          { status: 400 },
+        )
+      // Only what a visitor may read: the numbers don't tell that a draft exists.
+      const visible = await cms
+        .find(
+          collection as never,
+          {
+            where: { id: { in: ids } },
+            limit: 100,
+            depth: 0,
+            overrideAccess: false,
+            user: null,
+            context,
+          } as never,
+        )
+        .catch(() => ({ docs: [] }))
+      const shown = (visible.docs as { id: string | number }[]).map((d) => String(d.id))
+      const totals = shown.length > 0 ? await totalsOf(cms, collection, shown) : new Map()
+      const views: Record<string, number | null> = {}
+      for (const id of shown) {
+        const n = totals.get(id) ?? 0
+        views[id] = n < publicMin ? null : n
+      }
+      return Response.json(
+        { views },
+        { headers: { 'cache-control': 'public, max-age=60', vary: 'origin' } },
+      )
+    },
+  }
+
+  const stats: Endpoint = {
+    path: '/analytics/views/stats.json',
+    method: 'get',
+    handler: async ({ url, user, cms, context }) => {
+      if (!user)
+        return Response.json({ errors: [{ message: 'Log in to see views' }] }, { status: 401 })
+      if (!mayView(user, options))
+        return Response.json({ errors: [{ message: 'Not allowed' }] }, { status: 403 })
+      const days = url.searchParams.get('days') === '7' ? 7 : 30
+      const collection = url.searchParams.get('collection') ?? undefined
+      const id = url.searchParams.get('id') ?? undefined
+      const result = await statsOf({
+        cms,
+        config,
+        user,
+        context,
+        days,
+        ...(collection !== undefined && id !== undefined ? { collection, id } : {}),
+        enabled: counter.enabled,
+        ipUnknown: counter.ipUnknown(),
+      })
+      if (!result) return Response.json({ errors: [{ message: 'Not found' }] }, { status: 404 })
+      return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+    },
+  }
+
+  return [beacon, numbers, stats]
+}
+
+/** `1234` → `1.2K` (or `1.2 พัน` in Thai): for a page that shows a document's views. */
+export function formatViews(n: number, locale = 'en'): string {
+  return new Intl.NumberFormat(locale, { notation: 'compact', maximumFractionDigits: 1 }).format(n)
+}

@@ -15,6 +15,8 @@ export interface ScriptSettings {
   readonly api: string
   /** GA4 is connected: the server sends purchases, so the shop's page doesn't. */
   readonly serverPurchase?: boolean
+  /** Views are counted (ADR-0079): elements with `data-easy-view` send a beacon. */
+  readonly views?: boolean
 }
 
 /** JSON inside a <script>: `<` can't end the element. */
@@ -35,7 +37,7 @@ export function analyticsScript(settings: ScriptSettings): string {
   if (w.easyConsent) return;
   if (w.parent !== w || /[?&]preview=/.test(location.search)) {
     w.easyConsent = { get: function () { return null }, set: noop, open: noop };
-    w.easyAnalytics = { track: noop };
+    w.easyAnalytics = { track: noop, view: noop };
     return;
   }
   w.dataLayer = w.dataLayer || [];
@@ -97,8 +99,51 @@ export function analyticsScript(settings: ScriptSettings): string {
   };
   w.easyAnalytics = {
     serverPurchase: !!C.serverPurchase,
-    track: function (event, params) { w.dataLayer.push(extend({ event: event }, params || {})) }
+    track: function (event, params) { w.dataLayer.push(extend({ event: event }, params || {})) },
+    view: view
   };
+
+  // Views (ADR-0079): no cookie and nothing that names the visitor, so no consent to wait for.
+  // Not counted: automated browsers, and people signed in to the admin on this site.
+  var lastView = '', lastAt = 0;
+  function view(collection, id, locale) {
+    if (!C.views || !collection || id === undefined || id === null || id === '') return;
+    if (w.navigator && w.navigator.webdriver) return;
+    if (/(?:^|; )ecms-csrf=/.test(d.cookie)) return;
+    var key = collection + ':' + id + ':' + (locale || '');
+    if (key === lastView && Date.now() - lastAt < 2000) return;
+    lastView = key; lastAt = Date.now();
+    if (!w.fetch) return;
+    try {
+      w.fetch(C.api + '/analytics/view', {
+        // text/plain: a simple request, no CORS preflight; no cookies, nothing to tie it to a person.
+        method: 'POST', keepalive: true, credentials: 'omit', headers: { 'content-type': 'text/plain' },
+        body: JSON.stringify(locale ? { c: collection, id: String(id), l: locale } : { c: collection, id: String(id) })
+      }).catch(noop);
+    } catch (e) {}
+  }
+  // <span hidden data-easy-view="posts:42" data-easy-view-locale="th">: on load, and when a
+  // client-side navigation adds one or changes its document.
+  function scan() {
+    var els = d.querySelectorAll('[data-easy-view]');
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], v = el.getAttribute('data-easy-view') || '', l = el.getAttribute('data-easy-view-locale') || '';
+      if (el.__easyView === v + '|' + l) continue;
+      el.__easyView = v + '|' + l;
+      var at = v.indexOf(':');
+      if (at > 0) view(v.slice(0, at), v.slice(at + 1), l);
+    }
+  }
+  if (C.views) {
+    var watch = function () {
+      scan();
+      if (w.MutationObserver) new MutationObserver(scan).observe(d.documentElement, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['data-easy-view', 'data-easy-view-locale']
+      });
+    };
+    if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', watch);
+    else watch();
+  }
 
   if (C.gtm) {
     w.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
