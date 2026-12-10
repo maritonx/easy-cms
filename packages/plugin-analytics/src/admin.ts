@@ -5,7 +5,7 @@
  * `<api>/analytics/views/stats.json`. Plain DOM, no framework; styles use the admin's CSS variables.
  */
 
-import { defineAnalyticsPage } from './admin-page.js'
+import { defineAnalyticsPage, duration } from './admin-page.js'
 import type { ViewStats } from './views.js'
 
 type Api = (method: string, path: string, body?: unknown) => Promise<unknown>
@@ -24,6 +24,7 @@ const MESSAGES = {
     chart: 'Views per day: {n} in total',
     day: '{date}: {n}',
     locales: 'By language',
+    readTime: 'Average reading time: {t}',
     unsaved: 'Views are counted once the document is published.',
     loading: 'Loading…',
     failed: "Couldn't load the numbers.",
@@ -44,6 +45,7 @@ const MESSAGES = {
     chart: 'ยอดอ่านรายวัน รวม {n} ครั้ง',
     day: '{date}: {n}',
     locales: 'แยกตามภาษา',
+    readTime: 'เวลาอ่านเฉลี่ย {t}',
     unsaved: 'จะเริ่มนับเมื่อเผยแพร่เอกสารแล้ว',
     loading: 'กำลังโหลด…',
     failed: 'โหลดตัวเลขไม่สำเร็จ',
@@ -216,6 +218,7 @@ class ViewsPanel extends ViewsElement {
           ${this.chart(stats)}
           <p>${esc(this.t('uniques', { n: this.number(uniques) }))}</p>
           <p class="hint">${esc(this.t('uniquesHint'))}</p>
+          ${stats.timed ? `<p>${esc(this.t('readTime', { t: duration((stats.seconds ?? 0) / stats.timed, this.uiLang) }))}</p>` : ''}
           ${
             locales.length > 1
               ? `<h3>${esc(this.t('locales'))}</h3><ul>${locales.map(([l, n]) => `<li><span>${esc(l)}</span><span>${esc(this.number(n))}</span></li>`).join('')}</ul>`

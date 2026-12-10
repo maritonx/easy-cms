@@ -282,20 +282,38 @@ a new post doesn't show "3 views".
 | `roles` | every admin user | Roles that see the numbers in the admin |
 | `rateLimit` | `{ max: 60, window: 60 }` | Views per IP address per `window` seconds; `false`: none |
 | `timeZone` | `UTC` | Where days start, e.g. `Asia/Bangkok`: the admin's days and the salt's |
+| `idleSeconds` | `30` | Reading time: without a scroll, mouse move, key or touch for this long, the reader isn't reading |
+| `maxSeconds` | `1800` | Reading time counted of one opening, at most |
 
 Set `timeZone` before the first views. Days already counted keep their old start, so after a change
 the days around it are cut at different hours.
+
+### Reading time {#reading-time}
+
+`analytics.js` also measures how long a document is read: the seconds its page is shown and the
+reader scrolls, moves the mouse, types or touches within `idleSeconds`, at most `maxSeconds` an
+opening. It sends them as the page is hidden or left, when another document is shown, and every two
+minutes. Like views it keeps nothing on the visitor's device and needs no consent, and it skips the
+same visitors views skip.
+
+The admin shows the **average reading time**: on the [Views page](#views-page), in the CSV and in
+the edit page's panel. It is the time read divided by the openings that sent any; under a second is
+left out. A beacon adds at most two minutes, and no more than the time since that reader's last one.
+
+Updating from a version without it? Run `easy-cms migrate:create` and `easy-cms migrate`: the counts
+get two columns.
 
 ### The Views page {#views-page}
 
 **Analytics → Views** in the admin (`<admin>/p/analytics`) shows the whole site:
 
-- The views, unique visitors and documents viewed in the last 7, 30 or 90 days, between two dates,
-  or since the first view, each compared with the same number of days before.
+- The views, unique visitors, documents viewed and average [reading time](#reading-time) in the last
+  7, 30 or 90 days, between two dates, or since the first view, each compared with the same number
+  of days before.
 - A chart of views and unique visitors per day (per week past 120 days), with the days before as a
   dashed line.
-- Every document viewed in the range, 50 to a page, sortable, with its views per language and a
-  small trend line. A deleted document keeps its views and shows its ID.
+- Every document viewed in the range, 50 to a page, sortable, with its views per language, its
+  average reading time and a small trend line. A deleted document keeps its views and shows its ID.
 - Filters for collection and language, and **Export CSV**: one line per document, or one per
   document, day and language for a spreadsheet.
 

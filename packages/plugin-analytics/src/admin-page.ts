@@ -35,6 +35,11 @@ const MESSAGES = {
     uniquesSum: '(daily, added up)',
     uniquesHint: 'Counted per day: someone who comes back on another day counts again.',
     docs: 'Documents viewed',
+    readTime: 'Average reading time',
+    readTimeHint:
+      'Time a visitor spent with the page shown and in use (scrolling, moving the mouse, typing), per opening.',
+    readTimeCol: 'Avg. time',
+    noTime: 'Not measured yet',
     vs: 'vs the {n} days before',
     noPrevious: 'Nothing in the days before',
     since: 'Since {date}',
@@ -62,6 +67,10 @@ const MESSAGES = {
     noIp: 'The visitor’s IP address is unknown, so unique visitors aren’t counted: set trustProxy when the site is behind a proxy.',
   },
   th: {
+    readTime: 'เวลาอ่านเฉลี่ย',
+    readTimeHint: 'เวลาที่หน้าแสดงอยู่และผู้อ่านยังเลื่อน ขยับเมาส์ หรือพิมพ์ เฉลี่ยต่อการเปิดหนึ่งครั้ง',
+    readTimeCol: 'เวลาอ่านเฉลี่ย',
+    noTime: 'ยังไม่มีข้อมูล',
     sub: 'วันตามเวลา {tz} · นับเฉพาะ collection ที่เปิด views',
     r7: '7 วัน',
     r30: '30 วัน',
@@ -114,6 +123,20 @@ const MESSAGES = {
 } as const
 type Key = keyof (typeof MESSAGES)['en']
 
+/** `134` → `2m 14s` (`2 นาที 14 วินาที`): an average reading time. */
+export function duration(seconds: number, lang: Lang): string {
+  const total = Math.round(seconds)
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const s = total % 60
+  const [hu, mu, su, sep] = lang === 'th' ? [' ชม.', ' นาที', ' วินาที', ' '] : ['h', 'm', 's', ' ']
+  const parts = [h ? `${h}${hu}` : '', m ? `${m}${mu}` : '', s || (!h && !m) ? `${s}${su}` : '']
+  return parts.filter(Boolean).join(sep)
+}
+
+const average = (r: { seconds: number; timed: number }) =>
+  r.timed > 0 ? r.seconds / r.timed : null
+
 const esc = (value: string) =>
   value.replace(
     /[&<>"']/g,
@@ -155,7 +178,7 @@ const STYLE = `
   .menu a:hover, .menu a:focus-visible { background: var(--surface-2); text-decoration: none; }
   .menu small { display: block; color: var(--text-muted); }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 12px); box-shadow: var(--shadow-sm); }
-  .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
   .kpi { padding: 0.9rem 1rem; }
   .kpi .label { color: var(--text-muted); font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; }
   .kpi .value { font-size: 1.6rem; font-weight: 650; line-height: 1.2; margin-top: 0.25rem; }
@@ -203,7 +226,8 @@ const STYLE = `
   .empty { padding: 2.5rem 0.75rem; text-align: center; color: var(--text-muted); }
   .warn { color: var(--warning-text, var(--text)); background: var(--warning-soft, var(--surface-2)); padding: 0.6rem 0.75rem; border-radius: var(--radius-sm, 8px); font-size: 0.85rem; margin-bottom: 1rem; }
   .busy { opacity: 0.6; transition: opacity 0.15s; }
-  @media (max-width: 900px) { .kpis { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 600px) { .kpis { grid-template-columns: 1fr; } }
 `
 
 interface Bucket {
@@ -419,7 +443,17 @@ class AnalyticsPage extends HTMLElement {
         <div class="value num">${esc(this.number(r.totals.uniques))}</div>${this.delta(r.totals.uniques, p?.uniques, r)}</div>
       <div class="card kpi"><div class="label">${esc(this.t('docs'))}</div>
         <div class="value num">${esc(this.number(r.totals.docs))}</div>${this.delta(r.totals.docs, p?.docs, r)}</div>
+      ${this.timeKpi(r)}
     </section>`
+  }
+
+  timeKpi(r: Report): string {
+    const now = average(r.totals)
+    const before = r.previousTotals ? average(r.previousTotals) : null
+    const label = `<div class="label">${esc(this.t('readTime'))} <span class="faint" title="${esc(this.t('readTimeHint'))}" aria-label="${esc(this.t('readTimeHint'))}">ⓘ</span></div>`
+    if (now === null)
+      return `<div class="card kpi">${label}<div class="value faint">—</div><div class="delta">${esc(this.t('noTime'))}</div></div>`
+    return `<div class="card kpi">${label}<div class="value num">${esc(duration(now, this.uiLang))}</div>${this.delta(now, before ?? undefined, r)}</div>`
   }
 
   /** Long ranges: one point a week, the last ending on the range's last day. */
@@ -612,6 +646,7 @@ class AnalyticsPage extends HTMLElement {
           .map(([l, n]) => `${esc(l)} ${esc(this.number(n))}`)
           .join(' · ')
       : ''
+    const time = average(r)
     let change = '<span class="faint">—</span>'
     if (r.previous === 0) change = `<span class="tag">${esc(this.t('new'))}</span>`
     else if (r.previous !== null) {
@@ -623,6 +658,7 @@ class AnalyticsPage extends HTMLElement {
       <td>${title}<div class="meta"><span>${esc(collectionLabel)}</span>${locales ? `<span class="faint">${locales}</span>` : ''}</div></td>
       <td class="num">${esc(this.number(r.views))}</td>
       <td class="num">${esc(this.number(r.uniques))}</td>
+      <td class="num">${time === null ? '<span class="faint">—</span>' : esc(duration(time, this.uiLang))}</td>
       <td>${change}</td>
       <td>${this.spark(r.spark)}</td>
     </tr>`
@@ -649,12 +685,12 @@ class AnalyticsPage extends HTMLElement {
       ? r.rows
           .map((row) => this.row(row, showLocales, labels.get(row.collection) ?? row.collection))
           .join('')
-      : `<tr><td colspan="5" class="empty">${esc(this.t('empty'))}</td></tr>`
+      : `<tr><td colspan="6" class="empty">${esc(this.t('empty'))}</td></tr>`
     const from = r.rowCount ? (r.page - 1) * 50 + 1 : 0
     return `<section class="card panel" aria-labelledby="docs-title">
       <div class="panel-head"><h2 id="docs-title">${esc(this.t('documents'))}</h2><span class="muted" style="font-size:0.8rem">${esc(this.t('hiddenZero'))}</span></div>
       <div class="table-wrap"><table>
-        <thead><tr>${head('title', this.t('title'))}${head('views', this.t('views'))}${head('uniques', this.t('uniques'))}${r.previous ? head('change', this.t('change')) : `<th scope="col">${esc(this.t('change'))}</th>`}<th scope="col">${esc(this.t('trend'))}</th></tr></thead>
+        <thead><tr>${head('title', this.t('title'))}${head('views', this.t('views'))}${head('uniques', this.t('uniques'))}${head('time', this.t('readTimeCol'))}${r.previous ? head('change', this.t('change')) : `<th scope="col">${esc(this.t('change'))}</th>`}<th scope="col">${esc(this.t('trend'))}</th></tr></thead>
         <tbody>${body}</tbody>
       </table></div>
       <div class="pager">
