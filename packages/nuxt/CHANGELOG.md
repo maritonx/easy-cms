@@ -1,5 +1,12 @@
 # @easy-cms/nuxt
 
+## 1.64.0
+
+### Patch Changes
+
+- @easy-cms/admin@1.64.0
+  - @easy-cms/core@1.64.0
+
 ## 1.63.0
 
 ### Patch Changes

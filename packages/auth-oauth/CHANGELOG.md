@@ -1,5 +1,11 @@
 # @easy-cms/auth-oauth
 
+## 1.64.0
+
+### Patch Changes
+
+- @easy-cms/core@1.64.0
+
 ## 1.63.0
 
 ### Patch Changes
