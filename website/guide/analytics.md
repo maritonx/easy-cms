@@ -284,6 +284,8 @@ a new post doesn't show "3 views".
 | `timeZone` | `UTC` | Where days start, e.g. `Asia/Bangkok`: the admin's days and the salt's |
 | `idleSeconds` | `30` | Reading time: without a scroll, mouse move, key or touch for this long, the reader isn't reading |
 | `maxSeconds` | `1800` | Reading time counted of one opening, at most |
+| `audience` | `true` | The [Audience page](#audience-page); `false`: off |
+| `countryHeader` | the platform's | Request headers with the visitor's country, e.g. `cf-ipcountry` |
 
 Set `timeZone` before the first views. Days already counted keep their old start, so after a change
 the days around it are cut at different hours.
@@ -321,6 +323,34 @@ The range and filters are in the page's address, so a link opens the same view. 
 come from `GET <api>/analytics/views/report.json` and `GET <api>/analytics/views/export.csv`, for the
 roles in `roles`. The sums are made by the database (SQLite or Postgres); a database adapter without
 raw SQL is read row by row instead.
+
+### The Audience page {#audience-page}
+
+**Analytics → Audience** (`<admin>/p/audience`) shows where readers come from and what they read
+on, in five cards, for the same ranges, collections and languages as the Views page:
+
+- **Sources**: the site, search engine or app a visitor came from (Google, Facebook, LINE…, or the
+  host name), or the link's `utm_source`; "direct" without either. Counted on entering the site:
+  the page's first view, unless the visitor came from another page of the site. Hosts with fewer
+  than 3 visits are added up as "Other sites", so referrer spam stays out of sight; the CSV has
+  them all.
+- **Devices**, **countries**, **browsers** (in-app LINE and Facebook apart) and **operating
+  systems**, for every counted view.
+
+Each card shows the largest 8 and the rest in one line, in **people** (readers once a day per
+collection and language) or **views**. Nothing is kept per visitor: the user agent is made into
+device, browser and OS as a view arrives, the referrer arrives as a host name only, and each card
+is a total per day, so they can't be combined ("Android readers from Thailand"). The numbers start
+with the update: there are none from before.
+
+The country comes from your CDN or host's header (`x-vercel-ip-country` on Vercel, else
+`cf-ipcountry` or `cloudfront-viewer-country`; set `countryHeader` for another), and only when the
+visitor's IP is known, as with `trustProxy`: otherwise anyone could send it. Without it the page
+says so and shows "Unknown".
+
+The same numbers come from `GET <api>/analytics/audience/report.json` and
+`GET <api>/analytics/audience/export.csv` (`dimension,value,uniques,views`). Updating from a version
+without it? Run `easy-cms migrate:create` and `easy-cms migrate`: the counts get a table.
 
 ## Content Security Policy {#csp}
 

@@ -1,5 +1,13 @@
-import type { CollectionConfig, Config, EasyCMS, Endpoint, GlobalConfig } from '@easy-cms/core'
+import type {
+  AdminPage,
+  CollectionConfig,
+  Config,
+  EasyCMS,
+  Endpoint,
+  GlobalConfig,
+} from '@easy-cms/core'
 import { definePlugin } from '@easy-cms/core'
+import { AUDIENCE, audienceCollection } from './audience.js'
 import { GA4, ga4Integration, HITS, hitsCollection, hitsJob, onOrder } from './ga4.js'
 import { INFO } from './info.js'
 import { analyticsScript } from './script.js'
@@ -15,6 +23,7 @@ import {
   versionOf,
 } from './shared.js'
 import {
+  audienceOn,
   mayView,
   readingOf,
   SALTS,
@@ -71,7 +80,14 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
 
   return definePlugin((config: Config): Config => {
     const views = options.views
-    const ownSlugs = [settings, records, HITS, ...(views ? [VIEWS, VISITORS, SALTS] : [])]
+    const audience = views !== undefined && audienceOn(views)
+    const ownSlugs = [
+      settings,
+      records,
+      HITS,
+      ...(views ? [VIEWS, VISITORS, SALTS] : []),
+      ...(audience ? [AUDIENCE] : []),
+    ]
     for (const slug of ownSlugs)
       if (
         config.collections?.some((c) => c.slug === slug) ||
@@ -85,6 +101,8 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
     if (views) {
       timeZoneOf(views)
       readingOf(views)
+      if (![undefined, true, false, 'content'].includes(views.audience as never))
+        throw new Error("analyticsPlugin: views.audience: true, false or 'content'")
     }
     for (const slug of views?.collections ?? []) {
       const collection = config.collections?.find((c) => c.slug === slug)
@@ -258,6 +276,7 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
           api: url.pathname.replace(/\/analytics\.js$/, ''),
           views: views !== undefined && views.collections.length > 0,
           ...(views && views.collections.length > 0 ? { time: readingOf(views) } : {}),
+          ...(audience && views.collections.length > 0 ? { entry: true } : {}),
         })
         return new Response(body, {
           headers: {
@@ -318,6 +337,7 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
         recordsCollection,
         hitsCollection,
         ...(views ? [viewsCollection, visitorsCollection, saltsCollection] : []),
+        ...(audience ? [audienceCollection] : []),
       ],
       endpoints: [
         ...(config.endpoints ?? []),
@@ -349,6 +369,21 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
                   component: { tag: 'ecms-analytics-page', props: { adminPath, apiPath } },
                   access: ({ user }) => mayView(user, views),
                 },
+                ...(audience
+                  ? [
+                      {
+                        path: 'audience',
+                        label: { en: 'Audience', th: 'ผู้อ่าน' },
+                        icon: 'users' as const,
+                        group: 'analytics',
+                        component: {
+                          tag: 'ecms-audience-page',
+                          props: { adminPath, apiPath },
+                        },
+                        access: ({ user }) => mayView(user, views),
+                      } satisfies AdminPage,
+                    ]
+                  : []),
               ],
               dashboard: [
                 ...(config.admin?.dashboard ?? []),

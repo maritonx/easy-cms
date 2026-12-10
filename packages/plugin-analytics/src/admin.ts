@@ -6,6 +6,7 @@
  */
 
 import { defineAnalyticsPage } from './admin-page.js'
+import { defineAudiencePage } from './audience-page.js'
 import {
   duration,
   FEW_TIMED,
@@ -385,3 +386,4 @@ if (!customElements.get('ecms-views-panel')) customElements.define('ecms-views-p
 if (!customElements.get('ecms-views-widget'))
   customElements.define('ecms-views-widget', ViewsWidget)
 defineAnalyticsPage()
+defineAudiencePage()
