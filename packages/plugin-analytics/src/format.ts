@@ -76,7 +76,7 @@ export const TOGGLETIP_CSS = `
   .tt-bubble:empty { display: none; }
   .tt-bubble { position: absolute; z-index: 10; top: calc(100% + 8px); left: -6px; width: max-content; max-width: min(280px, calc(100vw - 48px));
     padding: 0.5rem 0.65rem; border-radius: var(--radius-sm, 8px); background: var(--surface); color: var(--text); border: 1px solid var(--border);
-    box-shadow: var(--shadow, 0 4px 16px rgb(0 0 0 / 0.12)); font-size: 0.8rem; font-weight: 400; line-height: 1.45; text-transform: none; letter-spacing: 0; white-space: normal; }
+    box-shadow: var(--shadow, 0 4px 16px rgb(0 0 0 / 0.12)); font-size: 0.86rem; font-weight: 400; line-height: 1.45; text-transform: none; letter-spacing: 0; white-space: normal; }
 `
 
 /** Opens and closes the toggletips in `root`: a click toggles, Escape or a click elsewhere closes. */
@@ -117,3 +117,22 @@ export function wireToggletips(root: ShadowRoot) {
   })
 }
 const rootsWired = new WeakSet<ShadowRoot>()
+
+/** Rows a card shows before "Others". */
+export const TOP = 8
+
+/** A card's rows: the largest `TOP`, then one row for the rest. Shares are of the card's total. */
+export function cardRows(
+  values: readonly { value: string; views: number; uniques: number }[],
+  measure: 'views' | 'uniques',
+  restValues: ReadonlySet<string>,
+): { rows: { value: string; n: number; rest: boolean }[]; total: number } {
+  const total = values.reduce((n, v) => n + v[measure], 0)
+  const named = values
+    .filter((v) => !restValues.has(v.value) && v[measure] > 0)
+    .sort((a, b) => b[measure] - a[measure] || a.value.localeCompare(b.value))
+    .slice(0, TOP)
+    .map((v) => ({ value: v.value, n: v[measure], rest: false }))
+  const rest = total - named.reduce((n, r) => n + r.n, 0)
+  return { rows: rest > 0 ? [...named, { value: '', n: rest, rest: true }] : named, total }
+}

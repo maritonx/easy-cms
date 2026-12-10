@@ -70,7 +70,7 @@
     (และต่อที่มา สำหรับ `referrer`) จึงลบไปพร้อม hash อื่นเมื่อพ้นวัน
     user-agent เดียวกันให้ device, browser และ OS เดียวกัน คนหนึ่งคนจึงอยู่ในค่าเดียวต่อมิติต่อวัน
   - ไม่รู้ IP: นับได้แค่ "ครั้ง" ปุ่ม "คน" ปิดพร้อมคำเตือนเดิม
-- **การเก็บ: collection ซ่อนใหม่ `analytics-audience`** (`access` เป็น `false` ทั้งหมด แบบ `analytics-views`)
+- **การเก็บ: collection ซ่อนใหม่ `analytics-audience-counts`** (`access` เป็น `false` ทั้งหมด แบบ `analytics-views`) ชื่อเป็นพหูพจน์เพื่อให้ชื่อใน GraphQL ของแบบเดี่ยวกับแบบหลายตัวไม่ซ้ำกัน (`audience` เป็นทั้งเอกพจน์และพหูพจน์)
   - หนึ่งแถวต่อ `day` + `collection` + `locale` + `dimension` + `value` มี `views` และ `uniques`
     ไม่มีข้อมูลส่วนบุคคล เก็บตลอดเหมือนยอดวิว
   - **แต่ละมิติเก็บแยกกัน ไม่เก็บเป็นชุดรวม:** ตารางเล็ก (ราว 80 แถวต่อ collection ต่อภาษาต่อวัน)
@@ -107,13 +107,13 @@
   - `GET /analytics/audience/export.csv`: `dimension,value,uniques,views` escape ค่าที่ขึ้นต้นด้วย `= + - @`
   - คลิกค่าเพื่อกรองตารางเรื่องในหน้า "ยอดอ่าน" ไม่ได้ เพราะไม่ได้เก็บรายเรื่อง
 - **ส่งงานสอง PR หลัง [ADR-0080](0080-analytics-page-and-reading-time.md) (เวลาการอ่าน) merge:**
-  - **PR แรก:** ห้ามิติของเนื้อหา, ที่มา, `analytics-audience`, หน้า "ผู้อ่าน"
+  - **PR แรก:** ห้ามิติของเนื้อหา, ที่มา, `analytics-audience-counts`, หน้า "ผู้อ่าน"
   - **PR ที่สอง:** หน้าอื่น ๆ (การตรวจ URL ใน script, beacon แบบ "หน้าอื่น", `@pages`, ปุ่มสลับ)
   - ส่วนที่เสี่ยงที่สุดคือการตรวจการเปลี่ยน URL ใน script จึงแยกออกมาเทสต์ต่างหาก
 
 ## ผลที่ตามมา
 
-- ต้องรัน `easy-cms migrate:create` และ `migrate` (collection `analytics-audience`)
+- ต้องรัน `easy-cms migrate:create` และ `migrate` (collection `analytics-audience-counts`)
 - ข้อมูลเริ่มนับตั้งแต่วันที่อัปเดต ย้อนหลังไม่ได้ เพราะไม่เคยเก็บ user-agent หรือ referrer
 - เว็บที่ไม่ได้อยู่หลัง CDN หรือไม่ได้ตั้ง `trustProxy` จะไม่มีประเทศ
 - ยอดรวมของ "คน" ข้ามวันเป็นผลรวมรายวัน สูงกว่าจำนวนคนจริง เหมือนผู้อ่านไม่ซ้ำของ [ADR-0079](0079-content-views.md)

@@ -12,6 +12,8 @@ import {
 import { sqlite } from '@easy-cms/db-sqlite'
 import { Window } from 'happy-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { AUDIENCE, audienceSums } from '../src/audience.js'
+import type { AudienceReport } from '../src/audience-report.js'
 import { analyticsPlugin, analyticsScript, DEFAULT_TEXTS, formatViews } from '../src/index.js'
 import { scanSums, sqlSums } from '../src/report.js'
 import {
@@ -79,7 +81,13 @@ async function setup(
       ip = '203.0.113.1',
       ua = BROWSER,
       path = '/analytics/view',
-    }: { ip?: string | null; ua?: string | null; path?: string } = {},
+      headers = {},
+    }: {
+      ip?: string | null
+      ua?: string | null
+      path?: string
+      headers?: Record<string, string>
+    } = {},
   ) =>
     handle(
       new Request(`http://site.test/api/cms${path}`, {
@@ -89,6 +97,7 @@ async function setup(
           origin: 'http://site.test',
           ...(ip ? { 'x-test-ip': ip } : {}),
           ...(ua ? { 'user-agent': ua } : {}),
+          ...headers,
         },
         body: typeof body === 'string' ? body : JSON.stringify(body),
       }),
@@ -142,7 +151,8 @@ describe('views', () => {
     const { id } = await post('Hello')
     await beacon({ c: 'posts', id })
     const rows = await cms.db.find({ collection: VISITORS, sort: ['id'], limit: 10, page: 1 })
-    expect(rows.docs).toHaveLength(1)
+    // The visitor of the document, and the reader of the collection (ADR-0081).
+    expect(rows.docs).toHaveLength(2)
     const stored = JSON.stringify(rows.docs)
     expect(stored).not.toContain('203.0.113.1')
     expect(stored).not.toContain('Safari')
@@ -271,7 +281,7 @@ describe('views', () => {
     await beacon({ c: 'posts', id })
     const job = viewsJob({ collections: ['posts'] })
     await job.run({ cms, now: new Date('2026-12-10T23:55:00Z') })
-    expect(await cms.db.count({ collection: VISITORS })).toBe(1)
+    expect(await cms.db.count({ collection: VISITORS })).toBe(2)
     await job.run({ cms, now: new Date('2026-12-11T00:05:00Z') })
     expect(await cms.db.count({ collection: VISITORS })).toBe(0)
     expect(await cms.db.count({ collection: SALTS })).toBe(0)
@@ -356,7 +366,7 @@ describe('views', () => {
     const job = viewsJob({ collections: ['posts'], timeZone: 'Asia/Bangkok' })
     // 23:55 UTC is already the 11th in Bangkok: yesterday's hash and salt go.
     await job.run({ cms, now: new Date('2026-12-10T16:55:00Z') })
-    expect(await cms.db.count({ collection: VISITORS })).toBe(1)
+    expect(await cms.db.count({ collection: VISITORS })).toBe(2)
     await job.run({ cms, now: new Date('2026-12-10T17:05:00Z') })
     expect(await cms.db.count({ collection: VISITORS })).toBe(0)
     expect(await cms.db.count({ collection: SALTS })).toBe(0)
@@ -462,10 +472,14 @@ describe('analytics.js views', () => {
       cookie = '',
       webdriver = false,
       time = undefined as { idle: number; max: number } | undefined,
+      entry = false,
+      url = 'https://site.test/blog/hello',
+      referrer = '',
     } = {},
   ) {
-    const window = new Window({ url: 'https://site.test/blog/hello' })
+    const window = new Window({ url })
     windows.push(window)
+    Object.defineProperty(window.document, 'referrer', { value: referrer, configurable: true })
     const w = window as unknown as Record<string, any>
     // happy-dom says it is automated, as Selenium and Playwright do.
     Object.defineProperty(w.navigator, 'webdriver', { value: webdriver, configurable: true })
@@ -506,6 +520,7 @@ describe('analytics.js views', () => {
         api: '/api/cms',
         views,
         ...(time ? { time } : {}),
+        ...(entry ? { entry } : {}),
       }),
     )
     /** `seconds` of the page's timer, a scroll before each when `reading`. */
@@ -538,6 +553,37 @@ describe('analytics.js views', () => {
     span.setAttribute('data-easy-view', 'posts:43')
     await new Promise((r) => setTimeout(r, 10))
     expect(sent.at(-1)?.body).toEqual({ c: 'posts', id: '43', l: 'th' })
+  })
+
+  it('says where the visitor came from on the first view only (ADR-0081)', async () => {
+    const span = '<span hidden data-easy-view="posts:42"></span>'
+    const from = (referrer: string, url?: string) =>
+      page(span, { entry: true, referrer, ...(url ? { url } : {}) }).sent[0]?.body
+    expect(from('https://www.google.com/')).toEqual({
+      c: 'posts',
+      id: '42',
+      e: 1,
+      r: 'www.google.com',
+    })
+    expect(from('')).toEqual({ c: 'posts', id: '42', e: 1 })
+    expect(from('', 'https://site.test/blog/hello?utm_source=newsletter')).toEqual({
+      c: 'posts',
+      id: '42',
+      e: 1,
+      u: 'newsletter',
+    })
+    // From another page of this site: not an entry.
+    expect(from('https://site.test/')).toEqual({ c: 'posts', id: '42' })
+    // Not without the option.
+    expect(page(span, { referrer: 'https://google.com/' }).sent[0]?.body).toEqual({
+      c: 'posts',
+      id: '42',
+    })
+    // The next document on the same page load is no entry.
+    const { window, sent } = page(span, { entry: true, referrer: 'https://google.com/' })
+    window.document.querySelector('[data-easy-view]')?.setAttribute('data-easy-view', 'posts:43')
+    await new Promise((r) => setTimeout(r, 10))
+    expect(sent.at(-1)?.body).toEqual({ c: 'posts', id: '43' })
   })
 
   it('sends the reading time as the page is hidden or left; not while idle or hidden', () => {
@@ -905,5 +951,163 @@ describe('the Analytics page', () => {
     expect(page).toMatchObject({ group: 'analytics', component: { tag: 'ecms-analytics-page' } })
     expect(await page?.access?.({ user: { role: 'admin' } as never })).toBe(true)
     expect(await page?.access?.({ user: { role: 'editor' } as never })).toBe(false)
+  })
+})
+
+const IPHONE_LINE =
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.19.0'
+
+describe('the Audience page (ADR-0081)', () => {
+  async function site(views: Parameters<typeof setup>[0] = { collections: ['posts'] }) {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T08:00:00Z'))
+    const s = await setup(views)
+    const a = String((await s.post('Alpha')).id)
+    const b = String((await s.post('Beta')).id)
+    const rows = async () =>
+      Object.fromEntries(
+        (
+          await audienceSums(s.cms, {
+            from: '2026-12-10',
+            to: '2026-12-10',
+            collections: ['posts'],
+          })
+        )
+          .map((r) => [`${r.dimension}:${r.value}`, [r.views, r.uniques]] as const)
+          .sort(([x], [y]) => x.localeCompare(y)),
+      )
+    return { ...s, a, b, rows }
+  }
+
+  it('counts device, country, browser and OS per view; a reader once a day', async () => {
+    const { beacon, a, b, rows } = await site()
+    const thai = { headers: { 'cf-ipcountry': 'TH' } }
+    await beacon({ c: 'posts', id: a }, thai)
+    // A reload: not counted, as the view isn't.
+    await beacon({ c: 'posts', id: a }, thai)
+    // Another post of the same reader: a view, the same reader.
+    await beacon({ c: 'posts', id: b }, thai)
+    // Someone else, on a phone, in LINE.
+    await beacon({ c: 'posts', id: a }, { ip: '198.51.100.7', ua: IPHONE_LINE })
+    expect(await rows()).toEqual({
+      'browser:line': [1, 1],
+      // The tests' user agent has no Version/: not a real Safari.
+      'browser:other': [2, 1],
+      'country:TH': [2, 1],
+      'country:unknown': [1, 1],
+      'device:desktop': [2, 1],
+      'device:mobile': [1, 1],
+      'os:ios': [1, 1],
+      'os:macos': [2, 1],
+    })
+  })
+
+  it('counts an entry by its source, once a half hour; no IP, no reader nor country', async () => {
+    const { beacon, a, b, rows } = await site()
+    await beacon({ c: 'posts', id: a, e: 1, r: 'www.google.co.th' })
+    // The same visitor, entering again soon: once.
+    await beacon({ c: 'posts', id: b, e: 1, r: 'www.google.co.th' })
+    await beacon({ c: 'posts', id: a, e: 1, u: 'newsletter' }, { ip: '198.51.100.7' })
+    await beacon({ c: 'posts', id: b, e: true }, { ip: null, headers: { 'cf-ipcountry': 'TH' } })
+    const r = await rows()
+    expect(r['referrer:google']).toEqual([1, 1])
+    expect(r['referrer:newsletter']).toEqual([1, 1])
+    expect(r['referrer:direct']).toEqual([1, 0])
+    // Without an IP the header could come from anyone.
+    expect(r['country:unknown']).toEqual([4, 2])
+    expect(r['country:TH']).toBeUndefined()
+  })
+
+  it('keeps nothing per visitor: no IP, user agent or referrer address', async () => {
+    const { beacon, cms, a } = await site()
+    await beacon(
+      { c: 'posts', id: a, e: 1, r: 'blog.example.com' },
+      { headers: { 'cf-ipcountry': 'TH' } },
+    )
+    const { docs } = await cms.db.find({
+      collection: AUDIENCE,
+      sort: ['id'],
+      limit: 100,
+      page: 1,
+    })
+    const text = JSON.stringify(docs)
+    expect(docs.length).toBe(5)
+    expect(text).not.toContain('203.0.113.1')
+    expect(text).not.toContain('Macintosh')
+  })
+
+  it('answers the page: totals, cards, other sites, warnings; refuses unknown collections', async () => {
+    const { beacon, get, loginAs, a } = await site()
+    await beacon(
+      { c: 'posts', id: a, e: 1, r: 'spam.example' },
+      { headers: { 'cf-ipcountry': 'TH' } },
+    )
+    for (const ip of ['198.51.100.1', '198.51.100.2', '198.51.100.3'])
+      await beacon(
+        { c: 'posts', id: a, e: 1, r: 'blog.example' },
+        { ip, headers: { 'cf-ipcountry': 'JP' } },
+      )
+    const auth = await loginAs()
+    const res = await get('/analytics/audience/report.json?range=7', auth)
+    expect(res.status).toBe(200)
+    const r = (await res.json()) as AudienceReport
+    expect([r.from, r.to]).toEqual(['2026-12-04', '2026-12-10'])
+    expect(r.totals).toEqual({ views: 4, uniques: 4, entries: 4 })
+    expect(r.dimensions.referrer.map((v) => v.value)).toEqual(['blog.example', '*other'])
+    expect(r.dimensions.country.map((v) => [v.value, v.uniques])).toEqual([
+      ['JP', 3],
+      ['TH', 1],
+    ])
+    expect(r.ipUnknown).toBe(false)
+    expect(r.countryMissing).toBe(false)
+    // All time starts at the first day with a count.
+    const all = (await (
+      await get('/analytics/audience/report.json?range=all', auth)
+    ).json()) as AudienceReport
+    expect(all.from).toBe('2026-12-10')
+    expect((await get('/analytics/audience/report.json?collection=nope', auth)).status).toBe(404)
+    expect((await get('/analytics/audience/report.json')).status).toBe(401)
+  })
+
+  it('says when no view has a country', async () => {
+    const { beacon, get, loginAs, a } = await site()
+    await beacon({ c: 'posts', id: a })
+    const r = (await (
+      await get('/analytics/audience/report.json', await loginAs())
+    ).json()) as AudienceReport
+    expect(r.countryMissing).toBe(true)
+  })
+
+  it('exports every value as CSV, other sites included', async () => {
+    const { beacon, get, loginAs, a } = await site()
+    await beacon({ c: 'posts', id: a, e: 1, r: 'spam.example' })
+    const res = await get('/analytics/audience/export.csv?range=all', await loginAs())
+    expect(res.headers.get('content-disposition')).toBe(
+      'attachment; filename="audience_2026-12-10_2026-12-10.csv"',
+    )
+    const lines = (await res.text())
+      .replace(/^\uFEFF/, '')
+      .trim()
+      .split('\r\n')
+    expect(lines[0]).toBe('dimension,value,uniques,views')
+    expect(lines).toContain('referrer,spam.example,1,1')
+    expect(lines).toContain('device,desktop,1,1')
+  })
+
+  it('adds the page next to Views; views.audience: false leaves it all out', async () => {
+    const on = await site()
+    const page = on.cms.config.admin.pages.find((p) => p.path === 'audience')
+    expect(page).toMatchObject({ group: 'analytics', component: { tag: 'ecms-audience-page' } })
+    expect(on.cms.config.collections.some((c) => c.slug === AUDIENCE)).toBe(true)
+
+    const off = await setup({ collections: ['posts'], audience: false })
+    expect(off.cms.config.admin.pages.some((p) => p.path === 'audience')).toBe(false)
+    expect(off.cms.config.collections.some((c) => c.slug === AUDIENCE)).toBe(false)
+    expect((await off.get('/analytics/audience/report.json', await off.loginAs())).status).toBe(404)
+    const { id } = await off.post('Hello')
+    expect((await off.beacon({ c: 'posts', id: String(id), e: 1 })).status).toBe(204)
+    await expect(setup({ collections: ['posts'], audience: 'yes' as never })).rejects.toThrow(
+      /views.audience/,
+    )
   })
 })

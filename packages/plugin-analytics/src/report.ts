@@ -221,7 +221,7 @@ export class ReportError extends Error {
   }
 }
 
-interface Context {
+export interface Context {
   readonly cms: EasyCMS
   readonly config: Config
   readonly user: AuthUser
@@ -231,7 +231,7 @@ interface Context {
   readonly at: number
 }
 
-const localesOf = (config: Config) =>
+export const localesOf = (config: Config) =>
   config.localization
     ? config.localization.locales.map((l) =>
         typeof l === 'string' ? l : (l as { code: string }).code,
@@ -239,7 +239,7 @@ const localesOf = (config: Config) =>
     : []
 
 /** The counted collections this user may read at all. */
-async function readable(c: Context): Promise<string[]> {
+export async function readable(c: Context): Promise<string[]> {
   const result: string[] = []
   for (const slug of c.enabled) {
     const ok = await c.cms
@@ -261,7 +261,7 @@ async function readable(c: Context): Promise<string[]> {
 }
 
 /** The range's first and last day, and the range before (none for all time). */
-function period(q: ReportQuery, today: string) {
+export function period(q: ReportQuery, today: string) {
   if (q.range === 'all') return { from: null, to: today, previous: null }
   let from: string
   let to: string
@@ -588,7 +588,7 @@ export async function reportOf(
 }
 
 /** A CSV field: quoted when needed; a leading =, +, - or @ is escaped so spreadsheets don't run it. */
-function csvField(value: string | number): string {
+export function csvField(value: string | number): string {
   const text = String(value)
   const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe

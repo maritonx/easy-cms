@@ -12,6 +12,16 @@ import type {
   RequestContext,
 } from '@easy-cms/core'
 import { hmac, rateKeys } from '@easy-cms/core/internal'
+import {
+  addAudience,
+  browserOf,
+  countryHeaders,
+  countryOf,
+  deviceOf,
+  osOf,
+  sourceOf,
+} from './audience.js'
+import { audienceCsv, audienceReportOf } from './audience-report.js'
 import { csvOf, ReportError, reportOf, reportQuery, sums } from './report.js'
 
 /** Daily counts per document and locale, and one all-time row each (`day` = `*`). */
@@ -58,7 +68,22 @@ export interface ViewsOptions {
   readonly idleSeconds?: number
   /** Reading time counted of one opening of a document, at most. Default 1,800 (30 minutes). */
   readonly maxSeconds?: number
+  /**
+   * Who reads (ADR-0081): totals per day of where readers come from (referrer or `utm_source`),
+   * and their device, country, browser and OS, for the admin's Audience page. Nothing per
+   * visitor. Default `true`; `'content'` counts the same for now; `false`: off.
+   */
+  readonly audience?: boolean | 'content'
+  /**
+   * The request headers the visitor's country is read from, first found first. Default:
+   * `x-vercel-ip-country` on Vercel, else `cf-ipcountry` and `cloudfront-viewer-country`. Read
+   * only when the visitor's IP is known (`trustProxy`, or the platform's own).
+   */
+  readonly countryHeader?: string | readonly string[]
 }
+
+/** Is the Audience page on? */
+export const audienceOn = (options: ViewsOptions) => options.audience !== false
 
 /** The reading time options, checked. */
 export function readingOf(options: ViewsOptions): { idle: number; max: number } {
@@ -306,6 +331,95 @@ export function createCounter(config: Config, options: ViewsOptions) {
 
   let ipUnknown = false
   let warnedNoIp = false
+  const withAudience = audienceOn(options)
+  const countryNames = countryHeaders(options.countryHeader)
+
+  /**
+   * A visitor's hash seen today: `new` the first time, `again` after `REPEAT`, else `repeat`.
+   * The row is claimed before counting, so two requests at once count once.
+   */
+  const seen = async (
+    cms: EasyCMS,
+    key: string,
+    day: string,
+    at: number,
+  ): Promise<'new' | 'again' | 'repeat'> => {
+    const stamp = new Date(at).toISOString()
+    const { row, created } = await findOrCreate(
+      cms,
+      VISITORS,
+      { name: 'key', value: key },
+      { day, lastAt: stamp },
+    )
+    if (created) return 'new'
+    const last = Date.parse(String(row.lastAt))
+    if (Number.isFinite(last) && at - last < REPEAT) return 'repeat'
+    const { id: rowId, ...data } = row
+    const claimed = await cms.db.update({
+      collection: VISITORS,
+      id: rowId,
+      data: { ...data, lastAt: stamp, updatedAt: stamp },
+      where: { lastAt: { equals: row.lastAt } },
+    })
+    return claimed ? 'again' : 'repeat'
+  }
+
+  /**
+   * Who read (ADR-0081): a counted view adds to the reader's device, country, browser and OS,
+   * once a day as a unique reader of the collection and locale; the page's first beacon (`e`)
+   * adds an entry from its source, at most once in `REPEAT`.
+   */
+  async function countAudience(a: {
+    cms: EasyCMS
+    body: { e?: unknown; r?: unknown; u?: unknown } | null
+    ip: string | undefined
+    userAgent: string
+    headers: Headers
+    collection: string
+    locale: string
+    day: string
+    at: number
+    counted: boolean
+  }) {
+    const { cms, ip, userAgent, collection, locale, day, at } = a
+    const where = { collection, locale, day }
+    const salt = ip ? await saltOf(cms, day) : ''
+    const hash = (text: string) => hmac(salt, text, 'base64url').slice(0, 32)
+    if (a.counted) {
+      const unique =
+        !!ip &&
+        (await seen(
+          cms,
+          hash(`easy-audience\n${ip}\n${userAgent}\n${collection}\n${locale}`),
+          day,
+          at,
+        )) === 'new'
+      await addAudience(
+        cms,
+        where,
+        {
+          device: deviceOf(userAgent),
+          country: countryOf(a.headers, countryNames, !!ip),
+          browser: browserOf(userAgent),
+          os: osOf(userAgent),
+        },
+        unique,
+      )
+    }
+    if (a.body?.e !== 1 && a.body?.e !== true) return
+    const referrer = sourceOf(a.body.r, a.body.u)
+    if (!ip) {
+      await addAudience(cms, where, { referrer }, false)
+      return
+    }
+    const entry = await seen(
+      cms,
+      hash(`easy-entry\n${ip}\n${userAgent}\n${collection}\n${locale}\n${referrer}`),
+      day,
+      at,
+    )
+    if (entry !== 'repeat') await addAudience(cms, where, { referrer }, entry === 'new')
+  }
 
   /**
    * One beacon. Whatever happens the answer is the same (204), so a bot learns nothing from it.
@@ -317,11 +431,20 @@ export function createCounter(config: Config, options: ViewsOptions) {
     ip: string | undefined
     userAgent: string | null
     context: RequestContext
+    /** The request's headers, for the country (ADR-0081). */
+    headers?: Headers
     at?: number
   }): Promise<'view' | 'unique' | 'repeat' | 'ignored'> {
     const { cms, ip, userAgent, context } = args
     const at = args.at ?? now()
-    const body = args.body as { c?: unknown; id?: unknown; l?: unknown } | null
+    const body = args.body as {
+      c?: unknown
+      id?: unknown
+      l?: unknown
+      e?: unknown
+      r?: unknown
+      u?: unknown
+    } | null
     const collection = typeof body?.c === 'string' ? body.c : ''
     const id = typeof body?.id === 'string' || typeof body?.id === 'number' ? String(body.id) : ''
     if (!enabled.has(collection) || !ID.test(id)) return 'ignored'
@@ -331,6 +454,22 @@ export function createCounter(config: Config, options: ViewsOptions) {
     if (ip && limit(ip, at)) return 'ignored'
     if (!(await canRead(cms, collection, id, context, at))) return 'ignored'
     const day = dayOf(at, timeZone)
+    const done = async (outcome: 'view' | 'unique' | 'repeat') => {
+      if (withAudience)
+        await countAudience({
+          cms,
+          body,
+          ip,
+          userAgent: userAgent ?? '',
+          headers: args.headers ?? new Headers(),
+          collection,
+          locale,
+          day,
+          at,
+          counted: outcome !== 'repeat',
+        })
+      return outcome
+    }
 
     // The admin warns while views arrive without one; it stops once `trustProxy` is set.
     ipUnknown = !ip
@@ -343,7 +482,7 @@ export function createCounter(config: Config, options: ViewsOptions) {
         )
       }
       await add(cms, collection, id, locale, day, false)
-      return 'view'
+      return done('view')
     }
 
     const visitor = hmac(
@@ -351,30 +490,10 @@ export function createCounter(config: Config, options: ViewsOptions) {
       `${ip}\n${userAgent}\n${collection}\n${id}\n${locale}`,
       'base64url',
     ).slice(0, 32)
-    const stamp = new Date(at).toISOString()
-    const { row, created } = await findOrCreate(
-      cms,
-      VISITORS,
-      { name: 'key', value: visitor },
-      { day, lastAt: stamp },
-    )
-    if (created) {
-      await add(cms, collection, id, locale, day, true)
-      return 'unique'
-    }
-    const last = Date.parse(String(row.lastAt))
-    if (Number.isFinite(last) && at - last < REPEAT) return 'repeat'
-    // Claimed first, so two requests at once count once.
-    const { id: rowId, ...data } = row
-    const claimed = await cms.db.update({
-      collection: VISITORS,
-      id: rowId,
-      data: { ...data, lastAt: stamp, updatedAt: stamp },
-      where: { lastAt: { equals: row.lastAt } },
-    })
-    if (!claimed) return 'repeat'
-    await add(cms, collection, id, locale, day, false)
-    return 'view'
+    const visit = await seen(cms, visitor, day, at)
+    if (visit === 'repeat') return done('repeat')
+    await add(cms, collection, id, locale, day, visit === 'new')
+    return done(visit === 'new' ? 'unique' : 'view')
   }
 
   // When each reader last sent reading time, by a hash, a few minutes: a beacon adds at most the
@@ -661,6 +780,7 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
         body,
         ip,
         userAgent: request.headers.get('user-agent'),
+        headers: request.headers,
         context,
       })
       return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
@@ -830,7 +950,54 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
     },
   }
 
-  return [beacon, time, numbers, stats, report, csv]
+  /** The admin's Audience page (ADR-0081). */
+  const audienceReport: Endpoint = {
+    path: '/analytics/audience/report.json',
+    method: 'get',
+    handler: async ({ url, user, cms, context }) => {
+      const c = await reportContext(user, cms, context)
+      if (c instanceof Response) return c
+      try {
+        const result = await audienceReportOf(
+          { ...c, ipUnknown: counter.ipUnknown() },
+          reportQuery(url.searchParams),
+        )
+        return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) {
+        return failed(error)
+      }
+    },
+  }
+  const audienceExport: Endpoint = {
+    path: '/analytics/audience/export.csv',
+    method: 'get',
+    handler: async ({ url, user, cms, context }) => {
+      const c = await reportContext(user, cms, context)
+      if (c instanceof Response) return c
+      try {
+        const { name, body } = await audienceCsv(c, reportQuery(url.searchParams))
+        return new Response(body, {
+          headers: {
+            'content-type': 'text/csv; charset=utf-8',
+            'content-disposition': `attachment; filename="${name}"`,
+            'cache-control': 'no-store',
+          },
+        })
+      } catch (error) {
+        return failed(error)
+      }
+    },
+  }
+
+  return [
+    beacon,
+    time,
+    numbers,
+    stats,
+    report,
+    csv,
+    ...(audienceOn(options) ? [audienceReport, audienceExport] : []),
+  ]
 }
 
 /** `1234` → `1.2K` (or `1.2 พัน` in Thai): for a page that shows a document's views. */

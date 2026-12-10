@@ -6,6 +6,7 @@
  */
 
 import { defineAnalyticsPage } from './admin-page.js'
+import { defineAudiencePage } from './audience-page.js'
 import {
   duration,
   FEW_TIMED,
@@ -90,11 +91,11 @@ const STYLE = `
   a:hover { text-decoration: underline; }
   a:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
   h2 { margin: 0; font-size: 1rem; font-weight: 600; }
-  h3 { margin: 0 0 0.5rem; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; color: var(--text-muted); }
+  h3 { margin: 0 0 0.5rem; font-size: 0.86rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em; color: var(--text-muted); }
   p { margin: 0 0 0.5rem; font-size: 0.875rem; }
   .muted { color: var(--text-muted); }
-  .hint { color: var(--text-muted); font-size: 0.8rem; }
-  .warn { color: var(--warning-text, var(--text)); background: var(--warning-soft, var(--surface-2)); padding: 0.5rem; border-radius: var(--radius-sm, 8px); font-size: 0.8rem; }
+  .hint { color: var(--text-muted); font-size: 0.86rem; }
+  .warn { color: var(--warning-text, var(--text)); background: var(--warning-soft, var(--surface-2)); padding: 0.5rem; border-radius: var(--radius-sm, 8px); font-size: 0.86rem; }
   .total { margin: 0 0 0.4rem; font-size: 1.5rem; font-weight: 600; font-variant-numeric: tabular-nums; }
   .head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.75rem; }
   .bars { display: flex; align-items: flex-end; justify-content: space-between; gap: 2px; height: 3rem; margin: 0.4rem 0 0.25rem; border-radius: 4px; cursor: crosshair; touch-action: pan-y; }
@@ -102,7 +103,7 @@ const STYLE = `
   .bar { flex: 1; max-width: 2rem; min-height: 2px; border-radius: 3px 3px 0 0; background: var(--s-views); opacity: 0.75; }
   .bar.zero { background: var(--border); }
   .bar.on { opacity: 1; }
-  .caption { margin: 0 0 0.6rem; font-size: 0.8rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+  .caption { margin: 0 0 0.6rem; font-size: 0.86rem; color: var(--text-muted); font-variant-numeric: tabular-nums; }
   .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .link { all: unset; color: var(--accent-ink, var(--accent)); cursor: pointer; text-decoration: underline; }
   .link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
@@ -385,3 +386,4 @@ if (!customElements.get('ecms-views-panel')) customElements.define('ecms-views-p
 if (!customElements.get('ecms-views-widget'))
   customElements.define('ecms-views-widget', ViewsWidget)
 defineAnalyticsPage()
+defineAudiencePage()

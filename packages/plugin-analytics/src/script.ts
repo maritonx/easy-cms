@@ -22,6 +22,11 @@ export interface ScriptSettings {
    * key or touch; at most `max` seconds an opening.
    */
   readonly time?: { readonly idle: number; readonly max: number }
+  /**
+   * Who reads (ADR-0081), with views: the page's first view says where the visitor came from,
+   * the referrer's host or the link's `utm_source`, unless they came from this site.
+   */
+  readonly entry?: boolean
 }
 
 /** JSON inside a <script>: `<` can't end the element. */
@@ -110,7 +115,23 @@ export function analyticsScript(settings: ScriptSettings): string {
 
   // Views (ADR-0079): no cookie and nothing that names the visitor, so no consent to wait for.
   // Not counted: automated browsers, and people signed in to the admin on this site.
-  var lastView = '', lastAt = 0;
+  var lastView = '', lastAt = 0, entered = false;
+  // The page's first view: an entry, unless the visitor came from another page of this site.
+  function entry(body) {
+    if (!C.entry || entered) return body;
+    entered = true;
+    var host = '', utm = '';
+    try { host = d.referrer ? new URL(d.referrer).hostname.toLowerCase() : '' } catch (e) { return body }
+    try { utm = new URLSearchParams(location.search).get('utm_source') || '' } catch (e) {}
+    if (host === location.hostname.toLowerCase()) {
+      if (!utm) return body;
+      host = '';
+    }
+    body.e = 1;
+    if (host) body.r = host.slice(0, 100);
+    if (utm) body.u = utm.slice(0, 40);
+    return body;
+  }
   function view(collection, id, locale) {
     if (!C.views || !collection || id === undefined || id === null || id === '') return;
     if (w.navigator && w.navigator.webdriver) return;
@@ -124,7 +145,7 @@ export function analyticsScript(settings: ScriptSettings): string {
       w.fetch(C.api + '/analytics/view', {
         // text/plain: a simple request, no CORS preflight; no cookies, nothing to tie it to a person.
         method: 'POST', keepalive: true, credentials: 'omit', headers: { 'content-type': 'text/plain' },
-        body: JSON.stringify(locale ? { c: collection, id: String(id), l: locale } : { c: collection, id: String(id) })
+        body: JSON.stringify(entry(locale ? { c: collection, id: String(id), l: locale } : { c: collection, id: String(id) }))
       }).catch(noop);
     } catch (e) {}
   }
