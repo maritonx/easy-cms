@@ -13,7 +13,17 @@ import { sqlite } from '@easy-cms/db-sqlite'
 import { Window } from 'happy-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { analyticsPlugin, analyticsScript, DEFAULT_TEXTS, formatViews } from '../src/index.js'
-import { REPEAT, SALTS, syncTotals, VISITORS, viewsJob } from '../src/views.js'
+import { scanSums, sqlSums } from '../src/report.js'
+import {
+  dayOf,
+  daysUpTo,
+  REPEAT,
+  SALTS,
+  syncTotals,
+  VIEWS,
+  VISITORS,
+  viewsJob,
+} from '../src/views.js'
 
 const dirs: string[] = []
 const cmses: EasyCMS[] = []
@@ -311,6 +321,59 @@ describe('views', () => {
     expect(await (await get('/analytics.js')).text()).toContain('"views":true')
   })
 
+  it('cuts days in views.timeZone: 01:30 in Bangkok is the next day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // 18:30 UTC on the 10th is 01:30 on the 11th in Bangkok.
+    vi.setSystemTime(new Date('2026-12-10T18:30:00Z'))
+    const { beacon, get, post, loginAs } = await setup({
+      collections: ['posts'],
+      timeZone: 'Asia/Bangkok',
+    })
+    const { id } = await post('Hello')
+    await beacon({ c: 'posts', id })
+    const auth = await loginAs()
+    const stats = (await (
+      await get(`/analytics/views/stats.json?days=7&collection=posts&id=${id}`, auth)
+    ).json()) as { timeZone: string; dates: string[]; views: number[] }
+    expect(stats.timeZone).toBe('Asia/Bangkok')
+    expect(stats.dates.at(-1)).toBe('2026-12-11')
+    expect(stats.views.at(-1)).toBe(1)
+  })
+
+  it('changes the salt and drops the hashes at midnight in views.timeZone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T16:50:00Z')) // 23:50 in Bangkok
+    const { cms, beacon, post } = await setup({ collections: ['posts'], timeZone: 'Asia/Bangkok' })
+    const { id } = await post('Hello')
+    await beacon({ c: 'posts', id })
+    const job = viewsJob({ collections: ['posts'], timeZone: 'Asia/Bangkok' })
+    // 23:55 UTC is already the 11th in Bangkok: yesterday's hash and salt go.
+    await job.run({ cms, now: new Date('2026-12-10T16:55:00Z') })
+    expect(await cms.db.count({ collection: VISITORS })).toBe(1)
+    await job.run({ cms, now: new Date('2026-12-10T17:05:00Z') })
+    expect(await cms.db.count({ collection: VISITORS })).toBe(0)
+    expect(await cms.db.count({ collection: SALTS })).toBe(0)
+  })
+
+  it('refuses a time zone that is not one', () => {
+    expect(() =>
+      analyticsPlugin({ views: { collections: ['posts'], timeZone: 'Bangkok' } })(
+        defineConfig({
+          secret: 'x'.repeat(32),
+          db: sqlite({ url: ':memory:' }),
+          collections: [{ slug: 'posts', fields: [{ name: 'title', type: 'text' }] }],
+        } as Config),
+      ),
+    ).toThrow(/views.timeZone "Bangkok"/)
+  })
+
+  it('lists calendar days, also across a change to summer time', () => {
+    expect(dayOf(Date.parse('2026-12-10T18:30:00Z'))).toBe('2026-12-10')
+    expect(dayOf(Date.parse('2026-12-10T18:30:00Z'), 'Asia/Bangkok')).toBe('2026-12-11')
+    // Europe/London moves its clocks on 29 March 2026.
+    expect(daysUpTo('2026-03-30', 3)).toEqual(['2026-03-28', '2026-03-29', '2026-03-30'])
+  })
+
   it('formats numbers for a page', () => {
     expect(formatViews(950)).toBe('950')
     expect(formatViews(1234)).toBe('1.2K')
@@ -379,5 +442,228 @@ describe('analytics.js views', () => {
     expect(
       page('<span data-easy-view="posts:1"></span>', { cookie: 'ecms-csrf=abc' }).sent,
     ).toEqual([])
+  })
+})
+
+/** Rows of `analytics-views` as the counter would leave them, with the all-time `*` rows. */
+async function seed(
+  cms: EasyCMS,
+  rows: { doc: string | number; locale: string; day: string; views: number; uniques: number }[],
+) {
+  const all = new Map<string, { doc: string; locale: string; views: number; uniques: number }>()
+  for (const r of rows) {
+    const doc = String(r.doc)
+    await cms.db.create({
+      collection: VIEWS,
+      data: {
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        key: `posts:${doc}:${r.locale}:${r.day}`,
+        collection: 'posts',
+        doc,
+        locale: r.locale,
+        day: r.day,
+        views: r.views,
+        uniques: r.uniques,
+      },
+    })
+    const k = `${doc}:${r.locale}`
+    const a = all.get(k) ?? { doc, locale: r.locale, views: 0, uniques: 0 }
+    a.views += r.views
+    a.uniques += r.uniques
+    all.set(k, a)
+  }
+  for (const a of all.values())
+    await cms.db.create({
+      collection: VIEWS,
+      data: {
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        key: `posts:${a.doc}:${a.locale}:*`,
+        collection: 'posts',
+        doc: a.doc,
+        locale: a.locale,
+        day: '*',
+        views: a.views,
+        uniques: a.uniques,
+      },
+    })
+}
+
+type Report = {
+  from: string
+  to: string
+  previous: { from: string; to: string } | null
+  totals: { views: number; uniques: number; docs: number }
+  previousTotals: { views: number; uniques: number; docs: number } | null
+  dates: string[]
+  views: number[]
+  previousViews: number[] | null
+  rows: {
+    id: string
+    title: string | null
+    views: number
+    previous: number | null
+    locales: Record<string, number>
+    spark: number[]
+  }[]
+  page: number
+  pages: number
+  rowCount: number
+  locales: string[]
+}
+
+describe('the Analytics page', () => {
+  const localized = {
+    localization: { locales: ['en', 'th'], defaultLocale: 'en' },
+  } as Partial<Config>
+
+  async function site() {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T08:00:00Z'))
+    const s = await setup({ collections: ['posts'] }, localized)
+    const alpha = await s.post('Alpha')
+    const beta = await s.post('Beta')
+    await seed(s.cms, [
+      { doc: alpha.id, locale: 'en', day: '2026-12-09', views: 5, uniques: 4 },
+      { doc: alpha.id, locale: 'th', day: '2026-12-09', views: 3, uniques: 3 },
+      // The week before.
+      { doc: alpha.id, locale: 'en', day: '2026-12-01', views: 2, uniques: 2 },
+      { doc: beta.id, locale: 'en', day: '2026-12-10', views: 1, uniques: 1 },
+    ])
+    const auth = await s.loginAs()
+    const report = async (query: string) => {
+      const res = await s.get(`/analytics/views/report.json?${query}`, auth)
+      return { status: res.status, body: (await res.json()) as Report }
+    }
+    return { ...s, alpha: String(alpha.id), beta: String(beta.id), auth, report }
+  }
+
+  it('compares a range with the one before, per day and per document', async () => {
+    const { report, alpha, beta } = await site()
+    const { body: r } = await report('range=7')
+    expect([r.from, r.to]).toEqual(['2026-12-04', '2026-12-10'])
+    expect(r.previous).toEqual({ from: '2026-11-27', to: '2026-12-03' })
+    expect(r.totals).toEqual({ views: 9, uniques: 8, docs: 2 })
+    expect(r.previousTotals).toEqual({ views: 2, uniques: 2, docs: 1 })
+    expect(r.views).toEqual([0, 0, 0, 0, 0, 8, 1])
+    expect(r.previousViews?.reduce((a, b) => a + b, 0)).toBe(2)
+    expect(r.locales).toEqual(['en', 'th'])
+    expect(r.rows.map((row) => [row.id, row.title, row.views, row.previous])).toEqual([
+      [alpha, 'Alpha', 8, 2],
+      [beta, 'Beta', 1, 0],
+    ])
+    expect(r.rows[0]?.locales).toEqual({ en: 5, th: 3 })
+    expect(r.rows[0]?.spark).toEqual([0, 0, 0, 0, 0, 8, 0])
+  })
+
+  it('filters by language, sorts, and reads all time from the all-time rows', async () => {
+    const { report, alpha, beta } = await site()
+    const th = (await report('range=7&locale=th')).body
+    expect(th.totals.views).toBe(3)
+    expect(th.rows.map((row) => row.id)).toEqual([alpha])
+
+    const byTitle = (await report('range=7&sort=title&dir=desc')).body
+    expect(byTitle.rows.map((row) => row.title)).toEqual(['Beta', 'Alpha'])
+    const fewest = (await report('range=7&sort=views&dir=asc')).body
+    expect(fewest.rows.map((row) => row.id)).toEqual([beta, alpha])
+
+    const all = (await report('range=all')).body
+    expect(all.from).toBe('2026-12-01')
+    expect(all.previous).toBeNull()
+    expect(all.totals.views).toBe(11)
+    expect(all.dates).toHaveLength(10)
+
+    // A custom range given backwards, and one in the future, are put right.
+    const custom = (await report('range=custom&from=2026-12-31&to=2026-12-09')).body
+    expect([custom.from, custom.to]).toEqual(['2026-12-09', '2026-12-10'])
+    expect(custom.previous).toEqual({ from: '2026-12-07', to: '2026-12-08' })
+  })
+
+  it("shows a deleted document by its id, refuses what it doesn't know, and asks for a login", async () => {
+    const { report, cms, beta, get } = await site()
+    await cms.delete('posts' as never, beta as never)
+    const r = (await report('range=7')).body
+    expect(r.rows.find((row) => row.id === beta)?.title).toBeNull()
+    expect(r.totals.views).toBe(9)
+    expect((await report('range=7&locale=fr')).status).toBe(400)
+    expect((await report('range=custom&from=yesterday&to=today')).status).toBe(400)
+    expect((await report('collection=pages')).status).toBe(404)
+    expect((await get('/analytics/views/report.json')).status).toBe(401)
+  })
+
+  it('pages the documents 50 at a time', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T08:00:00Z'))
+    const { cms, post, get, loginAs } = await setup()
+    const rows = []
+    for (let i = 1; i <= 52; i++) {
+      const { id } = await post(`Post ${i}`)
+      rows.push({ doc: id, locale: '', day: '2026-12-10', views: i, uniques: 1 })
+    }
+    await seed(cms, rows)
+    const auth = await loginAs()
+    const page2 = (await (
+      await get('/analytics/views/report.json?range=7&page=2', auth)
+    ).json()) as Report
+    expect([page2.page, page2.pages, page2.rowCount]).toEqual([2, 2, 52])
+    expect(page2.rows.map((r) => r.title)).toEqual(['Post 2', 'Post 1'])
+    const far = (await (
+      await get('/analytics/views/report.json?range=7&page=9', auth)
+    ).json()) as Report
+    expect(far.page).toBe(2)
+  })
+
+  it('adds up the same with SQL and without', async () => {
+    const { cms } = await site()
+    const query = {
+      collections: ['posts'],
+      from: '0000-01-01',
+      to: '2026-12-10',
+      by: ['doc', 'locale'] as const,
+    }
+    const order = (rows: { doc?: string; locale?: string }[]) =>
+      [...rows].sort((a, b) => `${a.doc}${a.locale}`.localeCompare(`${b.doc}${b.locale}`))
+    const sql = order(await sqlSums(cms, { ...query, by: [...query.by] }))
+    expect(sql).toHaveLength(3)
+    expect(sql).toEqual(order(await scanSums(cms, { ...query, by: [...query.by] })))
+    const th = { ...query, by: ['day'] as 'day'[], locale: 'th' }
+    expect(await sqlSums(cms, th)).toEqual(await scanSums(cms, th))
+  })
+
+  it('exports CSV: a line per document, or per day and language', async () => {
+    const { get, auth, alpha, beta, cms } = await site()
+    await cms.update('posts' as never, beta as never, { title: '=HYPERLINK("x")' } as never)
+    const summary = await get('/analytics/views/export.csv?range=7&kind=summary', auth)
+    expect(summary.headers.get('content-type')).toContain('text/csv')
+    expect(summary.headers.get('content-disposition')).toContain(
+      'views-summary_2026-12-04_2026-12-10.csv',
+    )
+    expect((await summary.text()).replace('\ufeff', '').split('\r\n')).toEqual([
+      'collection,id,title,views,uniques',
+      `posts,${alpha},Alpha,8,7`,
+      `posts,${beta},"'=HYPERLINK(""x"")",1,1`,
+      '',
+    ])
+    const daily = await (await get('/analytics/views/export.csv?range=7&kind=daily', auth)).text()
+    expect(daily.replace('\ufeff', '').split('\r\n')).toEqual([
+      'date,collection,id,locale,views,uniques',
+      `2026-12-09,posts,${alpha},en,5,4`,
+      `2026-12-09,posts,${alpha},th,3,3`,
+      `2026-12-10,posts,${beta},en,1,1`,
+      '',
+    ])
+    expect((await get('/analytics/views/export.csv?kind=daily')).status).toBe(401)
+  })
+
+  it('adds the page to an Analytics menu group, for the roles that see views', async () => {
+    const { cms } = await setup({ collections: ['posts'], roles: ['admin'] })
+    expect(cms.config.admin.nav).toContainEqual(
+      expect.objectContaining({ id: 'analytics', icon: 'chart-line' }),
+    )
+    const page = cms.config.admin.pages.find((p) => p.path === 'analytics')
+    expect(page).toMatchObject({ group: 'analytics', component: { tag: 'ecms-analytics-page' } })
+    expect(await page?.access?.({ user: { role: 'admin' } as never })).toBe(true)
+    expect(await page?.access?.({ user: { role: 'editor' } as never })).toBe(false)
   })
 })

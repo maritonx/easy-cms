@@ -12,6 +12,7 @@ import type {
   RequestContext,
 } from '@easy-cms/core'
 import { hmac, rateKeys } from '@easy-cms/core/internal'
+import { csvOf, ReportError, reportOf, reportQuery, sums } from './report.js'
 
 /** Daily counts per document and locale, and one all-time row each (`day` = `*`). */
 export const VIEWS = 'analytics-views'
@@ -22,7 +23,7 @@ export const SALTS = 'analytics-salts'
 /** The field of the document's all-time views, kept up to date by the job. */
 export const FIELD = 'views'
 /** The all-time row's `day`. */
-const ALL = '*'
+export const ALL = '*'
 /** The same visitor opening the same document again within this time is one view. */
 export const REPEAT = 30 * 60_000
 
@@ -40,6 +41,12 @@ export interface ViewsOptions {
    * Views a visitor's IP may send per `window` seconds. Default 60 a minute; `false`: no limit.
    */
   readonly rateLimit?: { readonly max?: number; readonly window?: number } | false
+  /**
+   * Where a day starts and ends (an IANA name, e.g. `Asia/Bangkok`): the days views are counted
+   * in, and when the visitor hash's salt changes. Default `UTC`. Set it before there are views:
+   * changed later, the days before and after are cut at different hours.
+   */
+  readonly timeZone?: string
 }
 
 const nobody = () => false
@@ -50,10 +57,45 @@ const BOT =
 
 export const isBot = (userAgent: string | null) => !userAgent || BOT.test(userAgent)
 
-/** `YYYY-MM-DD` in UTC. */
-export const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10)
+const formats = new Map<string, Intl.DateTimeFormat>()
+/** `YYYY-MM-DD` in `timeZone` (default UTC). */
+export function dayOf(time: number, timeZone = 'UTC'): string {
+  let format = formats.get(timeZone)
+  if (!format) {
+    // en-CA writes dates as YYYY-MM-DD.
+    format = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+    formats.set(timeZone, format)
+  }
+  return format.format(time)
+}
 
-const ID = /^[A-Za-z0-9_-]{1,64}$/
+/** The `days` dates up to `last` (`YYYY-MM-DD`), oldest first: calendar days, whatever DST does. */
+export function daysUpTo(last: string, days: number): string[] {
+  const end = Date.parse(`${last}T00:00:00Z`)
+  return Array.from({ length: days }, (_, i) =>
+    new Date(end - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+  )
+}
+
+/** The option's time zone, checked: a wrong name would count every view on no day at all. */
+export function timeZoneOf(options: ViewsOptions): string {
+  const zone = options.timeZone ?? 'UTC'
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone })
+  } catch {
+    throw new Error(
+      `analyticsPlugin: views.timeZone "${zone}" is not a time zone (e.g. Asia/Bangkok)`,
+    )
+  }
+  return zone
+}
+
+export const ID = /^[A-Za-z0-9_-]{1,64}$/
 
 type Row = Record<string, unknown> & { id: string | number }
 
@@ -158,6 +200,7 @@ export function createCounter(config: Config, options: ViewsOptions) {
   const rate =
     options.rateLimit === false ? null : { max: 60, window: 60, ...(options.rateLimit ?? {}) }
   const secret = config.secret
+  const timeZone = timeZoneOf(options)
 
   // Per process (a little looser with several servers), keyed by a hash: no IP is kept.
   let hits = new Map<string, number>()
@@ -257,7 +300,7 @@ export function createCounter(config: Config, options: ViewsOptions) {
     const locale = typeof body?.l === 'string' && locales.includes(body.l) ? body.l : ''
     if (ip && limit(ip, at)) return 'ignored'
     if (!(await canRead(cms, collection, id, context, at))) return 'ignored'
-    const day = dayOf(at)
+    const day = dayOf(at, timeZone)
 
     // The admin warns while views arrive without one; it stops once `trustProxy` is set.
     ipUnknown = !ip
@@ -342,7 +385,7 @@ export function viewsJob(options: ViewsOptions): JobConfig {
     name: 'analytics:views',
     every: 600,
     async run({ cms, now: when }) {
-      const today = dayOf(when.getTime())
+      const today = dayOf(when.getTime(), timeZoneOf(options))
       for (const collection of [VISITORS, SALTS]) {
         for (;;) {
           const old = await cms.db.find({
@@ -381,7 +424,9 @@ export async function syncTotals(cms: EasyCMS, collections: readonly string[]) {
 /** What the admin's chart and dashboard panel read. */
 export interface ViewStats {
   readonly days: number
-  /** `YYYY-MM-DD` in UTC, oldest first. */
+  /** The days' time zone (`views.timeZone`). */
+  readonly timeZone: string
+  /** `YYYY-MM-DD` in `timeZone`, oldest first. */
   readonly dates: readonly string[]
   readonly views: readonly number[]
   /** Visitors per day: the same person on two days counts twice. */
@@ -418,16 +463,19 @@ export async function statsOf(args: {
   collection?: string
   id?: string
   at?: number
+  timeZone?: string
   enabled: ReadonlySet<string>
   ipUnknown: boolean
 }): Promise<ViewStats | null> {
   const { cms, user, context, days, enabled } = args
   const at = args.at ?? now()
-  const dates = Array.from({ length: days }, (_, i) => dayOf(at - (days - 1 - i) * 86_400_000))
+  const timeZone = args.timeZone ?? 'UTC'
+  const dates = daysUpTo(dayOf(at, timeZone), days)
   const index = new Map(dates.map((d, i) => [d, i]))
   const views = new Array<number>(days).fill(0)
   const uniques = new Array<number>(days).fill(0)
   const since = dates[0] as string
+  const until = dates[dates.length - 1] as string
   const readAs = { depth: 0, overrideAccess: false, user, context }
 
   if (args.collection !== undefined && args.id !== undefined) {
@@ -437,53 +485,34 @@ export async function statsOf(args: {
       .catch(() => null)
     if (!doc) return null
     const locales: Record<string, number> = {}
-    for (let page = 1; ; page++) {
-      const result = await cms.db.find({
-        collection: VIEWS,
-        where: {
-          and: [
-            { collection: { equals: args.collection } },
-            { doc: { equals: args.id } },
-            { day: { gte: since } },
-          ],
-        },
-        sort: ['id'],
-        limit: 500,
-        page,
-      })
-      for (const row of result.docs as Row[]) {
-        const i = index.get(String(row.day))
-        if (i === undefined) continue
-        views[i] = (views[i] ?? 0) + Number(row.views ?? 0)
-        uniques[i] = (uniques[i] ?? 0) + Number(row.uniques ?? 0)
-        const locale = String(row.locale ?? '')
-        if (locale) locales[locale] = (locales[locale] ?? 0) + Number(row.views ?? 0)
-      }
-      if (result.docs.length < 500) break
+    const rows = await sums(cms, {
+      collections: [args.collection],
+      docs: [args.id],
+      from: since,
+      to: until,
+      by: ['day', 'locale'],
+    })
+    for (const row of rows) {
+      const i = index.get(row.day ?? '')
+      if (i === undefined) continue
+      views[i] = (views[i] ?? 0) + row.views
+      uniques[i] = (uniques[i] ?? 0) + row.uniques
+      if (row.locale) locales[row.locale] = (locales[row.locale] ?? 0) + row.views
     }
     const total = (await totalsOf(cms, args.collection, [args.id])).get(args.id) ?? 0
-    return { days, dates, views, uniques, total, locales, ipUnknown: args.ipUnknown }
+    return { days, timeZone, dates, views, uniques, total, locales, ipUnknown: args.ipUnknown }
   }
 
-  const perDoc = new Map<string, number>()
-  for (let page = 1; ; page++) {
-    const result = await cms.db.find({
-      collection: VIEWS,
-      where: { day: { gte: since } },
-      sort: ['id'],
-      limit: 500,
-      page,
-    })
-    for (const row of result.docs as Row[]) {
-      const i = index.get(String(row.day))
-      if (i === undefined || !enabled.has(String(row.collection))) continue
-      views[i] = (views[i] ?? 0) + Number(row.views ?? 0)
-      uniques[i] = (uniques[i] ?? 0) + Number(row.uniques ?? 0)
-      const key = `${String(row.collection)}:${String(row.doc)}`
-      perDoc.set(key, (perDoc.get(key) ?? 0) + Number(row.views ?? 0))
-    }
-    if (result.docs.length < 500) break
+  const scope = { collections: [...enabled], from: since, to: until }
+  for (const row of await sums(cms, { ...scope, by: ['day'] })) {
+    const i = index.get(row.day ?? '')
+    if (i === undefined) continue
+    views[i] = (views[i] ?? 0) + row.views
+    uniques[i] = (uniques[i] ?? 0) + row.uniques
   }
+  const perDoc = new Map<string, number>()
+  for (const row of await sums(cms, { ...scope, by: ['collection', 'doc'] }))
+    if (row.views) perDoc.set(`${row.collection}:${row.doc}`, row.views)
   // The five most viewed that this user may read, with their titles.
   const top: { collection: string; id: string; title: string; views: number }[] = []
   for (const [key, n] of [...perDoc].sort((a, b) => b[1] - a[1])) {
@@ -499,7 +528,7 @@ export async function statsOf(args: {
     const title = useAsTitle ? doc[useAsTitle] : undefined
     top.push({ collection, id, title: typeof title === 'string' && title ? title : id, views: n })
   }
-  return { days, dates, views, uniques, top, ipUnknown: args.ipUnknown }
+  return { days, timeZone, dates, views, uniques, top, ipUnknown: args.ipUnknown }
 }
 
 /** The endpoints: the beacon, the public numbers and the admin's. */
@@ -595,6 +624,7 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
         context,
         days,
         ...(collection !== undefined && id !== undefined ? { collection, id } : {}),
+        timeZone: timeZoneOf(options),
         enabled: counter.enabled,
         ipUnknown: counter.ipUnknown(),
       })
@@ -603,7 +633,73 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
     },
   }
 
-  return [beacon, numbers, stats]
+  /** The admin's Analytics page (ADR-0080): its numbers, and the same as CSV. */
+  const reportContext = async (
+    user: AuthUser | null,
+    cms: EasyCMS,
+    context: RequestContext,
+  ): Promise<Response | Parameters<typeof csvOf>[0]> => {
+    if (!user)
+      return Response.json({ errors: [{ message: 'Log in to see views' }] }, { status: 401 })
+    if (!mayView(user, options))
+      return Response.json({ errors: [{ message: 'Not allowed' }] }, { status: 403 })
+    return {
+      cms,
+      config,
+      user,
+      context,
+      enabled: counter.enabled,
+      timeZone: timeZoneOf(options),
+      at: now(),
+    }
+  }
+  const failed = (error: unknown) => {
+    if (error instanceof ReportError)
+      return Response.json({ errors: [{ message: error.message }] }, { status: error.status })
+    throw error
+  }
+
+  const report: Endpoint = {
+    path: '/analytics/views/report.json',
+    method: 'get',
+    handler: async ({ url, user, cms, context }) => {
+      const c = await reportContext(user, cms, context)
+      if (c instanceof Response) return c
+      try {
+        const result = await reportOf(
+          { ...c, ipUnknown: counter.ipUnknown() },
+          reportQuery(url.searchParams),
+        )
+        return Response.json(result, { headers: { 'cache-control': 'no-store' } })
+      } catch (error) {
+        return failed(error)
+      }
+    },
+  }
+
+  const csv: Endpoint = {
+    path: '/analytics/views/export.csv',
+    method: 'get',
+    handler: async ({ url, user, cms, context }) => {
+      const c = await reportContext(user, cms, context)
+      if (c instanceof Response) return c
+      const kind = url.searchParams.get('kind') === 'daily' ? 'daily' : 'summary'
+      try {
+        const { name, body } = await csvOf(c, reportQuery(url.searchParams), kind)
+        return new Response(body, {
+          headers: {
+            'content-type': 'text/csv; charset=utf-8',
+            'content-disposition': `attachment; filename="${name}"`,
+            'cache-control': 'no-store',
+          },
+        })
+      } catch (error) {
+        return failed(error)
+      }
+    },
+  }
+
+  return [beacon, numbers, stats, report, csv]
 }
 
 /** `1234` → `1.2K` (or `1.2 พัน` in Thai): for a page that shows a document's views. */

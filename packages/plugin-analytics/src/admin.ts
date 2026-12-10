@@ -5,6 +5,7 @@
  * `<api>/analytics/views/stats.json`. Plain DOM, no framework; styles use the admin's CSS variables.
  */
 
+import { defineAnalyticsPage } from './admin-page.js'
 import type { ViewStats } from './views.js'
 
 type Api = (method: string, path: string, body?: unknown) => Promise<unknown>
@@ -28,6 +29,7 @@ const MESSAGES = {
     failed: "Couldn't load the numbers.",
     none: 'No views yet.',
     top: 'Most viewed',
+    more: 'All views',
     noIp: 'The visitor’s IP address is unknown, so unique visitors aren’t counted: set trustProxy when the site is behind a proxy.',
   },
   th: {
@@ -47,6 +49,7 @@ const MESSAGES = {
     failed: 'โหลดตัวเลขไม่สำเร็จ',
     none: 'ยังไม่มีคนอ่าน',
     top: 'อ่านมากที่สุด',
+    more: 'ดูทั้งหมด',
     noIp: 'ไม่รู้ IP ของผู้อ่าน จึงไม่นับผู้อ่านไม่ซ้ำ: ตั้ง trustProxy เมื่อเว็บอยู่หลัง proxy',
   },
 } as const
@@ -78,6 +81,7 @@ const STYLE = `
   ol, ul { list-style: none; margin: 0; padding: 0; }
   li { display: flex; justify-content: space-between; gap: 0.75rem; padding: 0.4rem 0; border-top: 1px solid var(--border); font-size: 0.875rem; }
   li span:last-child { font-variant-numeric: tabular-nums; color: var(--text-muted); }
+  .more { margin: 0.6rem 0 0; }
 `
 
 /** Bars per day, scaled to the highest, each with a tooltip; one image for screen readers. */
@@ -260,6 +264,7 @@ class ViewsWidget extends ViewsElement {
       <section aria-labelledby="title">
         <div class="head"><h2 id="title">${esc(this.t('views'))}</h2><span class="muted">${esc(this.t('range7'))}</span></div>
         ${body}
+        <p class="more"><a href="${esc(`${this.settings.adminPath ?? '/admin'}/p/analytics`)}" data-to="/p/analytics">${esc(this.t('more'))} →</a></p>
       </section>`
     // Links open in the admin without reloading.
     for (const a of root.querySelectorAll<HTMLAnchorElement>('a[data-to]')) {
@@ -276,3 +281,4 @@ class ViewsWidget extends ViewsElement {
 if (!customElements.get('ecms-views-panel')) customElements.define('ecms-views-panel', ViewsPanel)
 if (!customElements.get('ecms-views-widget'))
   customElements.define('ecms-views-widget', ViewsWidget)
+defineAnalyticsPage()
