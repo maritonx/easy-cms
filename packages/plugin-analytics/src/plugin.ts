@@ -9,6 +9,7 @@ import type {
 import { definePlugin } from '@easy-cms/core'
 import { AUDIENCE, audienceCollection } from './audience.js'
 import { GA4, ga4Integration, HITS, hitsCollection, hitsJob, onOrder } from './ga4.js'
+import { importCommand } from './import.js'
 import { INFO } from './info.js'
 import { analyticsScript } from './script.js'
 import {
@@ -349,6 +350,10 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
       ],
       integrations: [...(config.integrations ?? []), ga4Integration],
       jobs: [...(config.jobs ?? []), hitsJob, ...(views ? [viewsJob(views)] : [])],
+      cliCommands: [
+        ...(config.cliCommands ?? []),
+        ...(views ? [importCommand(config, views)] : []),
+      ],
       ...(views
         ? {
             admin: {

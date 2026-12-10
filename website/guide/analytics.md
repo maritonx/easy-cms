@@ -360,6 +360,44 @@ The same numbers come from `GET <api>/analytics/audience/report.json` and
 `GET <api>/analytics/audience/export.csv` (`dimension,value,uniques,views`). Updating from a version
 without it? Run `easy-cms migrate:create` and `easy-cms migrate`: the counts get a table.
 
+### Import views from before {#views-import}
+
+Counted views start the day you add `views`. Views another tool counted before (Umami, Plausible,
+GA…) can be added with `easy-cms analytics:import`, from a CSV of daily numbers per document:
+
+```csv
+collection,slug,locale,day,views,uniques
+posts,hello-world,,2026-11-02,41,35
+posts,hello-world,,2026-11-03,18,16
+```
+
+- `collection`: one of `views.collections`.
+- `slug` or `doc`: the document's slug, or its id. With slugs, the CSV can be made without the
+  database: from the paths of the other tool's report.
+- `locale`: one of the site's locales; empty on a site without them.
+- `day`: `YYYY-MM-DD`, in `views.timeZone`. Not after today.
+- `views`, and `uniques` (optional, at most `views`): the day's numbers.
+
+```bash
+npx easy-cms analytics:import views.csv --dry-run
+npx easy-cms analytics:import views.csv
+```
+
+Without a file it reads the standard input, e.g. `docker compose exec -T web npx easy-cms
+analytics:import < views.csv`. Every line is checked first: with a problem (an unknown slug, a
+date that isn't one), each is listed with its line and nothing is imported. `--dry-run` lists what
+each line would do and writes nothing.
+
+Each line **sets** its day, and the document's all-time total and `views` field follow at once.
+Running the same file again changes nothing. A day that has other numbers already (counted by
+Easy CMS, or imported before) is kept and reported, unless `--overwrite`: so import days before
+the first day Easy CMS counted, and the two never add up twice. Imported days have no reading time
+and no audience: the Views page's average reading time comes from the days that have it.
+
+Numbers from another tool aren't counted the same way: script blockers often stop third-party
+tools, which may count admin users and reloads too. The imported days are added up with the
+counted ones, as one number.
+
 ## Content Security Policy {#csp}
 
 If your site sends a Content Security Policy, allow Tag Manager, and anything your tags load:
