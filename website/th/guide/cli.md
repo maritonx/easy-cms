@@ -341,6 +341,7 @@ build component ที่เขียนด้วย Vue (`.vue`), React (`.tsx`
 ### คำสั่งจาก plugin {#commands-from-plugins}
 
 Plugin เพิ่มคำสั่งเองได้ เช่น `easy-cms nested:rebuild` จาก plugin [หน้าย่อย](./nested-docs)
+หรือ `easy-cms analytics:import` สำหรับ[นำเข้ายอดวิวจากระบบอื่น](./analytics#views-import)
 ถ้าพิมพ์คำสั่งที่ไม่รู้จัก `npx easy-cms` จะแสดงคำสั่งที่ config ของคุณมี config ของคุณก็เพิ่มคำสั่งเองได้
 
 ```ts

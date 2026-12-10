@@ -365,7 +365,8 @@ file changes. Needs `@easy-cms/admin-build` and the framework's Vite plugin in t
 ### Commands from plugins
 
 Plugins can add commands, e.g. `easy-cms nested:rebuild` from the [nested pages](./nested-docs)
-plugin. `npx easy-cms --help` for an unknown command lists the ones your config has. Your own
+plugin, or `easy-cms analytics:import` to [import views from before](./analytics#views-import).
+`npx easy-cms --help` for an unknown command lists the ones your config has. Your own
 config can add them too:
 
 ```ts
