@@ -1,5 +1,12 @@
 # @easy-cms/db-sqlite
 
+## 1.63.0
+
+### Patch Changes
+
+- @easy-cms/core@1.63.0
+  - @easy-cms/drizzle@1.63.0
+
 ## 1.62.0
 
 ### Patch Changes

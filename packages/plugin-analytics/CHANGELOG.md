@@ -1,5 +1,33 @@
 # @easy-cms/plugin-analytics
 
+## 1.63.0
+
+### Minor Changes
+
+- 0397145: An Analytics page in the admin for views (ADR-0080): **Analytics → Views** at `<admin>/p/analytics`.
+  
+  - The views, daily unique visitors and documents viewed over 7, 30 or 90 days, two dates or all
+    time, each against the same number of days before; a chart per day (per week past 120 days).
+  - Every document viewed, 50 to a page, sortable by views, visitors, title or change, with its
+    views per language and a trend line; filters for collection and language. The range and filters
+    are in the page's address.
+  - Export CSV: a line per document, or per document, day and language.
+  - `GET <api>/analytics/views/report.json` and `GET <api>/analytics/views/export.csv`, for the
+    `views.roles`. The dashboard's Views panel links to the page.
+  - The sums, the dashboard panel's and the edit page's included, are now made by the database with
+    `GROUP BY` (SQLite and Postgres), not by reading every row.
+- 6c1fe52: Audience (ADR-0081): pages that aren't content (the home page, a category, search…) are counted too. `analytics.js` watches the page's address and sends a beacon for a page with no document, with its language but not its address; the Audience page gets **Whole site / Content only** and "Other pages" in its content filter. `views.audience: 'content'` counts content only, as before.
+- 08d36b0: Audience (ADR-0081): a new **Analytics → Audience** page shows where readers come from (referrer host, known sites by name, or `utm_source`, counted on entering the site) and their device, country, browser and OS, as daily totals: nothing per visitor. `analytics.js` sends the entry's source with the page's first view. The country is read from the CDN's header (`views.countryHeader`) only when the visitor's IP is known. On by default; `views.audience: false` turns it off. The counts get a table: run `easy-cms migrate:create` and `easy-cms migrate`.
+- d2fe9f7: Reading time (ADR-0080): `analytics.js` measures the seconds a document is read (shown, and its reader active within `views.idleSeconds`, at most `views.maxSeconds` an opening) and sends them to `POST /analytics/time`. The admin shows the average on the Analytics page (a card, a sortable column), in the CSV and in the edit page's panel. The counts get two columns: run `easy-cms migrate:create` and `easy-cms migrate`.
+- `views.timeZone` says where a day starts for views (ADR-0079), e.g. `Asia/Bangkok`; default UTC.
+  It cuts the daily counts, the admin's days and the change of the visitor hash's salt; a name that
+  isn't a time zone fails when the config loads. Set it before the first views: days already counted
+  keep their start.
+
+### Patch Changes
+
+- @easy-cms/core@1.63.0
+
 ## 1.62.0
 
 ### Minor Changes
