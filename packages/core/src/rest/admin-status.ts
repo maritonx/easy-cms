@@ -48,6 +48,11 @@ export interface AdminStatus {
     search: string | null
     /** `telemetry` is on: OpenTelemetry traces or metrics. */
     telemetry: boolean
+    /**
+     * With `telemetry`, for each signal it turns on: whether an OpenTelemetry SDK takes it, checked
+     * as the status is read. All `false`: spans and metrics go nowhere. `null` without `telemetry`.
+     */
+    telemetrySdk: { traces?: boolean; metrics?: boolean } | null
     /** The config's plugins, with their name and version when they give them. */
     plugins: { name?: string; version?: string }[]
     /** Field types from packages (`fieldTypes`). */
@@ -147,6 +152,7 @@ export async function adminStatus(cms: EasyCMS): Promise<AdminStatus> {
       email: email ? (email.name ?? 'custom') : null,
       search: config.search ? (config.search.name ?? 'custom') : null,
       telemetry: !!config.telemetry,
+      telemetrySdk: cms.telemetry?.sdk() ?? null,
       plugins: config.installedPlugins.map((p) => ({ ...p })),
       fieldTypes: config.fieldTypes.map((t) => t.name),
     },

@@ -1,4 +1,5 @@
 import {
+  type AdminStatus,
   type Config,
   ConfigError,
   createEasyCMS,
@@ -269,6 +270,19 @@ describe('telemetry (#179)', () => {
     expect(
       finished.filter((s) => s.spanContext().traceId === requestTrace && s.name.includes('outbox')),
     ).toEqual([])
+    await cms.destroy()
+  })
+
+  it("tells the dashboard that the app's SDK takes traces and metrics", async () => {
+    const cms = await open(config())
+    await cms.create('users', { email: 'a@x.co', password: 'password123', role: 'admin' })
+    const { token } = await cms.auth.login({ email: 'a@x.co', password: 'password123' })
+    const response = await createRestHandler(cms)(
+      new Request(`${BASE}/admin/status`, { headers: { authorization: `Bearer ${token}` } }),
+    )
+    const { system } = (await response.json()) as AdminStatus
+    expect(system.telemetry).toBe(true)
+    expect(system.telemetrySdk).toEqual({ traces: true, metrics: true })
     await cms.destroy()
   })
 

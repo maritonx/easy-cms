@@ -1,6 +1,6 @@
 import type { AdminCollection, AdminDashboardItem, AdminField } from '@easy-cms/core'
 import { describe, expect, it } from 'vitest'
-import { dashboardBlocks, fieldText, statText } from '../app/src/lib/dashboard'
+import { dashboardBlocks, fieldText, statText, telemetryText } from '../app/src/lib/dashboard'
 
 // The dashboard drawn from the config (ADR-0078, #527).
 
@@ -72,5 +72,39 @@ describe('the dashboard from the config', () => {
     } as AdminField
     expect(fieldText(stage, 'won', find)).toBe('Won')
     expect(fieldText(undefined, null, find)).toBe('')
+  })
+})
+
+describe("the System card's telemetry", () => {
+  it('warns when telemetry is on but no OpenTelemetry SDK takes it', () => {
+    expect(telemetryText({ telemetry: false, telemetrySdk: null })).toBeNull()
+    expect(
+      telemetryText({ telemetry: true, telemetrySdk: { traces: true, metrics: true } }),
+    ).toEqual({ key: 'status.telemetryOn', warn: false })
+    // No SDK: @opentelemetry/api's no-ops send nothing anywhere.
+    expect(
+      telemetryText({ telemetry: true, telemetrySdk: { traces: false, metrics: false } }),
+    ).toEqual({ key: 'status.telemetryNoSdk', warn: true })
+    expect(telemetryText({ telemetry: true, telemetrySdk: { traces: false } })).toEqual({
+      key: 'status.telemetryNoSdk',
+      warn: true,
+    })
+    // An SDK for one signal only.
+    expect(
+      telemetryText({ telemetry: true, telemetrySdk: { traces: true, metrics: false } }),
+    ).toEqual({ key: 'status.telemetryNoMetrics', warn: true })
+    expect(
+      telemetryText({ telemetry: true, telemetrySdk: { traces: false, metrics: true } }),
+    ).toEqual({ key: 'status.telemetryNoTraces', warn: true })
+    // Metrics off in the config: traces are all there is to send.
+    expect(telemetryText({ telemetry: true, telemetrySdk: { traces: true } })).toEqual({
+      key: 'status.telemetryOn',
+      warn: false,
+    })
+    // Older servers don't say.
+    expect(telemetryText({ telemetry: true } as never)).toEqual({
+      key: 'status.telemetryOn',
+      warn: false,
+    })
   })
 })

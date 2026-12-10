@@ -691,10 +691,13 @@ export class EasyCMS<C extends Config = Config> {
           config.collections,
           config.localization ? config.localization.locales : [null],
           logger,
+          // Each locale's own values: a fallback would index the default locale's text under
+          // another locale, where a search finds a document never written in it.
           (collection, id, locale) =>
             this.findById(collection as Slug<C>, id, {
               draft: false,
               depth: 0,
+              fallbackLocale: false,
               ...(locale ? { locale } : {}),
             }) as Promise<Record<string, unknown> | null>,
           (collection, locale) => this.publishedPages(collection, locale),
@@ -3050,7 +3053,10 @@ export class EasyCMS<C extends Config = Config> {
     this.searchIndex?.start()
   }
 
-  /** Published documents of a collection in a locale, a page at a time, for the search index. */
+  /**
+   * Published documents of a collection in a locale, a page at a time, for the search index: the
+   * locale's own values, without fallback.
+   */
   private async *publishedPages(
     collection: string,
     locale: string | null,
@@ -3060,6 +3066,7 @@ export class EasyCMS<C extends Config = Config> {
       depth: 0,
       limit: 100,
       sort: 'id',
+      fallbackLocale: false,
       ...(locale ? { locale } : {}),
     } as const
     if (this.db.findAfter) {
