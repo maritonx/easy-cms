@@ -19,6 +19,7 @@ import { type Component, computed, nextTick, onBeforeUnmount, ref, watch } from 
 import { useRouter } from 'vue-router'
 import { pageActions } from '../lib/actions'
 import { api } from '../lib/api'
+import { localeQuery } from '../lib/content-locale'
 import { label, locale, setLocale, t } from '../lib/i18n'
 import { collectionIcon } from '../lib/icons'
 import { crumbsFor, entryOf, flatten, navState } from '../lib/nav'
@@ -241,7 +242,8 @@ watch(query, (q) => {
     try {
       const result = await api<{ docs: SearchHit[] }>(
         'GET',
-        `/admin/ui/search?q=${encodeURIComponent(text)}`,
+        // Titles show in the content language being edited, else the first one written.
+        `/admin/ui/search?q=${encodeURIComponent(text)}${localeQuery()}`,
       )
       if (ask === asked) hits.value = result.docs
     } catch {

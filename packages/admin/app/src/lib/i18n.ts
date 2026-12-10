@@ -654,6 +654,9 @@ const en = {
   'status.searchMemory': 'In memory (development)',
   'status.telemetry': 'Telemetry',
   'status.telemetryOn': 'OpenTelemetry',
+  'status.telemetryNoSdk': 'On, but no OpenTelemetry SDK is registered: nothing is sent',
+  'status.telemetryNoTraces': 'OpenTelemetry, but no SDK takes traces',
+  'status.telemetryNoMetrics': 'OpenTelemetry, but no SDK takes metrics',
   'status.plugins': 'Plugins',
   'status.unnamed': '{count} without a name',
   'status.fieldTypes': 'Field types',
@@ -2166,6 +2169,9 @@ const th: Record<MessageKey, string> = {
   'status.searchMemory': 'ในหน่วยความจำ (สำหรับพัฒนา)',
   'status.telemetry': 'Trace และ metric',
   'status.telemetryOn': 'ส่งผ่าน OpenTelemetry',
+  'status.telemetryNoSdk': 'เปิดอยู่ แต่ไม่มี OpenTelemetry SDK ที่ลงทะเบียนไว้ จึงไม่มีอะไรถูกส่งออกไป',
+  'status.telemetryNoTraces': 'ส่งผ่าน OpenTelemetry แต่ไม่มี SDK รับ trace',
+  'status.telemetryNoMetrics': 'ส่งผ่าน OpenTelemetry แต่ไม่มี SDK รับ metric',
   'status.plugins': 'Plugin',
   'status.unnamed': 'ไม่มีชื่ออีก {count} ตัว',
   'status.fieldTypes': 'ชนิด field',
@@ -3060,7 +3066,36 @@ export function setMessages(next: Partial<Record<Locale, Readonly<Record<string,
 
 export function t(key: MessageKey, params: Record<string, string | number> = {}): string {
   const template = custom.value[locale.value]?.[key] ?? messages[locale.value][key] ?? en[key]
-  return template.replace(/\{(\w+)\}/g, (_, name: string) => String(params[name] ?? `{${name}}`))
+  const fill = (name: string) => String(params[name] ?? `{${name}}`)
+  if (locale.value === 'th') return spacedThai(template, fill)
+  return template.replace(/\{(\w+)\}/g, (_, name: string) => fill(name))
+}
+
+/** Thai letters, vowels and marks; not Thai digits or ฿, which keep their space like numbers. */
+const THAI = /[\u0E01-\u0E3A\u0E40-\u0E4E]/
+
+/**
+ * Thai puts no space between Thai words, but its templates space each placeholder so an English
+ * label doesn't run into the Thai text ("เพิ่ม Post"). A space next to a placeholder goes when the
+ * letters on both sides of it are Thai: "เพิ่ม {label}" with ดีล is "เพิ่มดีล".
+ */
+function spacedThai(template: string, fill: (name: string) => string): string {
+  // Even indexes: the template's text; odd: the filled-in values.
+  const parts = template.split(/\{(\w+)\}/).map((part, i) => (i % 2 ? fill(part) : part))
+  const thai = (char: string | undefined) => char !== undefined && THAI.test(char)
+  for (let i = 0; i < parts.length; i += 2) {
+    let text = parts[i] as string
+    const before = parts[i - 1]
+    const after = parts[i + 1]
+    if (before !== undefined && text.startsWith(' ')) {
+      if (thai(before.at(-1)) && thai(text[1] ?? after?.[0])) text = text.slice(1)
+    }
+    if (after !== undefined && text.endsWith(' ')) {
+      if (thai(after[0]) && thai(text.at(-2) ?? before?.at(-1))) text = text.slice(0, -1)
+    }
+    parts[i] = text
+  }
+  return parts.join('')
 }
 
 /** Resolves a config label (string or per-locale object), falling back to a humanized name. */

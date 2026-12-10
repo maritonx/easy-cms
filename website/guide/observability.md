@@ -67,6 +67,49 @@ strings, emails or user ids.
 With JSON logs, each line logged inside a span has its `traceId` and `spanId`, next to the
 `requestId`: from a log line you can open its trace.
 
+### Traces without a request
+
+Two kinds of trace start outside any request, so expect them in an otherwise quiet service:
+
+- **At each start:** applying `auth.password` reads the sign-in settings saved in the admin and
+  the policy recorded last time: `db find admin-settings` and
+  `db findGlobal easy-cms:password-policy`, each a trace of its own with no parent. A changed
+  policy adds the calls that end old sessions; in production, before the first admin exists and
+  without a setup code, `db count users` too. Each instance and each cold start sends them.
+- **Every minute:** a long-running server runs the [jobs](./jobs) every 60 seconds, so an idle
+  site still sends an `easy-cms jobs.run` trace about once a minute, with a few `db` spans inside
+  (backups, settings, bulk operations) even when there is nothing to do. A cron calling
+  `<api>/jobs/run` sends one per call instead.
+
+To keep them out, drop them in the SDK's sampler by span name. The root sampler of a
+`ParentBasedSampler` sees only spans without a parent, so the spans inside go with their root:
+
+```js
+// otel.mjs, with npm install @opentelemetry/sdk-trace-base
+import { SamplingDecision } from '@opentelemetry/api'
+import { NodeSDK } from '@opentelemetry/sdk-node'
+import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-base'
+
+const jobs = new TraceIdRatioBasedSampler(0.05) // 1 run of the jobs in 20
+const sampler = new ParentBasedSampler({
+  root: {
+    shouldSample(context, traceId, name) {
+      if (name === 'easy-cms jobs.run') return jobs.shouldSample(context, traceId)
+      // Database calls with no parent: the reads at each start.
+      if (name.startsWith('db ')) return { decision: SamplingDecision.NOT_RECORD }
+      return { decision: SamplingDecision.RECORD_AND_SAMPLED }
+    },
+    toString: () => 'EasyCmsSampler',
+  },
+})
+
+const sdk = new NodeSDK({ sampler /* , traceExporter, metricReaders… */ })
+```
+
+A dropped `easy-cms jobs.run` takes your jobs' `easy-cms job <name>` spans with it; the
+`easy_cms.jobs.*` metrics still count every run. A collector can filter by name instead
+(the `filter` processor).
+
 ## Metrics
 
 | Metric | Type | Attributes |
@@ -122,6 +165,21 @@ node --import ./otel.mjs node_modules/easy-cms/bin/easy-cms.js serve
 `OTEL_EXPORTER_OTLP_ENDPOINT` says where to send (default `http://localhost:4318`), and
 `OTEL_SERVICE_NAME` names the service. Keep one `@opentelemetry/api` in the app: two copies of
 different minor versions may not see each other's SDK.
+
+### Is anything sent?
+
+Without an SDK, `@opentelemetry/api` hands out no-ops: `telemetry: true` alone sends nothing. The
+**System** card on the admin's dashboard says which it is:
+
+| Telemetry | Means |
+|---|---|
+| OpenTelemetry | An SDK takes all that `telemetry` turns on. |
+| On, but no OpenTelemetry SDK is registered | Nothing is sent. Set up the SDK as above. |
+| OpenTelemetry, but no SDK takes metrics (or traces) | The SDK has a tracer provider but no meter provider (or the other way round): pass `metricReaders` (or a `traceExporter`). |
+
+Traces are checked each time the dashboard loads, so an SDK started after Easy CMS counts. Metrics
+aren't: `@opentelemetry/api` gives no-op meters to anything that asks before an SDK registers, and
+they stay no-ops. Start the SDK before Easy CMS (`--import`, `instrumentation.ts`), as above.
 
 ## Try it locally
 

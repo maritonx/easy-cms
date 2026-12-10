@@ -53,9 +53,10 @@ await cms.update('posts', id, { title: 'Hello' }, { locale: 'en' }) // Thai titl
   locales. `locale: 'all'` writes `{ [locale]: value }` maps directly.
 - Reads with `locale: 'all'` are typed that way too: `title` is `{ th?: string | null; en?: …}`
   ([TypeScript](./typescript#every-locale-at-once)).
-- `required` and custom `validate` apply to the locale being written.
+- `required` and custom `validate` apply to the locale being written ([Limits](#limits)).
 - `where` and `sort` use the locale being read: `{ locale: 'en', where: { title: { like: 'x' } } }`
-  matches English titles. Name a locale explicitly with `title.en`.
+  matches English titles. Name a locale explicitly with `title.en`. They see stored values, not
+  fallbacks ([Limits](#limits)).
 - Localized slugs are generated and kept unique per locale; so are `unique` values.
 - Versions keep every locale, and restoring brings them all back.
 
@@ -76,7 +77,9 @@ Lists show the default language, or the first language with a value, with a **Tr
 column: a language still needs translating when a localized field has a value in another language
 but none in it. That includes the default language: a post written only in Thai, on a site whose
 default is English, lists English as not translated. The list's search finds a localized title in
-any language, so a post shown by its Thai title is found by that title.
+any language, so a post shown by its Thai title is found by that title. The command palette
+(⌘K) finds titles the same way, and shows them in the content language being edited, or the first
+language that has one.
 
 The admin's own interface language (English or Thai) is separate: each user switches it at the
 bottom of the menu or on their Account page.
@@ -108,6 +111,42 @@ Each localized field gets one column per locale. The default locale keeps the pl
   with `UPDATE` statements, then drops the old ones. Review it before deploying. Migrations
   created before 0.7 don't record the locales, so for the first change after upgrading, create
   a migration (`easy-cms migrate:create`) before changing `defaultLocale`.
+
+## Limits
+
+- **`where` and `sort` see stored values, not fallbacks**
+  ([#586](https://github.com/maritonx/easy-cms/issues/586)). Reading a post written only in Thai
+  with `locale: 'en'` shows its Thai values, but a query in English looks at its English values,
+  which are empty: an English `slug` lookup doesn't find it, and sorting English by `title` treats
+  it as untitled. Query the locale that has the value (`locale: 'th'`, or the path `slug.th`), or
+  give every locale a slug.
+- **`required` checks only the locale being written**
+  ([#587](https://github.com/maritonx/easy-cms/issues/587)). A localized `required` field must
+  have a value in the locale the save writes: the one given, else the default locale (also with
+  `locale: 'all'`). Other locales, the default included, may stay empty: a post saved with
+  `locale: 'th'` passes with `title.en` empty, and can be published. The list's **Translations**
+  column shows the missing locale. To require one before publishing, check it in a `beforeChange`
+  hook, where localized fields are `{ th, en }` maps:
+
+  ```ts
+  import { ValidationError } from '@easy-cms/core'
+
+  hooks: {
+    beforeChange: [
+      ({ data }) => {
+        const title = data.title as { en?: string | null } | undefined
+        if (data.status === 'published' && !title?.en)
+          throw new ValidationError('posts', [{ field: 'title', message: 'needs English to publish' }])
+      },
+    ],
+  },
+  ```
+
+- **No publishing per locale** ([#588](https://github.com/maritonx/easy-cms/issues/588)). `status`,
+  scheduled publishing and versions belong to the whole document: publishing it publishes every
+  locale, an unfinished translation included. Finish translations in a [draft](./drafts) and
+  publish when all are ready, or add a localized field of your own, such as a `ready` checkbox, and
+  have the site read only `{ locale: 'en', where: { ready: { equals: true } } }`.
 
 ## Next steps
 

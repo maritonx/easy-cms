@@ -1,7 +1,8 @@
 import type { AuthUser, ID, RequestContext, Where } from '../access.js'
 import { INTERNAL_COLLECTIONS, MEDIA_FOLDERS } from '../builtins.js'
 import type { CollectionConfig } from '../config.js'
-import { TRIGRAM_LIKE_MIN } from '../fields.js'
+import { QueryError } from '../errors.js'
+import { type Field, TRIGRAM_LIKE_MIN } from '../fields.js'
 import type { EasyCMS } from '../local-api.js'
 
 type Who = { user: AuthUser; context: RequestContext }
@@ -92,63 +93,124 @@ export interface SearchHit {
   readonly status?: string
 }
 
+/** Whether a field, or one inside it, is localized. */
+const localizedIn = (fields: readonly Field[]): boolean =>
+  fields.some(
+    (f) =>
+      f.localized === true ||
+      ((f.type === 'group' || f.type === 'array') && localizedIn(f.fields)) ||
+      (f.type === 'blocks' && f.blocks.some((b) => localizedIn(b.fields))),
+  )
+
+/** The first locale of `order` whose value is a non-empty string. */
+const firstText = (map: Record<string, unknown>, order: readonly string[]) =>
+  order.map((l) => map[l]).find((v): v is string => typeof v === 'string' && v !== '')
+
 /**
  * Documents whose title (`useAsTitle`) contains `q`, a few per collection the user may read: the
  * command palette's results. Numbers also find documents by id. Collections with `search` (and
  * the config's `search` adapter) list the search index's best matches first.
+ *
+ * With several locales, a localized title matches in any of them, as the list's search does, and
+ * shows in `locale`, else the first locale with a value: `where` and the index see no fallback,
+ * so a document not written in the default locale is otherwise missed.
  */
 export async function adminSearch(
   cms: EasyCMS,
   who: Who,
   q: string,
-  perCollection = 5,
+  options: { locale?: string | undefined; perCollection?: number } = {},
 ): Promise<SearchHit[]> {
+  const perCollection = options.perCollection ?? 5
   const query = q.trim().slice(0, 100)
   if (query.length < 1) return []
+  const localization = cms.config.localization
+  if (
+    options.locale !== undefined &&
+    localization &&
+    !localization.locales.includes(options.locale)
+  )
+    throw new QueryError(`Unknown locale "${options.locale}"`)
+  // The locale asked for, the default, then the rest; `[]` with one locale or none.
+  const order =
+    localization && localization.locales.length > 1
+      ? [
+          ...new Set([
+            options.locale ?? localization.defaultLocale,
+            localization.defaultLocale,
+            ...localization.locales,
+          ]),
+        ]
+      : []
   const results = await Promise.all(
     listed(cms).map(async (c): Promise<SearchHit[]> => {
       const title = c.useAsTitle ?? (c.fields.some((f) => f.name === 'title') ? 'title' : undefined)
+      const titleField = c.fields.find((f) => f.name === title)
+      const localized = order.length > 0 && titleField?.localized === true
       const conditions: Where[] = []
       // A title with a trigram index needs three characters (`like` refuses fewer).
-      const short =
-        c.fields.find((f) => f.name === title)?.index === 'trigram' &&
-        [...query].length < TRIGRAM_LIKE_MIN
-      if (title && !short) conditions.push({ [title]: { like: query } })
+      const short = titleField?.index === 'trigram' && [...query].length < TRIGRAM_LIKE_MIN
+      if (title && !short)
+        conditions.push(
+          localized
+            ? // Explicit `title.en` paths: each locale's own value, each with its own index.
+              { or: order.map((l) => ({ [`${title}.${l}`]: { like: query } })) }
+            : { [title]: { like: query } },
+        )
       if (/^\d+$/.test(query)) conditions.push({ id: { equals: Number(query) } })
       const indexed = cms.config.search !== undefined && c.search !== undefined
       if ((conditions.length === 0 && !indexed) || !(await readable(cms, c, who))) return []
+      // The index holds each locale's own text only: look in every locale.
+      const indexLocales = order.length > 0 && localizedIn(c.fields) ? order : [undefined]
       try {
         const ranked = indexed
           ? (
-              await cms.search(query, {
-                ...who,
-                overrideAccess: false,
-                depth: 0,
-                limit: perCollection,
-                collections: [c.slug],
-              })
-            ).hits.map((hit) => hit.doc)
+              await Promise.all(
+                indexLocales.map((locale) =>
+                  cms.search(query, {
+                    ...who,
+                    overrideAccess: false,
+                    depth: 0,
+                    limit: perCollection,
+                    collections: [c.slug],
+                    ...(locale ? { locale } : {}),
+                  }),
+                ),
+              )
+            ).flatMap((found) => found.hits.map((hit) => hit.doc))
           : []
+        // Localized titles are read in every locale, the index's matches too, to pick one.
+        const rankedIds = localized ? [...new Set(ranked.map((doc) => doc.id))] : []
+        const where = [...conditions, ...(rankedIds.length ? [{ id: { in: rankedIds } }] : [])]
         // Drafts aren't in the index: titles still find them.
         const found =
-          conditions.length === 0
+          where.length === 0
             ? { docs: [] }
             : await cms.find(c.slug, {
                 ...who,
                 overrideAccess: false,
                 draft: true,
                 depth: 0,
-                limit: perCollection,
-                where: conditions.length === 1 ? (conditions[0] as Where) : { or: conditions },
+                limit: perCollection + rankedIds.length,
+                where: where.length === 1 ? (where[0] as Where) : { or: where },
                 sort: '-updatedAt',
+                ...(localized ? { locale: 'all' } : {}),
               })
+        const all = new Map((found.docs as Record<string, unknown>[]).map((d) => [d.id, d]))
         const seen = new Set<unknown>()
-        const docs = [...ranked, ...(found.docs as Record<string, unknown>[])]
+        const docs = [
+          ...ranked.map((doc) => (localized && all.get(doc.id)) || doc),
+          ...all.values(),
+        ]
           .filter((doc) => !seen.has(doc.id) && seen.add(doc.id))
           .slice(0, perCollection)
         return docs.map((doc) => {
           const d = doc as Record<string, unknown>
-          const value = title ? d[title] : undefined
+          const raw = title ? d[title] : undefined
+          const value =
+            localized && raw && typeof raw === 'object'
+              ? firstText(raw as Record<string, unknown>, order)
+              : raw
           return {
             collection: c.slug,
             id: d.id as ID,

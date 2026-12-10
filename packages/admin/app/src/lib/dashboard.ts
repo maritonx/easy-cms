@@ -1,7 +1,7 @@
-import type { AdminCollection, AdminDashboardItem, AdminField } from '@easy-cms/core'
+import type { AdminCollection, AdminDashboardItem, AdminField, AdminStatus } from '@easy-cms/core'
 import { type Component, defineComponent, type Slot, shallowRef } from 'vue'
 import { titleOf } from './fields'
-import { formatDate, label } from './i18n'
+import { formatDate, label, type MessageKey } from './i18n'
 
 /**
  * The dashboard drawn from the config (ADR-0078): items in their order, stats side by side in a
@@ -41,6 +41,24 @@ export function statText(value: number | null, locale: string): string {
   return new Intl.NumberFormat(locale === 'th' ? 'th-TH' : 'en-US', {
     maximumFractionDigits: Number.isInteger(value) ? 0 : 1,
   }).format(value)
+}
+
+/**
+ * What the System card says about `telemetry`: `warn` when a signal it turns on goes to no
+ * OpenTelemetry SDK, as `@opentelemetry/api` then hands out no-ops. `null` while it's off.
+ */
+export function telemetryText(
+  system: Pick<AdminStatus['system'], 'telemetry' | 'telemetrySdk'>,
+): { key: MessageKey; warn: boolean } | null {
+  if (system.telemetry !== true) return null
+  // Older servers don't say.
+  const sdk = system.telemetrySdk
+  if (!sdk) return { key: 'status.telemetryOn', warn: false }
+  const sent = Object.values(sdk)
+  if (sent.length > 0 && !sent.includes(true)) return { key: 'status.telemetryNoSdk', warn: true }
+  if (sdk.traces === false) return { key: 'status.telemetryNoTraces', warn: true }
+  if (sdk.metrics === false) return { key: 'status.telemetryNoMetrics', warn: true }
+  return { key: 'status.telemetryOn', warn: false }
 }
 
 /** A listed document's field, as text: dates, options, related documents by title. */

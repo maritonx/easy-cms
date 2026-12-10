@@ -68,6 +68,47 @@ span มีแค่ชื่อ ไม่มีค่า: collection, route, op
 ถ้าใช้ log แบบ JSON ทุกบรรทัดที่ log ภายใน span จะมี `traceId` และ `spanId` คู่กับ
 `requestId` จาก log บรรทัดหนึ่งจึงเปิด trace ของมันได้เลย
 
+### Trace ที่ไม่ได้มาจาก request {#traces-without-a-request}
+
+มี trace สองแบบที่เริ่มนอก request ใด ๆ แม้ service จะเงียบอยู่ก็จะเห็น
+
+- **ทุกครั้งที่เริ่ม:** การใช้ `auth.password` อ่านการตั้งค่าการเข้าสู่ระบบที่บันทึกไว้ใน admin และ policy
+  ที่บันทึกไว้ครั้งก่อน เป็น `db find admin-settings` และ `db findGlobal easy-cms:password-policy`
+  แต่ละอันเป็น trace ของตัวเองที่ไม่มี parent ถ้า policy เปลี่ยนจะมีการเรียกที่ปิด session เก่าเพิ่มมา
+  บน production ถ้ายังไม่มีผู้ดูแลระบบคนแรกและไม่ได้ตั้ง setup code จะมี `db count users` ด้วย
+  ทุก instance และทุก cold start ส่งชุดนี้
+- **ทุกนาที:** เซิร์ฟเวอร์ที่รันค้างไว้จะรัน [jobs](./jobs) ทุก 60 วินาที เว็บที่ไม่มีใครใช้จึงยังส่ง trace
+  `easy-cms jobs.run` ราวนาทีละครั้ง ข้างในมี span `db` อีกไม่กี่อัน (backup, การตั้งค่า, bulk operation)
+  แม้ไม่มีงานให้ทำ ถ้าใช้ cron เรียก `<api>/jobs/run` จะได้หนึ่ง trace ต่อการเรียกแทน
+
+ถ้าไม่อยากเห็น ให้ตัดทิ้งใน sampler ของ SDK ตามชื่อ span โดย root sampler ของ `ParentBasedSampler`
+เห็นเฉพาะ span ที่ไม่มี parent ส่วน span ข้างในจะตามการตัดสินของ root
+
+```js
+// otel.mjs ต้อง npm install @opentelemetry/sdk-trace-base
+import { SamplingDecision } from '@opentelemetry/api'
+import { NodeSDK } from '@opentelemetry/sdk-node'
+import { ParentBasedSampler, TraceIdRatioBasedSampler } from '@opentelemetry/sdk-trace-base'
+
+const jobs = new TraceIdRatioBasedSampler(0.05) // เก็บการรันงาน 1 ใน 20 ครั้ง
+const sampler = new ParentBasedSampler({
+  root: {
+    shouldSample(context, traceId, name) {
+      if (name === 'easy-cms jobs.run') return jobs.shouldSample(context, traceId)
+      // การเรียกฐานข้อมูลที่ไม่มี parent: การอ่านตอนเริ่ม
+      if (name.startsWith('db ')) return { decision: SamplingDecision.NOT_RECORD }
+      return { decision: SamplingDecision.RECORD_AND_SAMPLED }
+    },
+    toString: () => 'EasyCmsSampler',
+  },
+})
+
+const sdk = new NodeSDK({ sampler /* , traceExporter, metricReaders… */ })
+```
+
+`easy-cms jobs.run` ที่ถูกตัดจะพา span `easy-cms job <name>` ของ jobs คุณหายไปด้วย แต่ metric
+`easy_cms.jobs.*` ยังนับทุกการรัน หรือจะกรองตามชื่อที่ collector แทนก็ได้ (processor `filter`)
+
 ## Metric {#metrics}
 
 | Metric | ชนิด | Attribute |
@@ -122,6 +163,21 @@ node --import ./otel.mjs node_modules/easy-cms/bin/easy-cms.js serve
 `OTEL_EXPORTER_OTLP_ENDPOINT` บอกว่าส่งไปที่ไหน (ค่าเริ่มต้น `http://localhost:4318`) และ
 `OTEL_SERVICE_NAME` ตั้งชื่อ service ให้แอปมี `@opentelemetry/api` ชุดเดียว เพราะสองชุดที่
 minor version ต่างกันอาจมองไม่เห็น SDK ของกันและกัน
+
+### ส่งออกไปจริงไหม {#is-anything-sent}
+
+ถ้าไม่มี SDK `@opentelemetry/api` จะให้แต่ตัวที่ไม่ทำอะไร (no-op) ตั้ง `telemetry: true` อย่างเดียวจึงไม่ส่งอะไรเลย
+การ์ด **ระบบ** บน dashboard ของ admin บอกว่าเป็นแบบไหน
+
+| Trace และ metric | ความหมาย |
+|---|---|
+| ส่งผ่าน OpenTelemetry | มี SDK รับทุกอย่างที่ `telemetry` เปิดไว้ |
+| เปิดอยู่ แต่ไม่มี OpenTelemetry SDK ที่ลงทะเบียนไว้ | ไม่มีอะไรถูกส่งออกไป ให้ตั้งค่า SDK ตามด้านบน |
+| ส่งผ่าน OpenTelemetry แต่ไม่มี SDK รับ metric (หรือ trace) | SDK มี tracer provider แต่ไม่มี meter provider (หรือกลับกัน) ให้ใส่ `metricReaders` (หรือ `traceExporter`) |
+
+trace ถูกตรวจทุกครั้งที่เปิด dashboard SDK ที่เริ่มหลัง Easy CMS จึงนับด้วย แต่ metric ไม่ใช่
+`@opentelemetry/api` ให้ meter แบบ no-op กับใครก็ตามที่ขอก่อน SDK ลงทะเบียน และจะเป็น no-op ไปตลอด
+ให้เริ่ม SDK ก่อน Easy CMS (`--import` หรือ `instrumentation.ts`) ตามด้านบน
 
 ## ลองในเครื่อง {#try-it-locally}
 
