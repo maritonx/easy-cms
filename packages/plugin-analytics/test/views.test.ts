@@ -13,7 +13,7 @@ import { sqlite } from '@easy-cms/db-sqlite'
 import { Window } from 'happy-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { analyticsPlugin, analyticsScript, DEFAULT_TEXTS, formatViews } from '../src/index.js'
-import { REPEAT, SALTS, syncTotals, VISITORS, viewsJob } from '../src/views.js'
+import { dayOf, daysUpTo, REPEAT, SALTS, syncTotals, VISITORS, viewsJob } from '../src/views.js'
 
 const dirs: string[] = []
 const cmses: EasyCMS[] = []
@@ -309,6 +309,59 @@ describe('views', () => {
   it('turns the script on only with views', async () => {
     const { get } = await setup()
     expect(await (await get('/analytics.js')).text()).toContain('"views":true')
+  })
+
+  it('cuts days in views.timeZone: 01:30 in Bangkok is the next day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    // 18:30 UTC on the 10th is 01:30 on the 11th in Bangkok.
+    vi.setSystemTime(new Date('2026-12-10T18:30:00Z'))
+    const { beacon, get, post, loginAs } = await setup({
+      collections: ['posts'],
+      timeZone: 'Asia/Bangkok',
+    })
+    const { id } = await post('Hello')
+    await beacon({ c: 'posts', id })
+    const auth = await loginAs()
+    const stats = (await (
+      await get(`/analytics/views/stats.json?days=7&collection=posts&id=${id}`, auth)
+    ).json()) as { timeZone: string; dates: string[]; views: number[] }
+    expect(stats.timeZone).toBe('Asia/Bangkok')
+    expect(stats.dates.at(-1)).toBe('2026-12-11')
+    expect(stats.views.at(-1)).toBe(1)
+  })
+
+  it('changes the salt and drops the hashes at midnight in views.timeZone', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T16:50:00Z')) // 23:50 in Bangkok
+    const { cms, beacon, post } = await setup({ collections: ['posts'], timeZone: 'Asia/Bangkok' })
+    const { id } = await post('Hello')
+    await beacon({ c: 'posts', id })
+    const job = viewsJob({ collections: ['posts'], timeZone: 'Asia/Bangkok' })
+    // 23:55 UTC is already the 11th in Bangkok: yesterday's hash and salt go.
+    await job.run({ cms, now: new Date('2026-12-10T16:55:00Z') })
+    expect(await cms.db.count({ collection: VISITORS })).toBe(1)
+    await job.run({ cms, now: new Date('2026-12-10T17:05:00Z') })
+    expect(await cms.db.count({ collection: VISITORS })).toBe(0)
+    expect(await cms.db.count({ collection: SALTS })).toBe(0)
+  })
+
+  it('refuses a time zone that is not one', () => {
+    expect(() =>
+      analyticsPlugin({ views: { collections: ['posts'], timeZone: 'Bangkok' } })(
+        defineConfig({
+          secret: 'x'.repeat(32),
+          db: sqlite({ url: ':memory:' }),
+          collections: [{ slug: 'posts', fields: [{ name: 'title', type: 'text' }] }],
+        } as Config),
+      ),
+    ).toThrow(/views.timeZone "Bangkok"/)
+  })
+
+  it('lists calendar days, also across a change to summer time', () => {
+    expect(dayOf(Date.parse('2026-12-10T18:30:00Z'))).toBe('2026-12-10')
+    expect(dayOf(Date.parse('2026-12-10T18:30:00Z'), 'Asia/Bangkok')).toBe('2026-12-11')
+    // Europe/London moves its clocks on 29 March 2026.
+    expect(daysUpTo('2026-03-30', 3)).toEqual(['2026-03-28', '2026-03-29', '2026-03-30'])
   })
 
   it('formats numbers for a page', () => {

@@ -17,5 +17,7 @@ Views of your content, counted by the CMS without cookies (ADR-0079, experimenta
   visitor may read; `publicMin` hides small ones. `formatViews()` writes `1.2K`.
 - Next.js: `<EasyView collection="posts" id={post.id} />` from `@easy-cms/next/analytics` names the
   document a page shows; elsewhere, `<span hidden data-easy-view="posts:42">`.
+- `views.timeZone` (e.g. `Asia/Bangkok`, default UTC) says where days start, for the counts and
+  the salt; set it before the first views.
 - Run `easy-cms migrate:create` and `migrate` after turning it on: three hidden collections and the
   field.

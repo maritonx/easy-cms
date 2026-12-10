@@ -17,6 +17,7 @@ import {
 import {
   SALTS,
   saltsCollection,
+  timeZoneOf,
   VIEWS,
   VISITORS,
   type ViewsOptions,
@@ -78,6 +79,7 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
     const locales = config.localization ? config.localization.locales.map(codeOf) : []
     const l = locales.length > 0 ? { localized: true } : {}
     const adminPath = `/${(config.admin?.path ?? '/admin').replace(/^\/+|\/+$/g, '')}`
+    if (views) timeZoneOf(views)
     for (const slug of views?.collections ?? []) {
       const collection = config.collections?.find((c) => c.slug === slug)
       if (!collection)

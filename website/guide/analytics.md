@@ -240,7 +240,7 @@ What counts as a view:
 - **A view:** a visitor opens the document. The same visitor opening it again within 30 minutes
   is still one view.
 - **Daily unique visitors:** a hash of the IP address and browser with a random salt that is
-  thrown away at the end of each day (UTC). So a visitor is known within one day only: over a week,
+  thrown away at the end of each day (in `timeZone`, UTC by default). So a visitor is known within one day only: over a week,
   the admin shows the sum of each day's visitors, and someone who comes back on another day counts
   again.
 - **Not counted:** visitors who can't read the document (a draft), browsers that say they are
@@ -280,6 +280,10 @@ a new post doesn't show "3 views".
 | `publicMin` | `0` | Below this, `GET /analytics/views` answers `null` |
 | `roles` | every admin user | Roles that see the numbers in the admin |
 | `rateLimit` | `{ max: 60, window: 60 }` | Views per IP address per `window` seconds; `false`: none |
+| `timeZone` | `UTC` | Where days start, e.g. `Asia/Bangkok`: the admin's days and the salt's |
+
+Set `timeZone` before the first views. Days already counted keep their old start, so after a change
+the days around it are cut at different hours.
 
 ## Content Security Policy {#csp}
 

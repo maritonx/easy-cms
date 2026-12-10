@@ -40,6 +40,12 @@ export interface ViewsOptions {
    * Views a visitor's IP may send per `window` seconds. Default 60 a minute; `false`: no limit.
    */
   readonly rateLimit?: { readonly max?: number; readonly window?: number } | false
+  /**
+   * Where a day starts and ends (an IANA name, e.g. `Asia/Bangkok`): the days views are counted
+   * in, and when the visitor hash's salt changes. Default `UTC`. Set it before there are views:
+   * changed later, the days before and after are cut at different hours.
+   */
+  readonly timeZone?: string
 }
 
 const nobody = () => false
@@ -50,8 +56,43 @@ const BOT =
 
 export const isBot = (userAgent: string | null) => !userAgent || BOT.test(userAgent)
 
-/** `YYYY-MM-DD` in UTC. */
-export const dayOf = (time: number) => new Date(time).toISOString().slice(0, 10)
+const formats = new Map<string, Intl.DateTimeFormat>()
+/** `YYYY-MM-DD` in `timeZone` (default UTC). */
+export function dayOf(time: number, timeZone = 'UTC'): string {
+  let format = formats.get(timeZone)
+  if (!format) {
+    // en-CA writes dates as YYYY-MM-DD.
+    format = new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    })
+    formats.set(timeZone, format)
+  }
+  return format.format(time)
+}
+
+/** The `days` dates up to `last` (`YYYY-MM-DD`), oldest first: calendar days, whatever DST does. */
+export function daysUpTo(last: string, days: number): string[] {
+  const end = Date.parse(`${last}T00:00:00Z`)
+  return Array.from({ length: days }, (_, i) =>
+    new Date(end - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+  )
+}
+
+/** The option's time zone, checked: a wrong name would count every view on no day at all. */
+export function timeZoneOf(options: ViewsOptions): string {
+  const zone = options.timeZone ?? 'UTC'
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone })
+  } catch {
+    throw new Error(
+      `analyticsPlugin: views.timeZone "${zone}" is not a time zone (e.g. Asia/Bangkok)`,
+    )
+  }
+  return zone
+}
 
 const ID = /^[A-Za-z0-9_-]{1,64}$/
 
@@ -158,6 +199,7 @@ export function createCounter(config: Config, options: ViewsOptions) {
   const rate =
     options.rateLimit === false ? null : { max: 60, window: 60, ...(options.rateLimit ?? {}) }
   const secret = config.secret
+  const timeZone = timeZoneOf(options)
 
   // Per process (a little looser with several servers), keyed by a hash: no IP is kept.
   let hits = new Map<string, number>()
@@ -257,7 +299,7 @@ export function createCounter(config: Config, options: ViewsOptions) {
     const locale = typeof body?.l === 'string' && locales.includes(body.l) ? body.l : ''
     if (ip && limit(ip, at)) return 'ignored'
     if (!(await canRead(cms, collection, id, context, at))) return 'ignored'
-    const day = dayOf(at)
+    const day = dayOf(at, timeZone)
 
     // The admin warns while views arrive without one; it stops once `trustProxy` is set.
     ipUnknown = !ip
@@ -342,7 +384,7 @@ export function viewsJob(options: ViewsOptions): JobConfig {
     name: 'analytics:views',
     every: 600,
     async run({ cms, now: when }) {
-      const today = dayOf(when.getTime())
+      const today = dayOf(when.getTime(), timeZoneOf(options))
       for (const collection of [VISITORS, SALTS]) {
         for (;;) {
           const old = await cms.db.find({
@@ -381,7 +423,9 @@ export async function syncTotals(cms: EasyCMS, collections: readonly string[]) {
 /** What the admin's chart and dashboard panel read. */
 export interface ViewStats {
   readonly days: number
-  /** `YYYY-MM-DD` in UTC, oldest first. */
+  /** The days' time zone (`views.timeZone`). */
+  readonly timeZone: string
+  /** `YYYY-MM-DD` in `timeZone`, oldest first. */
   readonly dates: readonly string[]
   readonly views: readonly number[]
   /** Visitors per day: the same person on two days counts twice. */
@@ -418,12 +462,14 @@ export async function statsOf(args: {
   collection?: string
   id?: string
   at?: number
+  timeZone?: string
   enabled: ReadonlySet<string>
   ipUnknown: boolean
 }): Promise<ViewStats | null> {
   const { cms, user, context, days, enabled } = args
   const at = args.at ?? now()
-  const dates = Array.from({ length: days }, (_, i) => dayOf(at - (days - 1 - i) * 86_400_000))
+  const timeZone = args.timeZone ?? 'UTC'
+  const dates = daysUpTo(dayOf(at, timeZone), days)
   const index = new Map(dates.map((d, i) => [d, i]))
   const views = new Array<number>(days).fill(0)
   const uniques = new Array<number>(days).fill(0)
@@ -462,7 +508,7 @@ export async function statsOf(args: {
       if (result.docs.length < 500) break
     }
     const total = (await totalsOf(cms, args.collection, [args.id])).get(args.id) ?? 0
-    return { days, dates, views, uniques, total, locales, ipUnknown: args.ipUnknown }
+    return { days, timeZone, dates, views, uniques, total, locales, ipUnknown: args.ipUnknown }
   }
 
   const perDoc = new Map<string, number>()
@@ -499,7 +545,7 @@ export async function statsOf(args: {
     const title = useAsTitle ? doc[useAsTitle] : undefined
     top.push({ collection, id, title: typeof title === 'string' && title ? title : id, views: n })
   }
-  return { days, dates, views, uniques, top, ipUnknown: args.ipUnknown }
+  return { days, timeZone, dates, views, uniques, top, ipUnknown: args.ipUnknown }
 }
 
 /** The endpoints: the beacon, the public numbers and the admin's. */
@@ -595,6 +641,7 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
         context,
         days,
         ...(collection !== undefined && id !== undefined ? { collection, id } : {}),
+        timeZone: timeZoneOf(options),
         enabled: counter.enabled,
         ipUnknown: counter.ipUnknown(),
       })
