@@ -17,6 +17,11 @@ export interface ScriptSettings {
   readonly serverPurchase?: boolean
   /** Views are counted (ADR-0079): elements with `data-easy-view` send a beacon. */
   readonly views?: boolean
+  /**
+   * Reading time (ADR-0080), with views: idle after `idle` seconds without a scroll, mouse move,
+   * key or touch; at most `max` seconds an opening.
+   */
+  readonly time?: { readonly idle: number; readonly max: number }
 }
 
 /** JSON inside a <script>: `<` can't end the element. */
@@ -114,6 +119,7 @@ export function analyticsScript(settings: ScriptSettings): string {
     if (key === lastView && Date.now() - lastAt < 2000) return;
     lastView = key; lastAt = Date.now();
     if (!w.fetch) return;
+    startReading(collection, String(id), locale || '');
     try {
       w.fetch(C.api + '/analytics/view', {
         // text/plain: a simple request, no CORS preflight; no cookies, nothing to tie it to a person.
@@ -122,6 +128,62 @@ export function analyticsScript(settings: ScriptSettings): string {
       }).catch(noop);
     } catch (e) {}
   }
+  // Reading time (ADR-0080): seconds the page is shown and its reader active, sent when the page
+  // is hidden or left, when another document is shown, and every two minutes.
+  var T = C.time, reading = null, activeAt = 0, tickAt = 0;
+  function now() { return Date.now() }
+  function post(path, body) {
+    try {
+      w.fetch(C.api + path, {
+        method: 'POST', keepalive: true, credentials: 'omit', headers: { 'content-type': 'text/plain' },
+        body: JSON.stringify(body)
+      }).catch(noop);
+    } catch (e) {}
+  }
+  function startReading(c, id, l) {
+    if (!T) return;
+    if (reading && reading.c === c && reading.id === id && reading.l === l) return;
+    send();
+    reading = { c: c, id: id, l: l, ms: 0, sent: 0, first: true, at: now() };
+    activeAt = tickAt = now();
+  }
+  // Each second, and as the page is hidden or left (\`leaving\`: the second up to then counts).
+  function tick(leaving) {
+    var t = now(), passed = Math.min(t - tickAt, 5000);
+    tickAt = t;
+    if (!reading || (!leaving && d.visibilityState === 'hidden') || t - activeAt > T.idle * 1000) return;
+    reading.ms = Math.min(reading.ms + passed, (T.max - reading.sent) * 1000);
+    if (t - reading.at >= 120000) send();
+  }
+  function send() {
+    if (!reading) return;
+    reading.at = now();
+    var s = Math.min(Math.floor(reading.ms / 1000), 120);
+    if (s < 1) return;
+    reading.ms -= s * 1000;
+    reading.sent += s;
+    var body = { c: reading.c, id: reading.id, s: s };
+    if (reading.l) body.l = reading.l;
+    if (reading.first) body.f = 1;
+    reading.first = false;
+    post('/analytics/time', body);
+  }
+  if (C.views && T) {
+    var active = function () {
+      // Back after a pause: the pause isn't reading.
+      if (now() - activeAt > T.idle * 1000) tickAt = now();
+      activeAt = now();
+    };
+    var events = ['scroll', 'mousemove', 'keydown', 'pointerdown', 'touchstart', 'wheel'];
+    for (var k = 0; k < events.length; k++) w.addEventListener(events[k], active, { passive: true, capture: true });
+    d.addEventListener('visibilitychange', function () {
+      if (d.visibilityState === 'hidden') { tick(true); send() }
+      else { tickAt = now(); active() }
+    });
+    w.addEventListener('pagehide', function () { tick(true); send() });
+    w.setInterval(function () { tick(false) }, 1000);
+  }
+
   // <span hidden data-easy-view="posts:42" data-easy-view-locale="th">: on load, and when a
   // client-side navigation adds one or changes its document.
   function scan() {

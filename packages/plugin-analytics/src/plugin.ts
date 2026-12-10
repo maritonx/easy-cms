@@ -16,6 +16,7 @@ import {
 } from './shared.js'
 import {
   mayView,
+  readingOf,
   SALTS,
   saltsCollection,
   timeZoneOf,
@@ -81,7 +82,10 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
     const l = locales.length > 0 ? { localized: true } : {}
     const adminPath = `/${(config.admin?.path ?? '/admin').replace(/^\/+|\/+$/g, '')}`
     const apiPath = (config.routes?.api ?? '/api/cms').replace(/\/+$/, '')
-    if (views) timeZoneOf(views)
+    if (views) {
+      timeZoneOf(views)
+      readingOf(views)
+    }
     for (const slug of views?.collections ?? []) {
       const collection = config.collections?.find((c) => c.slug === slug)
       if (!collection)
@@ -253,6 +257,7 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
           texts,
           api: url.pathname.replace(/\/analytics\.js$/, ''),
           views: views !== undefined && views.collections.length > 0,
+          ...(views && views.collections.length > 0 ? { time: readingOf(views) } : {}),
         })
         return new Response(body, {
           headers: {

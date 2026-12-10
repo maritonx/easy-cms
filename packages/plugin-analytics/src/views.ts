@@ -26,6 +26,10 @@ export const FIELD = 'views'
 export const ALL = '*'
 /** The same visitor opening the same document again within this time is one view. */
 export const REPEAT = 30 * 60_000
+/** Reading time a beacon may add: the page sends at least every two minutes. */
+export const MAX_TIME_BEACON = 120
+/** Reading-time beacons an IP may send a minute. */
+export const TIME_RATE = 120
 
 export interface ViewsOptions {
   /** The collections whose documents are counted; each gets a read-only `views` field. */
@@ -47,6 +51,24 @@ export interface ViewsOptions {
    * changed later, the days before and after are cut at different hours.
    */
   readonly timeZone?: string
+  /**
+   * Reading time (ADR-0080): a reader who hasn't scrolled, moved the mouse, typed or touched for
+   * this many seconds isn't reading. Default 30.
+   */
+  readonly idleSeconds?: number
+  /** Reading time counted of one opening of a document, at most. Default 1,800 (30 minutes). */
+  readonly maxSeconds?: number
+}
+
+/** The reading time options, checked. */
+export function readingOf(options: ViewsOptions): { idle: number; max: number } {
+  const idle = options.idleSeconds ?? 30
+  const max = options.maxSeconds ?? 1800
+  if (!Number.isInteger(idle) || idle < 1)
+    throw new Error('analyticsPlugin: views.idleSeconds: a whole number of seconds, at least 1')
+  if (!Number.isInteger(max) || max < 1)
+    throw new Error('analyticsPlugin: views.maxSeconds: a whole number of seconds, at least 1')
+  return { idle, max }
 }
 
 const nobody = () => false
@@ -112,6 +134,9 @@ export const viewsCollection: CollectionConfig = {
     { name: 'day', type: 'text', required: true, index: true },
     { name: 'views', type: 'number' },
     { name: 'uniques', type: 'number' },
+    // Reading time (ADR-0080): seconds read, and the openings they came from.
+    { name: 'seconds', type: 'number' },
+    { name: 'timed', type: 'number' },
   ],
 }
 
@@ -197,26 +222,31 @@ export function createCounter(config: Config, options: ViewsOptions) {
         typeof l === 'string' ? l : (l as { code: string }).code,
       )
     : []
-  const rate =
-    options.rateLimit === false ? null : { max: 60, window: 60, ...(options.rateLimit ?? {}) }
   const secret = config.secret
   const timeZone = timeZoneOf(options)
 
   // Per process (a little looser with several servers), keyed by a hash: no IP is kept.
-  let hits = new Map<string, number>()
-  let window = ''
-  const limit = (ip: string, at: number) => {
-    if (!rate) return false
-    const current = String(Math.floor(at / (rate.window * 1000)))
-    if (current !== window) {
-      window = current
-      hits = new Map()
+  const limiter = (rate: { max: number; window: number } | null, name: string) => {
+    let hits = new Map<string, number>()
+    let window = ''
+    return (ip: string, at: number) => {
+      if (!rate) return false
+      const current = String(Math.floor(at / (rate.window * 1000)))
+      if (current !== window) {
+        window = current
+        hits = new Map()
+      }
+      const key = rateKeys(secret, `${name}:${ip}`, rate.window, at).current
+      const n = (hits.get(key) ?? 0) + 1
+      hits.set(key, n)
+      return n > rate.max
     }
-    const key = rateKeys(secret, `easy-view-rate:${ip}`, rate.window, at).current
-    const n = (hits.get(key) ?? 0) + 1
-    hits.set(key, n)
-    return n > rate.max
   }
+  const limit = limiter(
+    options.rateLimit === false ? null : { max: 60, window: 60, ...(options.rateLimit ?? {}) },
+    'easy-view-rate',
+  )
+  const limitTime = limiter({ max: TIME_RATE, window: 60 }, 'easy-time-rate')
 
   // Documents a visitor may read, remembered a few minutes: a view of a draft isn't counted.
   const readable = new Map<string, { ok: boolean; until: number }>()
@@ -347,7 +377,71 @@ export function createCounter(config: Config, options: ViewsOptions) {
     return 'view'
   }
 
-  return { count, canRead, enabled, ipUnknown: () => ipUnknown }
+  // When each reader last sent reading time, by a hash, a few minutes: a beacon adds at most the
+  // time since the one before.
+  const lastTime = new Map<string, number>()
+
+  /**
+   * Reading time (ADR-0080): seconds a reader spent on the document since the last beacon, and
+   * `first` on the first beacon of an opening. The same filters as a view. Returns the seconds
+   * added, for the tests.
+   */
+  async function time(args: {
+    cms: EasyCMS
+    body: unknown
+    ip: string | undefined
+    userAgent: string | null
+    context: RequestContext
+    at?: number
+  }): Promise<number> {
+    const { cms, ip, userAgent, context } = args
+    const at = args.at ?? now()
+    const body = args.body as {
+      c?: unknown
+      id?: unknown
+      l?: unknown
+      s?: unknown
+      f?: unknown
+    } | null
+    const collection = typeof body?.c === 'string' ? body.c : ''
+    const id = typeof body?.id === 'string' || typeof body?.id === 'number' ? String(body.id) : ''
+    let seconds = typeof body?.s === 'number' ? Math.floor(body.s) : 0
+    if (!enabled.has(collection) || !ID.test(id) || !(seconds >= 1)) return 0
+    if (isBot(userAgent)) return 0
+    const locale = typeof body?.l === 'string' && locales.includes(body.l) ? body.l : ''
+    if (ip && limitTime(ip, at)) return 0
+    if (!(await canRead(cms, collection, id, context, at))) return 0
+    seconds = Math.min(seconds, MAX_TIME_BEACON)
+    if (ip) {
+      const reader = hmac(
+        secret,
+        `easy-time:${ip}\n${userAgent}\n${collection}\n${id}\n${locale}`,
+        'base64url',
+      ).slice(0, 32)
+      const last = lastTime.get(reader)
+      // A second of slack for the network; less time than that passed: nothing to add.
+      if (last !== undefined) seconds = Math.min(seconds, Math.floor((at - last) / 1000) + 1)
+      if (seconds < 1) return 0
+      if (lastTime.size > 20_000)
+        for (const [key, when] of lastTime) if (at - when > 5 * 60_000) lastTime.delete(key)
+      lastTime.set(reader, at)
+    }
+    const day = dayOf(at, timeZone)
+    for (const d of [day, ALL]) {
+      const { row } = await findOrCreate(
+        cms,
+        VIEWS,
+        { name: 'key', value: `${collection}:${id}:${locale}:${d}` },
+        { collection, doc: id, locale, day: d, views: 0, uniques: 0, seconds: 0, timed: 0 },
+      )
+      await cms.db.increment({ collection: VIEWS, id: row.id, field: 'seconds', by: seconds })
+      if (body?.f === 1 || body?.f === true)
+        await cms.db.increment({ collection: VIEWS, id: row.id, field: 'timed', by: 1 })
+    }
+    return seconds
+  }
+
+  return { count, time, canRead, enabled, ipUnknown: () => ipUnknown }
 }
 
 /** All-time views per document of `collection`, every locale together. */
@@ -434,6 +528,9 @@ export interface ViewStats {
   /** One document: all-time views, and the range's views per locale. */
   readonly total?: number
   readonly locales?: Readonly<Record<string, number>>
+  /** One document: seconds read in the range, and the openings they came from (ADR-0080). */
+  readonly seconds?: number
+  readonly timed?: number
   /** The whole site: the documents most viewed in the range. */
   readonly top?: readonly {
     readonly collection: string
@@ -485,6 +582,8 @@ export async function statsOf(args: {
       .catch(() => null)
     if (!doc) return null
     const locales: Record<string, number> = {}
+    let seconds = 0
+    let timed = 0
     const rows = await sums(cms, {
       collections: [args.collection],
       docs: [args.id],
@@ -498,9 +597,22 @@ export async function statsOf(args: {
       views[i] = (views[i] ?? 0) + row.views
       uniques[i] = (uniques[i] ?? 0) + row.uniques
       if (row.locale) locales[row.locale] = (locales[row.locale] ?? 0) + row.views
+      seconds += row.seconds
+      timed += row.timed
     }
     const total = (await totalsOf(cms, args.collection, [args.id])).get(args.id) ?? 0
-    return { days, timeZone, dates, views, uniques, total, locales, ipUnknown: args.ipUnknown }
+    return {
+      days,
+      timeZone,
+      dates,
+      views,
+      uniques,
+      total,
+      locales,
+      seconds,
+      timed,
+      ipUnknown: args.ipUnknown,
+    }
   }
 
   const scope = { collections: [...enabled], from: since, to: until }
@@ -633,6 +745,25 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
     },
   }
 
+  const time: Endpoint = {
+    path: '/analytics/time',
+    method: 'post',
+    handler: async ({ request, text, ip, cms, context }) => {
+      // As the view's beacon: text/plain, and the same answer whatever happens.
+      const body = await text()
+        .then((t) => (t.length > 1000 ? null : JSON.parse(t)))
+        .catch(() => null)
+      await counter.time({
+        cms,
+        body,
+        ip,
+        userAgent: request.headers.get('user-agent'),
+        context,
+      })
+      return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
+    },
+  }
+
   /** The admin's Analytics page (ADR-0080): its numbers, and the same as CSV. */
   const reportContext = async (
     user: AuthUser | null,
@@ -699,7 +830,7 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
     },
   }
 
-  return [beacon, numbers, stats, report, csv]
+  return [beacon, time, numbers, stats, report, csv]
 }
 
 /** `1234` → `1.2K` (or `1.2 พัน` in Thai): for a page that shows a document's views. */

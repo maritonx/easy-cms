@@ -5,14 +5,25 @@
  * `<api>/analytics/views/report.json`. Plain DOM; styles use the admin's CSS variables.
  */
 
+import {
+  average,
+  changeOf,
+  duration,
+  durationShort,
+  FEW_TIMED,
+  type Lang,
+  SERIES_CSS,
+  TOGGLETIP_CSS,
+  toggletip,
+  wireToggletips,
+} from './format.js'
 import type { Report, ReportRow } from './report.js'
 
 type Api = (method: string, path: string, body?: unknown) => Promise<unknown>
-type Lang = 'en' | 'th'
 
 const MESSAGES = {
   en: {
-    sub: 'Days in {tz} · counted for the collections with views',
+    sub: 'Days in {tz} · only content that counts views',
     r7: '7 days',
     r30: '30 days',
     r90: '90 days',
@@ -35,6 +46,19 @@ const MESSAGES = {
     uniquesSum: '(daily, added up)',
     uniquesHint: 'Counted per day: someone who comes back on another day counts again.',
     docs: 'Documents viewed',
+    readTime: 'Average reading time',
+    readTimeHint:
+      'Time a visitor spent with the page shown and in use (scrolling, moving the mouse, typing), per opening.',
+    readTimeCol: 'Avg. time',
+    noTime: 'Not measured yet',
+    timed: 'from {n} readings',
+    timedFew: 'from {n} readings: too few to go by',
+    hintLabel: 'About {label}',
+    retry: 'Try again',
+    failedStale:
+      "Couldn't load the numbers for this choice. Those below may still be the previous ones.",
+    clearFilters: 'Clear the filters',
+    showAll: 'Show all time',
     vs: 'vs the {n} days before',
     noPrevious: 'Nothing in the days before',
     since: 'Since {date}',
@@ -59,10 +83,21 @@ const MESSAGES = {
     empty: 'No views in this range.',
     loading: 'Loading…',
     failed: "Couldn't load the numbers.",
-    noIp: 'The visitor’s IP address is unknown, so unique visitors aren’t counted: set trustProxy when the site is behind a proxy.',
+    noIp: 'Unique visitors aren’t counted: the server can’t see visitors’ IP addresses. Ask whoever runs the site to set trustProxy.',
   },
   th: {
-    sub: 'วันตามเวลา {tz} · นับเฉพาะ collection ที่เปิด views',
+    readTime: 'เวลาอ่านเฉลี่ย',
+    readTimeHint: 'เวลาที่หน้าแสดงอยู่และผู้อ่านยังเลื่อน ขยับเมาส์ หรือพิมพ์ เฉลี่ยต่อการเปิดหนึ่งครั้ง',
+    readTimeCol: 'เวลาอ่านเฉลี่ย',
+    noTime: 'ยังไม่มีข้อมูล',
+    timed: 'จาก {n} ครั้ง',
+    timedFew: 'จาก {n} ครั้ง: น้อยเกินกว่าจะเชื่อได้',
+    hintLabel: 'คำอธิบาย {label}',
+    retry: 'ลองอีกครั้ง',
+    failedStale: 'โหลดตัวเลขของตัวเลือกนี้ไม่สำเร็จ ตัวเลขด้านล่างอาจยังเป็นของตัวเลือกก่อนหน้า',
+    clearFilters: 'ล้างตัวกรอง',
+    showAll: 'ดูตลอดช่วงเวลา',
+    sub: 'วันตามเขตเวลา {tz} · นับเฉพาะเนื้อหาที่เปิดนับยอดอ่าน',
     r7: '7 วัน',
     r30: '30 วัน',
     r90: '90 วัน',
@@ -71,20 +106,20 @@ const MESSAGES = {
     ranges: 'ช่วงเวลา',
     from: 'ตั้งแต่',
     to: 'ถึง',
-    collection: 'Collection',
+    collection: 'ประเภทเนื้อหา',
     allCollections: 'ทั้งหมด',
     locale: 'ภาษา',
     allLocales: 'ทุกภาษา',
-    export: 'Export CSV',
-    exportSummary: 'สรุปต่อ document',
-    exportSummaryHint: 'หนึ่งแถวต่อ document ในช่วงและตัวกรองที่เลือก',
+    export: 'ส่งออก CSV',
+    exportSummary: 'สรุปต่อเรื่อง',
+    exportSummaryHint: 'หนึ่งแถวต่อเรื่อง ตามช่วงและตัวกรองที่เลือก',
     exportDaily: 'รายวัน (ต่อภาษา)',
     exportDailyHint: 'สำหรับ Sheets หรือเครื่องมือ BI',
     views: 'ยอดวิว',
     uniques: 'ผู้อ่านไม่ซ้ำ',
     uniquesSum: '(รวมรายวัน)',
     uniquesHint: 'นับรายวัน: คนที่กลับมาอ่านในวันอื่นจะนับอีกครั้ง',
-    docs: 'Document ที่มีคนอ่าน',
+    docs: 'เรื่องที่มีคนอ่าน',
     vs: 'จาก {n} วันก่อนหน้า',
     noPrevious: 'ช่วงก่อนหน้าไม่มีข้อมูล',
     since: 'ตั้งแต่ {date}',
@@ -96,20 +131,20 @@ const MESSAGES = {
     chartTable: 'ดูข้อมูลของกราฟเป็นตาราง',
     day: 'วัน',
     week: 'สัปดาห์ของ',
-    documents: 'ทุก document',
-    hiddenZero: 'ไม่แสดง document ที่ไม่มียอดในช่วงนี้',
+    documents: 'ทุกเรื่องที่มีคนอ่าน',
+    hiddenZero: 'ไม่แสดงเรื่องที่ไม่มีคนอ่านในช่วงนี้',
     title: 'ชื่อเรื่อง',
     change: 'เทียบช่วงก่อน',
     trend: 'แนวโน้ม',
     new: 'ใหม่',
     gone: 'ถูกลบ หรือไม่มีสิทธิ์อ่าน',
-    rows: '{from}–{to} จาก {n} document · หน้า {page} จาก {pages}',
+    rows: '{from}–{to} จาก {n} เรื่อง · หน้า {page} จาก {pages}',
     previous: 'ก่อนหน้า',
     next: 'ถัดไป',
     empty: 'ไม่มียอดอ่านในช่วงและตัวกรองนี้',
     loading: 'กำลังโหลด…',
     failed: 'โหลดตัวเลขไม่สำเร็จ',
-    noIp: 'ไม่รู้ IP ของผู้อ่าน จึงไม่นับผู้อ่านไม่ซ้ำ: ตั้ง trustProxy เมื่อเว็บอยู่หลัง proxy',
+    noIp: 'นับผู้อ่านไม่ซ้ำไม่ได้ เพราะเซิร์ฟเวอร์ไม่เห็น IP ของผู้อ่าน แจ้งผู้ดูแลระบบให้ตั้งค่า trustProxy',
   },
 } as const
 type Key = keyof (typeof MESSAGES)['en']
@@ -125,9 +160,8 @@ const KEYS = ['range', 'from', 'to', 'collection', 'locale', 'sort', 'dir', 'pag
 const RANGES = ['7', '30', '90', 'custom', 'all'] as const
 
 const STYLE = `
-  :host { display: block; font: inherit; color: var(--text);
-    --s-views: light-dark(#00927f, #14a394); --s-uniques: light-dark(#e2601f, #e76624);
-    --s-prev: light-dark(#a1a1aa, #6b6b74); --grid: light-dark(#ececef, #222227); }
+  :host { display: block; container: analytics / inline-size; font: inherit; color: var(--text);
+    ${SERIES_CSS} --grid: light-dark(#ececef, #222227); }
   [hidden] { display: none !important; }
   * { box-sizing: border-box; }
   a { color: var(--accent-ink, var(--accent)); text-decoration: none; }
@@ -150,12 +184,37 @@ const STYLE = `
   .btn:hover { background: var(--surface-2); text-decoration: none; }
   .btn[disabled] { opacity: 0.45; cursor: default; }
   .menu-wrap { position: relative; margin-left: auto; }
+  .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .error { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; color: var(--danger); background: var(--danger-soft, var(--surface-2)); border: 1px solid currentColor; padding: 0.5rem 0.75rem; border-radius: var(--radius-sm, 8px); font-size: 0.85rem; margin-bottom: 1rem; }
+  .error .btn { color: var(--text); }
+  .stale { opacity: 0.5; }
+  .delta.same b { color: var(--text-muted); }
+  .sample { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.15rem; }
+  td .sample { font-weight: 400; }
+  .few { color: var(--text-muted); }
+  .empty .btn { margin-top: 0.75rem; }
+  th.sortable { padding: 0; }
+  th.sortable button { display: flex; width: 100%; min-height: 24px; justify-content: flex-end; padding: 0.6rem 0.75rem; box-sizing: border-box; }
+  th.sortable:first-child button { justify-content: flex-start; }
+  td:first-child { min-width: 9rem; }
+  @container analytics (max-width: 600px) { .opt { display: none; } }
+  @container analytics (max-width: 480px) {
+    .opt-narrow { display: none; }
+    td:first-child { min-width: 7rem; }
+    th, td { padding-left: 0.5rem; padding-right: 0.5rem; }
+    th.sortable button { padding-left: 0.5rem; padding-right: 0.5rem; }
+  }
+  @media (pointer: coarse) {
+    .seg button, select, input[type="date"], .btn, th.sortable button { min-height: 44px; }
+    .seg button { height: auto; }
+  }
+${TOGGLETIP_CSS}
   .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 260px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); box-shadow: var(--shadow); }
   .menu a { display: block; padding: 0.5rem 0.6rem; border-radius: 6px; color: var(--text); }
   .menu a:hover, .menu a:focus-visible { background: var(--surface-2); text-decoration: none; }
   .menu small { display: block; color: var(--text-muted); }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 12px); box-shadow: var(--shadow-sm); }
-  .kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.75rem; }
+  .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
   .kpi { padding: 0.9rem 1rem; }
   .kpi .label { color: var(--text-muted); font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; }
   .kpi .value { font-size: 1.6rem; font-weight: 650; line-height: 1.2; margin-top: 0.25rem; }
@@ -166,7 +225,7 @@ const STYLE = `
   .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
   .swatch.line { height: 3px; border-radius: 2px; width: 14px; }
   .swatch.dash { height: 0; width: 14px; border-top: 2px dashed var(--s-prev); border-radius: 0; }
-  .tag { font-size: 0.7rem; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border-strong); color: var(--text-muted); }
+  .tag { font-size: 0.75rem; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border-strong); color: var(--text-muted); }
   .panel { margin-top: 1rem; padding: 1rem 1rem 0.75rem; }
   .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; }
   h2 { margin: 0; font-size: 0.95rem; font-weight: 600; }
@@ -175,7 +234,7 @@ const STYLE = `
   .chart { position: relative; margin-top: 0.5rem; outline: none; }
   .chart svg { display: block; width: 100%; height: 260px; overflow: visible; }
   .chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 6px; }
-  .tick { fill: var(--faint); font-size: 11px; }
+  .tick { fill: var(--faint); font-size: 12px; }
   .endlabel { fill: var(--text-muted); font-size: 12px; }
   .tip { position: absolute; pointer-events: none; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); box-shadow: var(--shadow); padding: 0.5rem 0.65rem; font-size: 0.8rem; min-width: 190px; }
   .tip .t { font-weight: 600; margin-bottom: 0.25rem; }
@@ -203,7 +262,9 @@ const STYLE = `
   .empty { padding: 2.5rem 0.75rem; text-align: center; color: var(--text-muted); }
   .warn { color: var(--warning-text, var(--text)); background: var(--warning-soft, var(--surface-2)); padding: 0.6rem 0.75rem; border-radius: var(--radius-sm, 8px); font-size: 0.85rem; margin-bottom: 1rem; }
   .busy { opacity: 0.6; transition: opacity 0.15s; }
-  @media (max-width: 900px) { .kpis { grid-template-columns: 1fr; } }
+  /* By the page's own width: the admin's sidebar takes part of the window. */
+  @container analytics (max-width: 960px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @container analytics (max-width: 520px) { .kpis { grid-template-columns: 1fr; } }
 `
 
 interface Bucket {
@@ -228,6 +289,8 @@ class AnalyticsPage extends HTMLElement {
   failed = false
   busy = false
   #loadedFor: string | null = null
+  #dateTimer: ReturnType<typeof setTimeout> | undefined
+  #rootWired = false
   #buckets: Bucket[] = []
   #hover = -1
   #geo: { x: (i: number) => number; y: (v: number) => number; width: number } | null = null
@@ -320,6 +383,12 @@ class AnalyticsPage extends HTMLElement {
     this.render()
   }
 
+  /** Loads the same choice again, after a failure. */
+  retry() {
+    this.#loadedFor = null
+    this.update()
+  }
+
   update() {
     if (!this.shadowRoot) return
     const qs = this.queryString(this.state)
@@ -338,10 +407,14 @@ class AnalyticsPage extends HTMLElement {
     const focused = (root.activeElement as HTMLElement | null)?.dataset?.k
     const r = this.report
     let body: string
-    if (!r && this.failed) body = `<p class="muted">${esc(this.t('failed'))}</p>`
+    if (!r && this.failed && !this.busy)
+      body = `<div class="error" role="alert"><span>${esc(this.t('failed'))}</span><button type="button" class="btn" data-retry data-k="retry">${esc(this.t('retry'))}</button></div>`
     else if (!r) body = `<p class="muted">${esc(this.t('loading'))}</p>`
     else body = this.body(r)
     root.innerHTML = `<style>${STYLE}</style>${body}`
+    this.wireOnce()
+    root.querySelector('[data-retry]')?.addEventListener('click', () => this.retry())
+    wireToggletips(root)
     if (r) this.wire(r)
     if (focused) root.querySelector<HTMLElement>(`[data-k="${focused}"]`)?.focus()
   }
@@ -376,25 +449,26 @@ class AnalyticsPage extends HTMLElement {
         : ''
     return `
       <p class="sub">${esc(this.t('sub', { tz: r.timeZone }))}</p>
-      ${r.ipUnknown ? `<p class="warn" role="status">${esc(this.t('noIp'))}</p>` : ''}
+      ${r.ipUnknown ? `<p class="warn">${esc(this.t('noIp'))}</p>` : ''}
+      ${this.failed && !this.busy ? `<div class="error" role="alert"><span>${esc(this.t('failedStale'))}</span><button type="button" class="btn" data-retry data-k="retry">${esc(this.t('retry'))}</button></div>` : ''}
       <div class="bar">
         <div class="seg" role="group" aria-label="${esc(this.t('ranges'))}">${ranges}</div>
         <span class="custom"${q.range === 'custom' ? '' : ' hidden'}>
-          <input type="date" data-k="from" data-date="from" aria-label="${esc(this.t('from'))}" value="${esc(r.from)}" max="${esc(r.to)}">
-          <span class="faint">–</span>
-          <input type="date" data-k="to" data-date="to" aria-label="${esc(this.t('to'))}" value="${esc(r.to)}">
+          <input type="date" data-k="from" data-date="from" aria-label="${esc(this.t('from'))}" value="${esc(r.from)}" min="2000-01-01" max="${esc(r.to)}">
+          <span class="faint" aria-hidden="true">–</span>
+          <input type="date" data-k="to" data-date="to" aria-label="${esc(this.t('to'))}" value="${esc(r.to)}" min="${esc(r.from)}" max="${esc(r.today)}">
         </span>
         <span class="spacer"></span>
         ${collections}${locales}
         <div class="menu-wrap">
-          <button type="button" class="btn" data-k="export" aria-haspopup="true" aria-expanded="false">${esc(this.t('export'))}</button>
-          <div class="menu" hidden>
+          <button type="button" class="btn" data-k="export" aria-controls="export-menu" aria-expanded="false">${esc(this.t('export'))}</button>
+          <div class="menu" id="export-menu" hidden>
             <a href="${esc(csv('summary'))}" download>${esc(this.t('exportSummary'))}<small>${esc(this.t('exportSummaryHint'))}</small></a>
             <a href="${esc(csv('daily'))}" download>${esc(this.t('exportDaily'))}<small>${esc(this.t('exportDailyHint'))}</small></a>
           </div>
         </div>
       </div>
-      <div class="${this.busy ? 'busy' : ''}" aria-busy="${this.busy}">
+      <div class="${this.busy ? 'busy' : this.failed ? 'stale' : ''}" aria-busy="${this.busy}">
         ${this.kpis(r)}
         ${this.chartPanel(r)}
         ${this.table(r)}
@@ -404,10 +478,10 @@ class AnalyticsPage extends HTMLElement {
   delta(cur: number, prev: number | undefined, r: Report): string {
     if (!r.previous)
       return `<div class="delta">${esc(this.t('since', { date: this.date(r.from, true) }))}</div>`
-    if (!prev) return `<div class="delta">${esc(this.t('noPrevious'))}</div>`
-    const x = (cur - prev) / prev
-    const up = x >= 0
-    return `<div class="delta ${up ? 'up' : 'down'}"><span aria-hidden="true">${up ? '▲' : '▼'}</span><b>${up ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}%</b><span>${esc(this.t('vs', { n: this.number(r.dates.length) }))}</span></div>`
+    const c = changeOf(cur, prev)
+    if (!c) return `<div class="delta">${esc(this.t('noPrevious'))}</div>`
+    const arrow = c.dir === 'up' ? '▲' : c.dir === 'down' ? '▼' : ''
+    return `<div class="delta ${c.dir}">${arrow ? `<span aria-hidden="true">${arrow}</span>` : ''}<b>${c.text}</b><span>${esc(this.t('vs', { n: this.number(r.dates.length) }))}</span></div>`
   }
 
   kpis(r: Report): string {
@@ -415,11 +489,22 @@ class AnalyticsPage extends HTMLElement {
     return `<section class="kpis">
       <div class="card kpi"><div class="label"><span class="swatch" style="background:var(--s-views)"></span>${esc(this.t('views'))}</div>
         <div class="value num">${esc(this.number(r.totals.views))}</div>${this.delta(r.totals.views, p?.views, r)}</div>
-      <div class="card kpi"><div class="label"><span class="swatch" style="background:var(--s-uniques)"></span>${esc(this.t('uniques'))} <span class="faint" title="${esc(this.t('uniquesHint'))}">${esc(this.t('uniquesSum'))}</span></div>
+      <div class="card kpi"><div class="label"><span class="swatch" style="background:var(--s-uniques)"></span>${esc(this.t('uniques'))} <span class="faint">${esc(this.t('uniquesSum'))}</span>${toggletip('uniques', this.t('hintLabel', { label: this.t('uniques') }), this.t('uniquesHint'))}</div>
         <div class="value num">${esc(this.number(r.totals.uniques))}</div>${this.delta(r.totals.uniques, p?.uniques, r)}</div>
       <div class="card kpi"><div class="label">${esc(this.t('docs'))}</div>
         <div class="value num">${esc(this.number(r.totals.docs))}</div>${this.delta(r.totals.docs, p?.docs, r)}</div>
+      ${this.timeKpi(r)}
     </section>`
+  }
+
+  timeKpi(r: Report): string {
+    const now = average(r.totals)
+    const before = r.previousTotals ? average(r.previousTotals) : null
+    const label = `<div class="label">${esc(this.t('readTime'))}${toggletip('time', this.t('hintLabel', { label: this.t('readTime') }), this.t('readTimeHint'))}</div>`
+    if (now === null)
+      return `<div class="card kpi">${label}<div class="value faint">—</div><div class="delta">${esc(this.t('noTime'))}</div></div>`
+    const few = r.totals.timed < FEW_TIMED
+    return `<div class="card kpi">${label}<div class="value num${few ? ' few' : ''}">${esc(duration(now, this.uiLang))}</div>${this.delta(now, before ?? undefined, r)}<div class="sample">${esc(this.t(few ? 'timedFew' : 'timed', { n: this.number(r.totals.timed) }))}</div></div>`
   }
 
   /** Long ranges: one point a week, the last ending on the range's last day. */
@@ -469,10 +554,11 @@ class AnalyticsPage extends HTMLElement {
           ${prev ? `<span><i class="swatch dash"></i>${esc(this.t('previousViews'))}</span>` : ''}
         </div>
       </div>
-      <div class="chart" tabindex="0" data-k="chart" role="img" aria-label="${esc(this.t('chartLabel'))}">
+      <div class="chart" tabindex="0" data-k="chart" role="group" aria-label="${esc(this.t('chartLabel'))}">
         <svg aria-hidden="true"></svg>
-        <div class="tip" hidden></div>
+        <div class="tip" aria-hidden="true" hidden></div>
       </div>
+      <p class="sr-only" aria-live="polite" data-live></p>
       <details><summary>${esc(this.t('chartTable'))}</summary><div class="scroll"><table class="small">
         <thead><tr><th scope="col">${esc(this.t(weekly ? 'week' : 'day'))}</th><th scope="col">${esc(this.t('views'))}</th><th scope="col">${esc(this.t('uniques'))}</th>${prev ? `<th scope="col">${esc(this.t('previousViews'))}</th>` : ''}</tr></thead>
         <tbody>${rows}</tbody></table></div></details>
@@ -578,6 +664,19 @@ class AnalyticsPage extends HTMLElement {
     tip.style.top = `${Math.max(0, Math.min(y(b.views) - 30, 150))}px`
   }
 
+  /** Reads the point out, for a keyboard move through the chart. */
+  announce(i: number) {
+    const b = this.#buckets[i]
+    const live = this.shadowRoot?.querySelector('[data-live]')
+    if (!b || !live) return
+    const when =
+      b.size === 1 ? this.date(b.from, true) : `${this.date(b.from)} – ${this.date(b.to, true)}`
+    const prev = this.report?.previousViews
+      ? `, ${this.t('previousViews')} ${this.number(b.previous)}`
+      : ''
+    live.textContent = `${when}: ${this.t('views')} ${this.number(b.views)}, ${this.t('uniques')} ${this.number(b.uniques)}${prev}`
+  }
+
   hide() {
     this.#hover = -1
     const root = this.shadowRoot
@@ -612,20 +711,36 @@ class AnalyticsPage extends HTMLElement {
           .map(([l, n]) => `${esc(l)} ${esc(this.number(n))}`)
           .join(' · ')
       : ''
+    const time = average(r)
     let change = '<span class="faint">—</span>'
     if (r.previous === 0) change = `<span class="tag">${esc(this.t('new'))}</span>`
     else if (r.previous !== null) {
-      const x = (r.views - r.previous) / r.previous
-      const up = x >= 0
-      change = `<span class="rowdelta ${up ? 'up' : 'down'}"><span aria-hidden="true">${up ? '▲' : '▼'}</span> ${up ? '+' : '−'}${Math.abs(x * 100).toFixed(0)}%</span>`
+      const c = changeOf(r.views, r.previous, 0)
+      if (c)
+        change = `<span class="rowdelta ${c.dir}">${c.dir === 'same' ? '' : `<span aria-hidden="true">${c.dir === 'up' ? '▲' : '▼'}</span> `}${c.text}</span>`
     }
+    const few = r.timed < FEW_TIMED
+    const timeCell =
+      time === null
+        ? '<span class="faint">—</span>'
+        : `<span class="${few ? 'few' : ''}">${esc(durationShort(time, this.uiLang))}</span><div class="sample">${esc(this.t(few ? 'timedFew' : 'timed', { n: this.number(r.timed) }))}</div>`
     return `<tr>
       <td>${title}<div class="meta"><span>${esc(collectionLabel)}</span>${locales ? `<span class="faint">${locales}</span>` : ''}</div></td>
       <td class="num">${esc(this.number(r.views))}</td>
-      <td class="num">${esc(this.number(r.uniques))}</td>
-      <td>${change}</td>
-      <td>${this.spark(r.spark)}</td>
+      <td class="num opt-narrow">${esc(this.number(r.uniques))}</td>
+      <td class="num">${timeCell}</td>
+      <td class="opt">${change}</td>
+      <td class="opt">${this.spark(r.spark)}</td>
     </tr>`
+  }
+
+  /** What to do about an empty table: clear the filters, or look at all time. */
+  emptyAction(q: Record<string, string>): string {
+    if (q.collection || q.locale)
+      return `<div><button type="button" class="btn" data-reset="filters" data-k="reset">${esc(this.t('clearFilters'))}</button></div>`
+    if (q.range !== 'all')
+      return `<div><button type="button" class="btn" data-reset="range" data-k="reset">${esc(this.t('showAll'))}</button></div>`
+    return ''
   }
 
   table(r: Report): string {
@@ -634,7 +749,7 @@ class AnalyticsPage extends HTMLElement {
     const dir = q.dir ?? (sort === 'title' ? 'asc' : 'desc')
     const head = (key: string, label: string) => {
       const on = sort === key
-      return `<th scope="col"${on ? ` aria-sort="${dir === 'asc' ? 'ascending' : 'descending'}"` : ''}><button type="button" data-sort="${key}" data-k="sort-${key}">${esc(label)}<span aria-hidden="true">${on ? (dir === 'asc' ? '↑' : '↓') : ''}</span></button></th>`
+      return `<th scope="col" class="sortable${key === 'change' ? ' opt' : key === 'uniques' ? ' opt-narrow' : ''}"${on ? ` aria-sort="${dir === 'asc' ? 'ascending' : 'descending'}"` : ''}><button type="button" data-sort="${key}" data-k="sort-${key}">${esc(label)}<span aria-hidden="true">${on ? (dir === 'asc' ? '↑' : '↓') : ''}</span></button></th>`
     }
     const labels = new Map(
       r.collections.map((c) => [
@@ -649,12 +764,12 @@ class AnalyticsPage extends HTMLElement {
       ? r.rows
           .map((row) => this.row(row, showLocales, labels.get(row.collection) ?? row.collection))
           .join('')
-      : `<tr><td colspan="5" class="empty">${esc(this.t('empty'))}</td></tr>`
+      : `<tr><td colspan="6" class="empty">${esc(this.t('empty'))}${this.emptyAction(q)}</td></tr>`
     const from = r.rowCount ? (r.page - 1) * 50 + 1 : 0
     return `<section class="card panel" aria-labelledby="docs-title">
       <div class="panel-head"><h2 id="docs-title">${esc(this.t('documents'))}</h2><span class="muted" style="font-size:0.8rem">${esc(this.t('hiddenZero'))}</span></div>
       <div class="table-wrap"><table>
-        <thead><tr>${head('title', this.t('title'))}${head('views', this.t('views'))}${head('uniques', this.t('uniques'))}${r.previous ? head('change', this.t('change')) : `<th scope="col">${esc(this.t('change'))}</th>`}<th scope="col">${esc(this.t('trend'))}</th></tr></thead>
+        <thead><tr>${head('title', this.t('title'))}${head('views', this.t('views'))}${head('uniques', this.t('uniques'))}${head('time', this.t('readTimeCol'))}${r.previous ? head('change', this.t('change')) : `<th scope="col" class="opt">${esc(this.t('change'))}</th>`}<th scope="col" class="opt">${esc(this.t('trend'))}</th></tr></thead>
         <tbody>${body}</tbody>
       </table></div>
       <div class="pager">
@@ -669,6 +784,25 @@ class AnalyticsPage extends HTMLElement {
 
   // ---------- Events ----------
 
+  /** The shadow root's own listeners: it outlives each render, so they're added once. */
+  wireOnce() {
+    const root = this.shadowRoot
+    if (!root || this.#rootWired) return
+    this.#rootWired = true
+    const close = () => {
+      const menu = root.querySelector<HTMLElement>('.menu')
+      if (menu) menu.hidden = true
+      root.querySelector('[data-k="export"]')?.setAttribute('aria-expanded', 'false')
+    }
+    root.addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key === 'Escape') close()
+    })
+    root.addEventListener('focusout', (e) => {
+      const next = (e as FocusEvent).relatedTarget as Node | null
+      if (!next || !root.querySelector('.menu-wrap')?.contains(next)) close()
+    })
+  }
+
   wire(r: Report) {
     const root = this.shadowRoot
     if (!root) return
@@ -677,12 +811,39 @@ class AnalyticsPage extends HTMLElement {
         const range = b.dataset.range as string
         this.go(range === 'custom' ? { range, from: r.from, to: r.to } : { range })
       })
-    for (const input of root.querySelectorAll<HTMLInputElement>('[data-date]'))
-      input.addEventListener('change', () => {
-        const from = root.querySelector<HTMLInputElement>('[data-date="from"]')?.value
-        const to = root.querySelector<HTMLInputElement>('[data-date="to"]')?.value
-        if (from && to) this.go({ range: 'custom', from, to })
+    // Dates: applied a moment after the last change, or at Enter, so typing a year digit by digit
+    // loads once, not at each digit.
+    const fromInput = root.querySelector<HTMLInputElement>('[data-date="from"]')
+    const toInput = root.querySelector<HTMLInputElement>('[data-date="to"]')
+    const apply = () => {
+      clearTimeout(this.#dateTimer)
+      const from = fromInput?.value
+      const to = toInput?.value
+      if (!from || !to || !fromInput?.checkValidity() || !toInput?.checkValidity()) return
+      if (from !== r.from || to !== r.to || this.state.range !== 'custom')
+        this.go({ range: 'custom', from, to })
+    }
+    for (const input of [fromInput, toInput]) {
+      input?.addEventListener('change', () => {
+        if (fromInput && toInput) {
+          toInput.min = fromInput.value
+          fromInput.max = toInput.value
+        }
+        clearTimeout(this.#dateTimer)
+        this.#dateTimer = setTimeout(apply, 800)
       })
+      input?.addEventListener('keydown', (e) => {
+        if ((e as KeyboardEvent).key === 'Enter') apply()
+      })
+    }
+    for (const b of root.querySelectorAll<HTMLButtonElement>('[data-reset]'))
+      b.addEventListener('click', () =>
+        this.go(
+          b.dataset.reset === 'filters'
+            ? { collection: undefined, locale: undefined }
+            : { range: 'all' },
+        ),
+      )
     for (const select of root.querySelectorAll<HTMLSelectElement>('[data-filter]'))
       select.addEventListener('change', () =>
         this.go({ [select.dataset.filter as string]: select.value }),
@@ -728,13 +889,6 @@ class AnalyticsPage extends HTMLElement {
       if (open) menu.querySelector('a')?.focus()
     })
     menu?.addEventListener('click', close)
-    root.addEventListener('keydown', (e) => {
-      if ((e as KeyboardEvent).key === 'Escape') close()
-    })
-    root.addEventListener('focusout', (e) => {
-      const next = (e as FocusEvent).relatedTarget as Node | null
-      if (!next || !root.querySelector('.menu-wrap')?.contains(next)) close()
-    })
 
     // The chart: drawn at its width, redrawn when that changes; arrows move through the days.
     const chart = root.querySelector<HTMLElement>('.chart')
@@ -748,8 +902,12 @@ class AnalyticsPage extends HTMLElement {
         if (key !== 'ArrowLeft' && key !== 'ArrowRight') return
         e.preventDefault()
         const n = this.#buckets.length
-        const i = this.#hover < 0 ? n - 1 : this.#hover + (key === 'ArrowRight' ? 1 : -1)
-        this.show(Math.max(0, Math.min(n - 1, i)))
+        const i = Math.max(
+          0,
+          Math.min(n - 1, this.#hover < 0 ? n - 1 : this.#hover + (key === 'ArrowRight' ? 1 : -1)),
+        )
+        this.show(i)
+        this.announce(i)
       })
       chart.addEventListener('blur', () => this.hide())
     }

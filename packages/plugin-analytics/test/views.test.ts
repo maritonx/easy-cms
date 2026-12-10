@@ -75,10 +75,14 @@ async function setup(
   })
   const beacon = (
     body: unknown,
-    { ip = '203.0.113.1', ua = BROWSER }: { ip?: string | null; ua?: string | null } = {},
+    {
+      ip = '203.0.113.1',
+      ua = BROWSER,
+      path = '/analytics/view',
+    }: { ip?: string | null; ua?: string | null; path?: string } = {},
   ) =>
     handle(
-      new Request('http://site.test/api/cms/analytics/view', {
+      new Request(`http://site.test/api/cms${path}`, {
         method: 'POST',
         headers: {
           'content-type': 'text/plain',
@@ -105,7 +109,10 @@ async function setup(
     const session = await cms.auth.login({ email, password: 'password123' })
     return { authorization: `Bearer ${session.token}` }
   }
-  return { cms, beacon, get, post, totals, loginAs }
+  /** A reading time beacon. */
+  const time = (body: unknown, options: { ip?: string | null; ua?: string | null } = {}) =>
+    beacon(body, { ...options, path: '/analytics/time' })
+  return { cms, beacon, time, get, post, totals, loginAs }
 }
 
 describe('views', () => {
@@ -374,6 +381,68 @@ describe('views', () => {
     expect(daysUpTo('2026-03-30', 3)).toEqual(['2026-03-28', '2026-03-29', '2026-03-30'])
   })
 
+  it('adds reading time: no more than the time since the last beacon, nor two minutes', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T08:00:00Z'))
+    const { time, get, post, loginAs } = await setup()
+    const { id } = await post('Hello')
+    const draft = await post('Draft', 'draft')
+    const auth = await loginAs()
+    const stats = async () =>
+      (await (await get(`/analytics/views/stats.json?collection=posts&id=${id}`, auth)).json()) as {
+        seconds: number
+        timed: number
+      }
+
+    expect((await time({ c: 'posts', id: String(id), s: 40, f: 1 })).status).toBe(204)
+    // Ten seconds on, a beacon can't bring more than ten (and a second for the network).
+    vi.setSystemTime(new Date('2026-12-10T08:00:10Z'))
+    await time({ c: 'posts', id: String(id), s: 100 })
+    // Much later: at most two minutes a beacon.
+    vi.setSystemTime(new Date('2026-12-10T08:30:00Z'))
+    await time({ c: 'posts', id: String(id), s: 900 })
+    // Another reader's first beacon.
+    await time({ c: 'posts', id, s: 7, f: 1 }, { ip: '198.51.100.7' })
+    expect(await stats()).toMatchObject({ seconds: 40 + 11 + 120 + 7, timed: 2 })
+
+    // Not counted: bots, nothing or a fraction of a second, drafts, other collections.
+    await time({ c: 'posts', id, s: 30, f: 1 }, { ua: 'Googlebot/2.1', ip: '192.0.2.9' })
+    await time({ c: 'posts', id, s: 0.5, f: 1 }, { ip: '192.0.2.10' })
+    await time({ c: 'posts', id, s: '30', f: 1 }, { ip: '192.0.2.11' })
+    await time({ c: 'posts', id: draft.id, s: 30, f: 1 }, { ip: '192.0.2.12' })
+    await time({ c: 'users', id, s: 30, f: 1 }, { ip: '192.0.2.13' })
+    expect(await stats()).toMatchObject({ seconds: 178, timed: 2 })
+  })
+
+  it('limits reading time beacons per IP address, apart from views', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T08:00:00Z'))
+    const { cms, beacon, time, post } = await setup({
+      collections: ['posts'],
+      rateLimit: { max: 1, window: 60 },
+    })
+    const { id } = await post('Hello')
+    await beacon({ c: 'posts', id })
+    await beacon({ c: 'posts', id }, { ip: '203.0.113.1' })
+    // A second each: no time passes between them. The 121st is over the limit.
+    for (let i = 0; i < 121; i++) await time({ c: 'posts', id, s: 1, f: i === 0 ? 1 : 0 })
+    const rows = (
+      await cms.db.find({
+        collection: VIEWS,
+        where: { day: { equals: '*' } },
+        sort: ['id'],
+        limit: 10,
+        page: 1,
+      })
+    ).docs as Record<string, unknown>[]
+    expect(rows.map((r) => [r.views, r.seconds, r.timed])).toEqual([[1, 120, 1]])
+  })
+
+  it('checks the reading time options', async () => {
+    await expect(setup({ collections: ['posts'], idleSeconds: 0 })).rejects.toThrow(/idleSeconds/)
+    await expect(setup({ collections: ['posts'], maxSeconds: 1.5 })).rejects.toThrow(/maxSeconds/)
+  })
+
   it('formats numbers for a page', () => {
     expect(formatViews(950)).toBe('950')
     expect(formatViews(1234)).toBe('1.2K')
@@ -386,7 +455,15 @@ describe('analytics.js views', () => {
     for (const w of windows.splice(0)) await w.happyDOM.close()
   })
 
-  function page(html: string, { views = true, cookie = '', webdriver = false } = {}) {
+  function page(
+    html: string,
+    {
+      views = true,
+      cookie = '',
+      webdriver = false,
+      time = undefined as { idle: number; max: number } | undefined,
+    } = {},
+  ) {
     const window = new Window({ url: 'https://site.test/blog/hello' })
     windows.push(window)
     const w = window as unknown as Record<string, any>
@@ -395,6 +472,16 @@ describe('analytics.js views', () => {
     if (cookie) window.document.cookie = cookie
     window.document.body.innerHTML = html
     const sent: { url: string; body: unknown; type: string }[] = []
+    const times: unknown[] = []
+    // The page's clock and its one-second timer, moved by hand.
+    const clock = { now: 1_000_000 }
+    const timers: (() => void)[] = []
+    w.Date = class extends Date {
+      static override now() {
+        return clock.now
+      }
+    }
+    w.setInterval = (fn: () => void) => timers.push(fn)
     w.fetch = vi.fn(
       async (url: string, init: { body: string; credentials: string; headers: object }) => {
         expect(init.credentials).toBe('omit')
@@ -404,6 +491,7 @@ describe('analytics.js views', () => {
             body: JSON.parse(init.body),
             type: (init.headers as Record<string, string>)['content-type'] ?? '',
           })
+        if (url.endsWith('/analytics/time')) times.push(JSON.parse(init.body))
         return new Response(null, { status: 204 })
       },
     )
@@ -417,9 +505,25 @@ describe('analytics.js views', () => {
         texts: DEFAULT_TEXTS,
         api: '/api/cms',
         views,
+        ...(time ? { time } : {}),
       }),
     )
-    return { window, sent }
+    /** `seconds` of the page's timer, a scroll before each when `reading`. */
+    const pass = (seconds: number, reading = false) => {
+      for (let i = 0; i < seconds; i++) {
+        clock.now += 1000
+        if (reading) window.dispatchEvent(new window.Event('scroll'))
+        for (const fn of timers) fn()
+      }
+    }
+    const visibility = (state: 'hidden' | 'visible') => {
+      Object.defineProperty(window.document, 'visibilityState', {
+        value: state,
+        configurable: true,
+      })
+      window.document.dispatchEvent(new window.Event('visibilitychange'))
+    }
+    return { window, sent, times, pass, visibility }
   }
 
   it('sends a beacon for the document on the page, and again when it changes', async () => {
@@ -436,6 +540,51 @@ describe('analytics.js views', () => {
     expect(sent.at(-1)?.body).toEqual({ c: 'posts', id: '43', l: 'th' })
   })
 
+  it('sends the reading time as the page is hidden or left; not while idle or hidden', () => {
+    const { window, times, pass, visibility } = page(
+      '<span hidden data-easy-view="posts:42" data-easy-view-locale="th"></span>',
+      { time: { idle: 30, max: 1800 } },
+    )
+    pass(10)
+    visibility('hidden')
+    expect(times).toEqual([{ c: 'posts', id: '42', l: 'th', s: 10, f: 1 }])
+    // Hidden a minute: nothing. Back, then no scroll or key for 50 seconds: 30 of them count.
+    pass(60)
+    visibility('visible')
+    pass(50)
+    window.dispatchEvent(new window.Event('pagehide'))
+    expect(times.at(-1)).toEqual({ c: 'posts', id: '42', l: 'th', s: 30 })
+    // Left again at once: less than a second, nothing sent.
+    window.dispatchEvent(new window.Event('pagehide'))
+    expect(times).toHaveLength(2)
+  })
+
+  it('sends every two minutes, stops at maxSeconds, and starts again for another document', async () => {
+    const { window, times, pass, visibility } = page(
+      '<span hidden data-easy-view="posts:42"></span>',
+      { time: { idle: 30, max: 150 } },
+    )
+    pass(200, true)
+    window.dispatchEvent(new window.Event('pagehide'))
+    expect(times).toEqual([
+      { c: 'posts', id: '42', s: 120, f: 1 },
+      { c: 'posts', id: '42', s: 30 },
+    ])
+    // A client-side navigation to another post: a new opening.
+    window.document.querySelector('[data-easy-view]')?.setAttribute('data-easy-view', 'posts:43')
+    await new Promise((r) => setTimeout(r, 10))
+    pass(5, true)
+    visibility('hidden')
+    expect(times.at(-1)).toEqual({ c: 'posts', id: '43', s: 5, f: 1 })
+  })
+
+  it('measures no reading time without the option', () => {
+    const { times, pass, visibility } = page('<span hidden data-easy-view="posts:42"></span>')
+    pass(10, true)
+    visibility('hidden')
+    expect(times).toEqual([])
+  })
+
   it('sends nothing without views, for automated browsers or people signed in to the admin', () => {
     expect(page('<span data-easy-view="posts:1"></span>', { views: false }).sent).toEqual([])
     expect(page('<span data-easy-view="posts:1"></span>', { webdriver: true }).sent).toEqual([])
@@ -448,9 +597,21 @@ describe('analytics.js views', () => {
 /** Rows of `analytics-views` as the counter would leave them, with the all-time `*` rows. */
 async function seed(
   cms: EasyCMS,
-  rows: { doc: string | number; locale: string; day: string; views: number; uniques: number }[],
+  rows: {
+    doc: string | number
+    locale: string
+    day: string
+    views: number
+    uniques: number
+    seconds?: number
+    timed?: number
+  }[],
+  { allTime = true } = {},
 ) {
-  const all = new Map<string, { doc: string; locale: string; views: number; uniques: number }>()
+  const all = new Map<
+    string,
+    { doc: string; locale: string; views: number; uniques: number; seconds: number; timed: number }
+  >()
   for (const r of rows) {
     const doc = String(r.doc)
     await cms.db.create({
@@ -465,37 +626,50 @@ async function seed(
         day: r.day,
         views: r.views,
         uniques: r.uniques,
+        seconds: r.seconds ?? 0,
+        timed: r.timed ?? 0,
       },
     })
     const k = `${doc}:${r.locale}`
-    const a = all.get(k) ?? { doc, locale: r.locale, views: 0, uniques: 0 }
+    const a = all.get(k) ?? { doc, locale: r.locale, views: 0, uniques: 0, seconds: 0, timed: 0 }
     a.views += r.views
     a.uniques += r.uniques
+    a.seconds += r.seconds ?? 0
+    a.timed += r.timed ?? 0
     all.set(k, a)
   }
-  for (const a of all.values())
-    await cms.db.create({
-      collection: VIEWS,
-      data: {
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        key: `posts:${a.doc}:${a.locale}:*`,
-        collection: 'posts',
-        doc: a.doc,
-        locale: a.locale,
-        day: '*',
-        views: a.views,
-        uniques: a.uniques,
-      },
-    })
+  if (allTime)
+    for (const a of all.values())
+      await cms.db.create({
+        collection: VIEWS,
+        data: {
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+          key: `posts:${a.doc}:${a.locale}:*`,
+          collection: 'posts',
+          doc: a.doc,
+          locale: a.locale,
+          day: '*',
+          views: a.views,
+          uniques: a.uniques,
+          seconds: a.seconds,
+          timed: a.timed,
+        },
+      })
 }
 
 type Report = {
   from: string
   to: string
   previous: { from: string; to: string } | null
-  totals: { views: number; uniques: number; docs: number }
-  previousTotals: { views: number; uniques: number; docs: number } | null
+  totals: { views: number; uniques: number; seconds: number; timed: number; docs: number }
+  previousTotals: {
+    views: number
+    uniques: number
+    seconds: number
+    timed: number
+    docs: number
+  } | null
   dates: string[]
   views: number[]
   previousViews: number[] | null
@@ -503,6 +677,8 @@ type Report = {
     id: string
     title: string | null
     views: number
+    seconds: number
+    timed: number
     previous: number | null
     locales: Record<string, number>
     spark: number[]
@@ -544,8 +720,8 @@ describe('the Analytics page', () => {
     const { body: r } = await report('range=7')
     expect([r.from, r.to]).toEqual(['2026-12-04', '2026-12-10'])
     expect(r.previous).toEqual({ from: '2026-11-27', to: '2026-12-03' })
-    expect(r.totals).toEqual({ views: 9, uniques: 8, docs: 2 })
-    expect(r.previousTotals).toEqual({ views: 2, uniques: 2, docs: 1 })
+    expect(r.totals).toEqual({ views: 9, uniques: 8, seconds: 0, timed: 0, docs: 2 })
+    expect(r.previousTotals).toEqual({ views: 2, uniques: 2, seconds: 0, timed: 0, docs: 1 })
     expect(r.views).toEqual([0, 0, 0, 0, 0, 8, 1])
     expect(r.previousViews?.reduce((a, b) => a + b, 0)).toBe(2)
     expect(r.locales).toEqual(['en', 'th'])
@@ -640,20 +816,84 @@ describe('the Analytics page', () => {
       'views-summary_2026-12-04_2026-12-10.csv',
     )
     expect((await summary.text()).replace('\ufeff', '').split('\r\n')).toEqual([
-      'collection,id,title,views,uniques',
-      `posts,${alpha},Alpha,8,7`,
-      `posts,${beta},"'=HYPERLINK(""x"")",1,1`,
+      'collection,id,title,views,uniques,avg_seconds',
+      `posts,${alpha},Alpha,8,7,`,
+      `posts,${beta},"'=HYPERLINK(""x"")",1,1,`,
       '',
     ])
     const daily = await (await get('/analytics/views/export.csv?range=7&kind=daily', auth)).text()
     expect(daily.replace('\ufeff', '').split('\r\n')).toEqual([
-      'date,collection,id,locale,views,uniques',
-      `2026-12-09,posts,${alpha},en,5,4`,
-      `2026-12-09,posts,${alpha},th,3,3`,
-      `2026-12-10,posts,${beta},en,1,1`,
+      'date,collection,id,locale,views,uniques,seconds,timed',
+      `2026-12-09,posts,${alpha},en,5,4,0,0`,
+      `2026-12-09,posts,${alpha},th,3,3,0,0`,
+      `2026-12-10,posts,${beta},en,1,1,0,0`,
       '',
     ])
     expect((await get('/analytics/views/export.csv?kind=daily')).status).toBe(401)
+  })
+
+  it('shows the average reading time, sorts by it, and exports it', async () => {
+    const { cms, report, get, auth, alpha, beta } = await site()
+    const gamma = String((await cms.create('posts' as never, { title: 'Gamma' } as never)).id)
+    await seed(
+      cms,
+      [
+        {
+          doc: alpha,
+          locale: 'en',
+          day: '2026-12-08',
+          views: 2,
+          uniques: 2,
+          seconds: 300,
+          timed: 2,
+        },
+        {
+          doc: beta,
+          locale: 'en',
+          day: '2026-12-08',
+          views: 1,
+          uniques: 1,
+          seconds: 400,
+          timed: 1,
+        },
+        { doc: gamma, locale: 'en', day: '2026-12-08', views: 1, uniques: 1 },
+        {
+          doc: alpha,
+          locale: 'en',
+          day: '2026-12-02',
+          views: 1,
+          uniques: 1,
+          seconds: 60,
+          timed: 1,
+        },
+      ],
+      { allTime: false },
+    )
+    const { body: r } = await report('range=7&sort=time')
+    expect(r.totals).toMatchObject({ seconds: 700, timed: 3 })
+    expect(r.previousTotals).toMatchObject({ seconds: 60, timed: 1 })
+    // 400 a reading, 150, then none: last whichever way.
+    expect(r.rows.map((row) => [row.id, row.seconds, row.timed])).toEqual([
+      [beta, 400, 1],
+      [alpha, 300, 2],
+      [gamma, 0, 0],
+    ])
+    const { body: asc } = await report('range=7&sort=time&dir=asc')
+    expect(asc.rows.map((row) => row.id)).toEqual([alpha, beta, gamma])
+
+    const summary = await (await get('/analytics/views/export.csv?range=7&sort=time', auth)).text()
+    expect(summary.split('\r\n').slice(1, 4)).toEqual([
+      `posts,${beta},Beta,2,2,400`,
+      `posts,${alpha},Alpha,10,9,150`,
+      `posts,${gamma},Gamma,1,1,`,
+    ])
+    const daily = await (await get('/analytics/views/export.csv?range=7&kind=daily', auth)).text()
+    expect(daily).toContain(`2026-12-08,posts,${alpha},en,2,2,300,2`)
+    // The edit page's panel: the 30 days' reading time.
+    const panel = (await (
+      await get(`/analytics/views/stats.json?collection=posts&id=${alpha}`, auth)
+    ).json()) as { seconds: number; timed: number }
+    expect(panel).toMatchObject({ seconds: 360, timed: 3 })
   })
 
   it('adds the page to an Analytics menu group, for the roles that see views', async () => {

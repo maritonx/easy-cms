@@ -23,9 +23,15 @@ export interface Sum {
   readonly day?: string
   readonly views: number
   readonly uniques: number
+  /** Seconds read, and the openings they came from (ADR-0080). */
+  readonly seconds: number
+  readonly timed: number
 }
 
-/** Views and uniques of `analytics-views`, added up by the database when it can. */
+const MEASURES = ['views', 'uniques', 'seconds', 'timed'] as const
+type Measure = (typeof MEASURES)[number]
+
+/** Views, uniques and reading time of `analytics-views`, added up by the database when it can. */
 export function sums(cms: EasyCMS, query: SumQuery): Promise<Sum[]> {
   if (query.collections.length === 0 || query.docs?.length === 0) return Promise.resolve([])
   return cms.db.query ? sqlSums(cms, query) : scanSums(cms, query)
@@ -51,7 +57,7 @@ export async function sqlSums(cms: EasyCMS, query: SumQuery): Promise<Sum[]> {
     })
   }
   const columns = query.by.map((d) => `"${d}"`).join(', ')
-  text = `select ${columns ? `${columns}, ` : ''}sum("views") as "views", sum("uniques") as "uniques" from ${table} where "day" >= `
+  text = `select ${columns ? `${columns}, ` : ''}${MEASURES.map((m) => `sum("${m}") as "${m}"`).join(', ')} from ${table} where "day" >= `
   bind(query.from)
   text += ' and "day" <= '
   bind(query.to)
@@ -71,10 +77,8 @@ export async function sqlSums(cms: EasyCMS, query: SumQuery): Promise<Sum[]> {
   strings.push(text)
   const rows = await run.call(cms.db, strings, values)
   return rows.map((row) => {
-    const sum: Record<string, unknown> = {
-      views: Number(row.views ?? 0),
-      uniques: Number(row.uniques ?? 0),
-    }
+    const sum: Record<string, unknown> = {}
+    for (const m of MEASURES) sum[m] = Number(row[m] ?? 0)
     for (const d of query.by) sum[d] = String(row[d] ?? '')
     return sum as unknown as Sum
   })
@@ -89,7 +93,7 @@ export async function scanSums(cms: EasyCMS, query: SumQuery): Promise<Sum[]> {
   ]
   if (query.locale !== undefined) and.push({ locale: { equals: query.locale } })
   if (query.docs) and.push({ doc: { in: [...query.docs] } })
-  const totals = new Map<string, Record<string, unknown> & { views: number; uniques: number }>()
+  const totals = new Map<string, Record<string, unknown> & Record<Measure, number>>()
   for (let page = 1; ; page++) {
     const result = await cms.db.find({
       collection: VIEWS,
@@ -102,12 +106,11 @@ export async function scanSums(cms: EasyCMS, query: SumQuery): Promise<Sum[]> {
       const key = query.by.map((d) => String(row[d] ?? '')).join('\u0000')
       let sum = totals.get(key)
       if (!sum) {
-        sum = { views: 0, uniques: 0 }
+        sum = { views: 0, uniques: 0, seconds: 0, timed: 0 }
         for (const d of query.by) sum[d] = String(row[d] ?? '')
         totals.set(key, sum)
       }
-      sum.views += Number(row.views ?? 0)
-      sum.uniques += Number(row.uniques ?? 0)
+      for (const m of MEASURES) sum[m] += Number(row[m] ?? 0)
     }
     if (result.docs.length < 500) break
   }
@@ -116,7 +119,7 @@ export async function scanSums(cms: EasyCMS, query: SumQuery): Promise<Sum[]> {
 
 export const RANGES = ['7', '30', '90', 'custom', 'all'] as const
 export type Range = (typeof RANGES)[number]
-export const SORTS = ['views', 'uniques', 'title', 'change'] as const
+export const SORTS = ['views', 'uniques', 'time', 'title', 'change'] as const
 export type Sort = (typeof SORTS)[number]
 export const PAGE_SIZE = 50
 /** At most ten years in one custom range. */
@@ -166,6 +169,9 @@ export interface ReportRow {
   readonly title: string | null
   readonly views: number
   readonly uniques: number
+  /** Seconds read, and the openings they came from: the average is `seconds / timed`. */
+  readonly seconds: number
+  readonly timed: number
   /** Views in the range before; `null` for all time. */
   readonly previous: number | null
   readonly locales: Readonly<Record<string, number>>
@@ -176,6 +182,8 @@ export interface ReportRow {
 interface Totals {
   readonly views: number
   readonly uniques: number
+  readonly seconds: number
+  readonly timed: number
   readonly docs: number
 }
 
@@ -184,6 +192,8 @@ export interface Report {
   readonly range: Range
   readonly from: string
   readonly to: string
+  /** Today in `timeZone`: the last day a range can reach. */
+  readonly today: string
   readonly previous: { readonly from: string; readonly to: string } | null
   readonly totals: Totals
   readonly previousTotals: Totals | null
@@ -328,7 +338,7 @@ async function titlesOf(
 }
 
 /** Sums into a value per day, `dates` long. */
-function perDay(dates: readonly string[], rows: readonly Sum[], key: 'views' | 'uniques') {
+function perDay(dates: readonly string[], rows: readonly Sum[], key: Measure) {
   const index = new Map(dates.map((d, i) => [d, i]))
   const out = new Array<number>(dates.length).fill(0)
   for (const r of rows) {
@@ -395,6 +405,8 @@ async function build(c: Context, q: ReportQuery): Promise<Built> {
       id: string
       views: number
       uniques: number
+      seconds: number
+      timed: number
       locales: Record<string, number>
     }
   >()
@@ -406,10 +418,14 @@ async function build(c: Context, q: ReportQuery): Promise<Built> {
       id: r.doc ?? '',
       views: 0,
       uniques: 0,
+      seconds: 0,
+      timed: 0,
       locales: {},
     }
     d.views += r.views
     d.uniques += r.uniques
+    d.seconds += r.seconds
+    d.timed += r.timed
     if (r.locale) d.locales[r.locale] = (d.locales[r.locale] ?? 0) + r.views
     docs.set(key, d)
   }
@@ -421,17 +437,14 @@ async function build(c: Context, q: ReportQuery): Promise<Built> {
     const prevDaily = await sums(c.cms, { ...scope, ...p.previous, by: ['day'] })
     previousViews = perDay(daysUpTo(p.previous.to, dates.length), prevDaily, 'views')
     const prevDocs = await sums(c.cms, { ...scope, ...p.previous, by: ['collection', 'doc'] })
-    let v = 0
-    let u = 0
-    let n = 0
+    const t = { views: 0, uniques: 0, seconds: 0, timed: 0, docs: 0 }
     for (const r of prevDocs) {
       if (!r.views) continue
       previousOf.set(`${r.collection}:${r.doc}`, r.views)
-      v += r.views
-      u += r.uniques
-      n++
+      for (const m of MEASURES) t[m] += r[m]
+      t.docs++
     }
-    previousTotals = { views: v, uniques: u, docs: n }
+    previousTotals = t
   }
 
   const all = [...docs.values()].map((d) => {
@@ -444,12 +457,8 @@ async function build(c: Context, q: ReportQuery): Promise<Built> {
           : (d.views - previous) / previous
     return { ...d, previous, change }
   })
-  let tv = 0
-  let tu = 0
-  for (const d of all) {
-    tv += d.views
-    tu += d.uniques
-  }
+  const totals = { views: 0, uniques: 0, seconds: 0, timed: 0, docs: all.length }
+  for (const d of all) for (const m of MEASURES) totals[m] += d[m]
 
   return {
     report: {
@@ -457,8 +466,9 @@ async function build(c: Context, q: ReportQuery): Promise<Built> {
       range: q.range,
       from: first,
       to: p.to,
+      today,
       previous: p.previous,
-      totals: { views: tv, uniques: tu, docs: all.length },
+      totals,
       previousTotals,
       dates,
       views,
@@ -481,17 +491,37 @@ async function build(c: Context, q: ReportQuery): Promise<Built> {
   }
 }
 
-function sortRows<T extends { views: number; uniques: number; change: number | null; id: string }>(
-  rows: T[],
-  q: ReportQuery,
-  title: (row: T) => string,
-): T[] {
+/** Average seconds read, or `null` before any reading time. */
+export const average = (r: { seconds: number; timed: number }) =>
+  r.timed > 0 ? r.seconds / r.timed : null
+
+function sortRows<
+  T extends {
+    views: number
+    uniques: number
+    seconds: number
+    timed: number
+    change: number | null
+    id: string
+  },
+>(rows: T[], q: ReportQuery, title: (row: T) => string): T[] {
   const sign = q.dir === 'asc' ? 1 : -1
   const key = q.sort === 'change' && rows.every((r) => r.change === null) ? 'views' : q.sort
   return rows.sort((a, b) => {
     let d = 0
     if (key === 'title') d = title(a).localeCompare(title(b))
-    else if (key === 'change') d = (a.change ?? 0) - (b.change ?? 0)
+    else if (key === 'time') {
+      // Documents without reading time last, either way.
+      const x = average(a)
+      const y = average(b)
+      if (x === null || y === null)
+        return (
+          (x === null ? 1 : 0) - (y === null ? 1 : 0) ||
+          b.views - a.views ||
+          a.id.localeCompare(b.id)
+        )
+      d = x - y
+    } else if (key === 'change') d = (a.change ?? 0) - (b.change ?? 0)
     else d = a[key] - b[key]
     if (Number.isNaN(d)) d = 0
     return sign * d || b.views - a.views || a.id.localeCompare(b.id)
@@ -547,6 +577,8 @@ export async function reportOf(
         title: titles.get(key) ?? null,
         views: r.views,
         uniques: r.uniques,
+        seconds: r.seconds,
+        timed: r.timed,
         previous: r.previous,
         locales: r.locales,
         spark: spark(perDay(built.report.dates, grouped.get(key) ?? [], 'views')),
@@ -575,14 +607,18 @@ export async function csvOf(
     const titles = await titlesOf(c, built.all, q.titleLocale)
     const rows = sortRows(built.all, q, (r) => titles.get(`${r.collection}:${r.id}`) ?? r.id)
     lines = [
-      ['collection', 'id', 'title', 'views', 'uniques'],
-      ...rows.map((r) => [
-        r.collection,
-        r.id,
-        titles.get(`${r.collection}:${r.id}`) ?? '',
-        r.views,
-        r.uniques,
-      ]),
+      ['collection', 'id', 'title', 'views', 'uniques', 'avg_seconds'],
+      ...rows.map((r) => {
+        const avg = average(r)
+        return [
+          r.collection,
+          r.id,
+          titles.get(`${r.collection}:${r.id}`) ?? '',
+          r.views,
+          r.uniques,
+          avg === null ? '' : Math.round(avg),
+        ]
+      }),
     ]
   } else {
     const rows = await sums(c.cms, {
@@ -600,7 +636,7 @@ export async function csvOf(
         (a.locale ?? '').localeCompare(b.locale ?? ''),
     )
     lines = [
-      ['date', 'collection', 'id', 'locale', 'views', 'uniques'],
+      ['date', 'collection', 'id', 'locale', 'views', 'uniques', 'seconds', 'timed'],
       ...rows
         .filter((r) => r.views)
         .map((r) => [
@@ -610,6 +646,8 @@ export async function csvOf(
           r.locale ?? '',
           r.views,
           r.uniques,
+          r.seconds,
+          r.timed,
         ]),
     ]
   }
