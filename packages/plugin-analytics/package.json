@@ -1,7 +1,7 @@
 {
   "name": "@easy-cms/plugin-analytics",
   "version": "1.61.6",
-  "description": "Google Tag Manager for Easy CMS sites, with a consent banner (Consent Mode v2, PDPA and GDPR), consent records and GA4 events",
+  "description": "Google Tag Manager for Easy CMS sites, with a consent banner (Consent Mode v2, PDPA and GDPR), consent records, GA4 events and cookieless view counts",
   "license": "MIT",
   "type": "module",
   "sideEffects": false,
@@ -10,6 +10,7 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./admin": "./dist/admin.js",
     "./package.json": "./package.json"
   },
   "files": [
@@ -49,6 +50,7 @@
     "consent",
     "pdpa",
     "gdpr",
-    "analytics"
+    "analytics",
+    "page-views"
   ]
 }

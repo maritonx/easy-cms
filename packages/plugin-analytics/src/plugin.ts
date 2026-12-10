@@ -14,6 +14,18 @@ import {
   VERSION,
   versionOf,
 } from './shared.js'
+import {
+  SALTS,
+  saltsCollection,
+  VIEWS,
+  VISITORS,
+  type ViewsOptions,
+  viewsCollection,
+  viewsEndpoints,
+  viewsField,
+  viewsJob,
+  visitorsCollection,
+} from './views.js'
 
 export interface AnalyticsPluginOptions {
   /**
@@ -27,7 +39,15 @@ export interface AnalyticsPluginOptions {
   }
   /** Rename the global and the collection, e.g. when the names are taken. */
   readonly slugs?: { readonly settings?: string; readonly records?: string }
+  /**
+   * Count views of these collections' documents (ADR-0079): no cookie, no consent needed. A page
+   * names the document it shows (`<EasyView>` in Next.js, `data-easy-view` elsewhere); each
+   * document gets a read-only `views` field, the admin a chart and a dashboard panel.
+   */
+  readonly views?: ViewsOptions
 }
+
+const ADMIN_MODULE = '@easy-cms/plugin-analytics/admin'
 
 const isAdmin = ({ user }: { user: unknown }) =>
   (user as { role?: string } | null)?.role === 'admin'
@@ -47,7 +67,9 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
     )
 
   return definePlugin((config: Config): Config => {
-    for (const slug of [settings, records, HITS])
+    const views = options.views
+    const ownSlugs = [settings, records, HITS, ...(views ? [VIEWS, VISITORS, SALTS] : [])]
+    for (const slug of ownSlugs)
       if (
         config.collections?.some((c) => c.slug === slug) ||
         config.globals?.some((g) => g.slug === slug)
@@ -55,6 +77,14 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
         throw new Error(`analyticsPlugin: "${slug}" is taken; set \`slugs\``)
     const locales = config.localization ? config.localization.locales.map(codeOf) : []
     const l = locales.length > 0 ? { localized: true } : {}
+    const adminPath = `/${(config.admin?.path ?? '/admin').replace(/^\/+|\/+$/g, '')}`
+    for (const slug of views?.collections ?? []) {
+      const collection = config.collections?.find((c) => c.slug === slug)
+      if (!collection)
+        throw new Error(`analyticsPlugin: views.collections: no collection "${slug}"`)
+      if (collection.fields.some((f) => 'name' in f && f.name === 'views'))
+        throw new Error(`analyticsPlugin: "${slug}" already has a field "views"`)
+    }
 
     const settingsGlobal: GlobalConfig = {
       slug: settings,
@@ -218,6 +248,7 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
           ),
           texts,
           api: url.pathname.replace(/\/analytics\.js$/, ''),
+          views: views !== undefined && views.collections.length > 0,
         })
         return new Response(body, {
           headers: {
@@ -266,13 +297,44 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
       },
     }
 
+    const counted = new Set(views?.collections ?? [])
+    const collections = (config.collections ?? []).map((c) =>
+      counted.has(c.slug) ? { ...c, fields: [...c.fields, viewsField(c.slug, adminPath)] } : c,
+    )
     return {
       ...config,
       globals: [...(config.globals ?? []), settingsGlobal],
-      collections: [...(config.collections ?? []), recordsCollection, hitsCollection],
-      endpoints: [...(config.endpoints ?? []), scriptEndpoint, consentEndpoint],
+      collections: [
+        ...collections,
+        recordsCollection,
+        hitsCollection,
+        ...(views ? [viewsCollection, visitorsCollection, saltsCollection] : []),
+      ],
+      endpoints: [
+        ...(config.endpoints ?? []),
+        scriptEndpoint,
+        consentEndpoint,
+        ...(views ? viewsEndpoints(config, views) : []),
+      ],
       integrations: [...(config.integrations ?? []), ga4Integration],
-      jobs: [...(config.jobs ?? []), hitsJob],
+      jobs: [...(config.jobs ?? []), hitsJob, ...(views ? [viewsJob(views)] : [])],
+      ...(views
+        ? {
+            admin: {
+              ...config.admin,
+              modules: [...new Set([...(config.admin?.modules ?? []), ADMIN_MODULE])],
+              dashboard: [
+                ...(config.admin?.dashboard ?? []),
+                {
+                  id: 'analytics-views',
+                  label: { en: 'Views', th: 'ยอดอ่าน' },
+                  component: { tag: 'ecms-views-widget', props: { adminPath } },
+                  ...(views.roles ? { roles: views.roles } : {}),
+                },
+              ],
+            },
+          }
+        : {}),
       // The shop's events (@easy-cms/plugin-ecommerce), when it is installed.
       listeners: [
         ...(config.listeners ?? []),

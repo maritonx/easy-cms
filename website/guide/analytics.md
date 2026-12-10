@@ -2,7 +2,8 @@
 
 ::: info What you'll learn
 Add Google Tag Manager to your site from the admin, ask visitors for consent the way PDPA and
-GDPR expect (Consent Mode v2), and keep proof of their choice.
+GDPR expect (Consent Mode v2), keep proof of their choice, and count views of your content
+without cookies.
 
 **Before this page:** [Plugins](./plugins).
 :::
@@ -189,6 +190,96 @@ Then:
   events stay.
 - A hit Google doesn't take (a network error, a 5xx) is tried again after 1, 5 and 30 minutes
   by the `analytics:ga4` job; after that the integration shows the error.
+
+## Views {#views}
+
+Count how often each document is read, show it on the page and in the admin. The CMS counts by
+itself: no cookie and nothing that names a visitor is kept, so it needs no consent and works
+whether or not a visitor accepts the banner.
+
+```ts
+analyticsPlugin({
+  views: { collections: ['posts'] },
+  // Only views? Turn the banner off: without a container it has nothing to ask about.
+  defaults: { banner: false },
+})
+```
+
+Each collection you name gets a read-only `views` field: a column in the admin's list, and in the
+edit page's side column the document's views with a chart of the last 30 days. The dashboard gets
+a **Views** panel with the week's views and the most read documents. Run `easy-cms migrate:create`
+and `easy-cms migrate`: the plugin adds three hidden collections and the field.
+
+Then say which document a page shows. With `<EasyAnalytics />` in the root layout, in Next.js:
+
+```tsx
+import { EasyView } from '@easy-cms/next/analytics'
+
+export default async function Post({ params }) {
+  const post = await getPost(params.slug)
+  return (
+    <article>
+      {/* … */}
+      <EasyView collection="posts" id={post.id} />
+    </article>
+  )
+}
+```
+
+Anywhere else (Nuxt, a static site) put the same element in the page:
+
+```html
+<span hidden data-easy-view="posts:42" data-easy-view-locale="th"></span>
+```
+
+`analytics.js` sends one beacon for it, and another when a client-side navigation shows another
+document.
+
+What counts as a view:
+
+- **A view:** a visitor opens the document. The same visitor opening it again within 30 minutes
+  is still one view.
+- **Daily unique visitors:** a hash of the IP address and browser with a random salt that is
+  thrown away at the end of each day (UTC). So a visitor is known within one day only: over a week,
+  the admin shows the sum of each day's visitors, and someone who comes back on another day counts
+  again.
+- **Not counted:** visitors who can't read the document (a draft), browsers that say they are
+  automated or bots, people signed in to the admin on the same site, the admin's preview, and more
+  than 60 views a minute from one IP address (`rateLimit`).
+- **Behind a proxy**, set `trustProxy` ([Security](./security)) so the server sees the visitor's IP.
+  Without it, views are still counted, but not unique visitors, and the admin says so.
+- **With [localization](./localization)**, pass the page's locale (`locale` / `data-easy-view-locale`):
+  the admin shows the views per language, the total counts them all.
+
+### Show the number on the page {#views-on-the-page}
+
+The `views` field is copied from the counts every ten minutes, so pages that read the document get
+it with the rest:
+
+```tsx
+import { formatViews } from '@easy-cms/plugin-analytics'
+
+<span>{formatViews(post.views, 'en')} views</span> // 1.2K views
+```
+
+The field changes without a new version or `updatedAt`, and a cached page shows it as it was when
+the page was cached. For the current number, or for a static site, ask the API (at most 100
+documents, cached for a minute):
+
+```
+GET /api/cms/analytics/views?collection=posts&ids=42,43
+→ { "views": { "42": 1234, "43": null } }
+```
+
+It answers only for documents a visitor may read. With `publicMin`, a smaller number is `null`, so
+a new post doesn't show "3 views".
+
+| `views` option | Default | |
+|---|---|---|
+| `collections` | required | The collections whose documents are counted |
+| `publicMin` | `0` | Below this, `GET /analytics/views` answers `null` |
+| `roles` | every admin user | Roles that see the numbers in the admin |
+| `rateLimit` | `{ max: 60, window: 60 }` | Views per IP address per `window` seconds; `false`: none |
 
 ## Content Security Policy {#csp}
 
