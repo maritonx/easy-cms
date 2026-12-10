@@ -1,5 +1,9 @@
 # @easy-cms/richtext
 
+## 1.62.0
+
+No changes in this release.
+
 ## 1.61.6
 
 No changes in this release.
