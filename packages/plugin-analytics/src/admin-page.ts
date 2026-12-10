@@ -171,7 +171,7 @@ const STYLE = `
   .num { font-variant-numeric: tabular-nums; }
   .muted { color: var(--text-muted); }
   .faint { color: var(--faint); }
-  .sub { margin: -0.25rem 0 1rem; color: var(--text-muted); font-size: 0.85rem; }
+  .sub { margin: -0.25rem 0 1rem; color: var(--text-muted); font-size: 0.93rem; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 1rem; }
   .bar .spacer { flex: 1; }
   .custom { display: inline-flex; align-items: center; gap: 0.4rem; }
@@ -179,17 +179,19 @@ const STYLE = `
   .seg button { border: 0; background: none; height: 28px; padding: 0 0.75rem; border-radius: 7px; cursor: pointer; color: var(--text-muted); white-space: nowrap; }
   .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
   select, input[type="date"] { height: 34px; padding: 0 0.6rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 8px); background: var(--surface); }
-  label.f { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text-muted); font-size: 0.85rem; }
+  /* The admin's dropdown arrow (--chevron), not the browser's: same as the admin's own selects. */
+  select { appearance: none; padding-right: 2.25rem; background-image: var(--chevron); background-repeat: no-repeat; background-position: right 0.7rem center; background-size: 1rem 1rem; cursor: pointer; }
+  label.f { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text-muted); font-size: 0.93rem; }
   .btn { display: inline-flex; align-items: center; gap: 0.4rem; height: 34px; padding: 0 0.75rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 8px); background: var(--surface); cursor: pointer; color: var(--text); text-decoration: none; }
   .btn:hover { background: var(--surface-2); text-decoration: none; }
   .btn[disabled] { opacity: 0.45; cursor: default; }
   .menu-wrap { position: relative; margin-left: auto; }
   .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  .error { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; color: var(--danger); background: var(--danger-soft, var(--surface-2)); border: 1px solid currentColor; padding: 0.5rem 0.75rem; border-radius: var(--radius-sm, 8px); font-size: 0.85rem; margin-bottom: 1rem; }
+  .error { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; color: var(--danger); background: var(--danger-soft, var(--surface-2)); border: 1px solid currentColor; padding: 0.5rem 0.75rem; border-radius: var(--radius-sm, 8px); font-size: 0.93rem; margin-bottom: 1rem; }
   .error .btn { color: var(--text); }
   .stale { opacity: 0.5; }
   .delta.same b { color: var(--text-muted); }
-  .sample { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.15rem; }
+  .sample { font-size: 0.86rem; color: var(--text-muted); margin-top: 0.15rem; }
   td .sample { font-weight: 400; }
   .few { color: var(--text-muted); }
   .empty .btn { margin-top: 0.75rem; }
@@ -216,51 +218,51 @@ ${TOGGLETIP_CSS}
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 12px); box-shadow: var(--shadow-sm); }
   .kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.75rem; }
   .kpi { padding: 0.9rem 1rem; }
-  .kpi .label { color: var(--text-muted); font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; }
+  .kpi .label { color: var(--text-muted); font-size: 0.93rem; display: flex; align-items: center; gap: 0.4rem; }
   .kpi .value { font-size: 1.6rem; font-weight: 650; line-height: 1.2; margin-top: 0.25rem; }
-  .delta { font-size: 0.8rem; margin-top: 0.25rem; display: flex; align-items: center; gap: 0.25rem; color: var(--text-muted); }
+  .delta { font-size: 0.86rem; margin-top: 0.25rem; display: flex; align-items: center; gap: 0.25rem; color: var(--text-muted); }
   .delta b { font-weight: 600; }
   .up b, .up.rowdelta { color: var(--ok); }
   .down b, .down.rowdelta { color: var(--danger); }
   .swatch { width: 10px; height: 10px; border-radius: 3px; display: inline-block; flex: none; }
   .swatch.line { height: 3px; border-radius: 2px; width: 14px; }
   .swatch.dash { height: 0; width: 14px; border-top: 2px dashed var(--s-prev); border-radius: 0; }
-  .tag { font-size: 0.75rem; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border-strong); color: var(--text-muted); }
+  .tag { font-size: 0.86rem; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--border-strong); color: var(--text-muted); }
   .panel { margin-top: 1rem; padding: 1rem 1rem 0.75rem; }
   .panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; }
   h2 { margin: 0; font-size: 0.95rem; font-weight: 600; }
-  .legend { display: flex; gap: 0.9rem; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-muted); }
+  .legend { display: flex; gap: 0.9rem; flex-wrap: wrap; font-size: 0.86rem; color: var(--text-muted); }
   .legend span { display: inline-flex; align-items: center; gap: 0.4rem; }
   .chart { position: relative; margin-top: 0.5rem; outline: none; }
   .chart svg { display: block; width: 100%; height: 260px; overflow: visible; }
   .chart:focus-visible { outline: 2px solid var(--focus); outline-offset: 4px; border-radius: 6px; }
   .tick { fill: var(--faint); font-size: 12px; }
   .endlabel { fill: var(--text-muted); font-size: 12px; }
-  .tip { position: absolute; pointer-events: none; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); box-shadow: var(--shadow); padding: 0.5rem 0.65rem; font-size: 0.8rem; min-width: 190px; }
+  .tip { position: absolute; pointer-events: none; z-index: 5; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); box-shadow: var(--shadow); padding: 0.5rem 0.65rem; font-size: 0.86rem; min-width: 190px; }
   .tip .t { font-weight: 600; margin-bottom: 0.25rem; }
   .tip .r { display: flex; align-items: center; gap: 0.5rem; justify-content: space-between; }
   .tip .r span:first-child { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text-muted); }
-  details { margin-top: 0.5rem; font-size: 0.85rem; }
+  details { margin-top: 0.5rem; font-size: 0.93rem; }
   details summary { cursor: pointer; color: var(--text-muted); }
   details .scroll { max-height: 260px; overflow: auto; margin-top: 0.5rem; border: 1px solid var(--border); border-radius: var(--radius-sm, 8px); }
   .table-wrap { overflow-x: auto; margin-top: 0.6rem; }
   table { width: 100%; border-collapse: collapse; }
   th, td { padding: 0.6rem 0.75rem; border-top: 1px solid var(--border); text-align: right; vertical-align: middle; white-space: nowrap; }
-  th { border-top: 0; font-size: 0.8rem; font-weight: 600; color: var(--text-muted); }
+  th { border-top: 0; font-size: 0.86rem; font-weight: 600; color: var(--text-muted); }
   th:first-child, td:first-child { text-align: left; white-space: normal; }
   th button { all: unset; cursor: pointer; display: inline-flex; align-items: center; gap: 0.25rem; }
   th button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
   th[aria-sort] { color: var(--text); }
   tbody tr:hover { background: var(--surface-2); }
   td .title { font-weight: 550; }
-  td .meta { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; display: flex; gap: 0.5rem; flex-wrap: wrap; }
+  td .meta { font-size: 0.86rem; color: var(--text-muted); margin-top: 2px; display: flex; gap: 0.5rem; flex-wrap: wrap; }
   .spark { display: block; margin-left: auto; }
-  .rowdelta { font-size: 0.8rem; }
-  .small td, .small th { padding: 0.35rem 0.6rem; font-size: 0.8rem; }
-  .pager { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.75rem 0.25rem 0.1rem; color: var(--text-muted); font-size: 0.85rem; flex-wrap: wrap; }
+  .rowdelta { font-size: 0.86rem; }
+  .small td, .small th { padding: 0.35rem 0.6rem; font-size: 0.86rem; }
+  .pager { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.75rem 0.25rem 0.1rem; color: var(--text-muted); font-size: 0.93rem; flex-wrap: wrap; }
   .pager .btns { display: flex; gap: 0.4rem; }
   .empty { padding: 2.5rem 0.75rem; text-align: center; color: var(--text-muted); }
-  .warn { color: var(--warning-text, var(--text)); background: var(--warning-soft, var(--surface-2)); padding: 0.6rem 0.75rem; border-radius: var(--radius-sm, 8px); font-size: 0.85rem; margin-bottom: 1rem; }
+  .warn { color: var(--warning-text, var(--text)); background: var(--warning-soft, var(--surface-2)); padding: 0.6rem 0.75rem; border-radius: var(--radius-sm, 8px); font-size: 0.93rem; margin-bottom: 1rem; }
   .busy { opacity: 0.6; transition: opacity 0.15s; }
   /* By the page's own width: the admin's sidebar takes part of the window. */
   @container analytics (max-width: 960px) { .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
@@ -767,7 +769,7 @@ class AnalyticsPage extends HTMLElement {
       : `<tr><td colspan="6" class="empty">${esc(this.t('empty'))}${this.emptyAction(q)}</td></tr>`
     const from = r.rowCount ? (r.page - 1) * 50 + 1 : 0
     return `<section class="card panel" aria-labelledby="docs-title">
-      <div class="panel-head"><h2 id="docs-title">${esc(this.t('documents'))}</h2><span class="muted" style="font-size:0.8rem">${esc(this.t('hiddenZero'))}</span></div>
+      <div class="panel-head"><h2 id="docs-title">${esc(this.t('documents'))}</h2><span class="muted" style="font-size:0.86rem">${esc(this.t('hiddenZero'))}</span></div>
       <div class="table-wrap"><table>
         <thead><tr>${head('title', this.t('title'))}${head('views', this.t('views'))}${head('uniques', this.t('uniques'))}${head('time', this.t('readTimeCol'))}${r.previous ? head('change', this.t('change')) : `<th scope="col" class="opt">${esc(this.t('change'))}</th>`}<th scope="col" class="opt">${esc(this.t('trend'))}</th></tr></thead>
         <tbody>${body}</tbody>

@@ -24,6 +24,10 @@ const MESSAGES = {
     r30: '30 days',
     r90: '90 days',
     all: 'All time',
+    custom: 'Custom',
+    from: 'From',
+    to: 'To',
+    filters: 'Filters',
     measure: 'Count',
     people: 'People',
     views: 'Views',
@@ -41,6 +45,9 @@ const MESSAGES = {
     unitVisitors: 'visitors',
     unitViews: 'views',
     unitEntries: 'visits',
+    unitTimes: '',
+    inApp: 'in-app',
+    noneYet: 'Nothing in this range yet.',
     referrer: 'Sources',
     referrerNote: 'Counted on entering the site (the first page opened from outside).',
     referrerFoot: 'Host names are text, not links · every host is in the CSV.',
@@ -62,6 +69,9 @@ const MESSAGES = {
     empty:
       'Counting started when the site was updated; there are no sources or devices from before.',
     seeAll: 'See all time',
+    emptyFilteredTitle: 'Nothing for this choice',
+    emptyFiltered: 'No views of the chosen content or language in this range.',
+    clearFilters: 'Clear filters',
     how: 'How these numbers are counted',
     how1: '<b>People</b> are readers counted once a day; over several days the days are added up, so it is higher than the number of different people.',
     how2: "<b>Sources</b> are counted on entering the site: the first page opened from outside. Moving between pages is not counted again. A link's <code>utm_source</code> is used when it has one.",
@@ -80,6 +90,10 @@ const MESSAGES = {
     r30: '30 วัน',
     r90: '90 วัน',
     all: 'ทั้งหมด',
+    custom: 'กำหนดเอง',
+    from: 'ตั้งแต่',
+    to: 'ถึง',
+    filters: 'ตัวกรอง',
     measure: 'หน่วย',
     people: 'คน',
     views: 'ครั้ง',
@@ -97,6 +111,9 @@ const MESSAGES = {
     unitVisitors: 'คนที่เข้าเว็บ',
     unitViews: 'ยอดวิว',
     unitEntries: 'การเข้าเว็บ',
+    unitTimes: 'ครั้ง',
+    inApp: 'ในแอป',
+    noneYet: 'ยังไม่มีข้อมูลในช่วงนี้',
     referrer: 'ที่มา',
     referrerNote: 'นับตอนเข้าเว็บ (หน้าแรกที่เปิดจากภายนอก)',
     referrerFoot: 'ชื่อโดเมนแสดงเป็นข้อความ ไม่ใช่ลิงก์ · รายการทั้งหมดอยู่ใน CSV',
@@ -117,6 +134,9 @@ const MESSAGES = {
     emptyTitle: 'ยังไม่มีข้อมูลในช่วงนี้',
     empty: 'เริ่มนับตั้งแต่วันที่อัปเดตเว็บ ก่อนหน้านั้นไม่มีข้อมูลที่มาและอุปกรณ์',
     seeAll: 'ดูตลอดช่วงเวลา',
+    emptyFilteredTitle: 'ไม่มีข้อมูลตามตัวกรองที่เลือก',
+    emptyFiltered: 'ช่วงนี้ไม่มียอดวิวของประเภทเนื้อหาหรือภาษาที่เลือก',
+    clearFilters: 'ล้างตัวกรอง',
     how: 'ตัวเลขในหน้านี้นับอย่างไร',
     how1: '<b>คน</b> คือผู้อ่านไม่ซ้ำรายวัน ช่วงหลายวันจึงเป็นผลรวมรายวัน สูงกว่าจำนวนคนจริง',
     how2: '<b>ที่มา</b> นับตอนเข้าเว็บ คือหน้าแรกที่เปิดจากภายนอก การเปลี่ยนหน้าภายในเว็บไม่นับซ้ำ ใช้ <code>utm_source</code> แทนเมื่อลิงก์มีค่านี้',
@@ -186,54 +206,58 @@ const esc = (value: string) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
   )
 
-const KEYS = ['range', 'collection', 'locale', 'measure'] as const
-const RANGES = ['7', '30', '90', 'all'] as const
+const KEYS = ['range', 'from', 'to', 'collection', 'locale', 'measure'] as const
+const RANGES = ['7', '30', '90', 'custom', 'all'] as const
 const DIMS: readonly Dim[] = ['referrer', 'device', 'country', 'browser', 'os']
 const STYLE = `
   :host { display: block; container: audience / inline-size; font: inherit; color: var(--text);
     ${SERIES_CSS}
-    --bar: color-mix(in srgb, var(--s-views) 18%, var(--surface)); --bar-edge: var(--s-views); }
+    --bar: light-dark(color-mix(in srgb, var(--s-views) 24%, var(--surface)), color-mix(in srgb, var(--s-views) 32%, var(--surface))); --bar-edge: var(--s-views); }
   [hidden] { display: none !important; }
   * { box-sizing: border-box; }
   :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
-  button, select { font: inherit; color: inherit; }
-  code { font-size: 0.9em; }
+  button, select, input { font: inherit; color: inherit; }
+  code { font-size: 0.95em; }
   .num { font-variant-numeric: tabular-nums; }
   .sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-  .sub { margin: -0.25rem 0 1rem; color: var(--text-muted); font-size: 0.85rem; }
+  .sub { margin: -0.25rem 0 1rem; color: var(--text-muted); font-size: 0.93rem; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 1rem; }
   .bar .spacer { flex: 1; }
   .selects { display: inline-flex; flex-wrap: wrap; gap: 0.6rem; }
   .seg { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
   .seg button { border: 0; background: none; height: 28px; padding: 0 0.75rem; border-radius: 7px; cursor: pointer; color: var(--text-muted); white-space: nowrap; }
   .seg button[aria-pressed="true"] { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
-  .seg button[disabled] { opacity: 0.45; cursor: not-allowed; }
-  select { height: 34px; padding: 0 0.6rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 8px); background: var(--surface); }
-  label.f { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text-muted); font-size: 0.85rem; }
+  .seg button[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
+  .custom { display: inline-flex; align-items: center; gap: 0.4rem; }
+  .faint { color: var(--faint); }
+  select, input[type="date"] { height: 34px; padding: 0 0.6rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 8px); background: var(--surface); }
+  /* The admin's dropdown arrow (--chevron), not the browser's: same as the admin's own selects. */
+  select { appearance: none; padding-right: 2.25rem; background-image: var(--chevron); background-repeat: no-repeat; background-position: right 0.7rem center; background-size: 1rem 1rem; cursor: pointer; }
+  label.f { display: inline-flex; align-items: center; gap: 0.4rem; color: var(--text-muted); font-size: 0.93rem; }
   .btn { display: inline-flex; align-items: center; gap: 0.4rem; height: 34px; padding: 0 0.75rem; border: 1px solid var(--border-strong); border-radius: var(--radius-sm, 8px); background: var(--surface); cursor: pointer; color: var(--text); text-decoration: none; }
   .btn:hover { background: var(--surface-2); }
   .btn svg { width: 16px; height: 16px; }
-  @media (pointer: coarse) { .seg button, select, .btn { min-height: 44px; } .seg button { height: auto; } }
-  .warn { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0 0 1rem; padding: 0.6rem 0.75rem; border-radius: var(--radius-sm, 8px); background: var(--warning-soft, var(--surface-2)); color: var(--warning-text, var(--text)); font-size: 0.85rem; }
+  @media (pointer: coarse) { .seg button, select, input[type="date"], .btn { min-height: 44px; } .seg button { height: auto; } }
+  .warn { display: flex; gap: 0.6rem; align-items: flex-start; margin: 0 0 1rem; padding: 0.6rem 0.75rem; border-radius: var(--radius-sm, 8px); background: var(--warning-soft, var(--surface-2)); color: var(--warning-text, var(--text)); font-size: 0.93rem; }
   .warn svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
-  .error { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; color: var(--danger); background: var(--danger-soft, var(--surface-2)); border: 1px solid currentColor; padding: 0.5rem 0.75rem; border-radius: var(--radius-sm, 8px); font-size: 0.85rem; margin-bottom: 1rem; }
+  .error { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; color: var(--danger); background: var(--danger-soft, var(--surface-2)); border: 1px solid currentColor; padding: 0.5rem 0.75rem; border-radius: var(--radius-sm, 8px); font-size: 0.93rem; margin-bottom: 1rem; }
   .error .btn { color: var(--text); }
   .stale { opacity: 0.5; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius, 12px); box-shadow: var(--shadow-sm); }
   .stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stat { padding: 0.75rem 1rem; }
   .stat + .stat { border-left: 1px solid var(--border); }
-  .stat .label { color: var(--text-muted); font-size: 0.85rem; }
+  .stat .label { color: var(--text-muted); font-size: 0.93rem; }
   .stat .value { font-size: 1.4rem; font-weight: 650; line-height: 1.25; margin-top: 2px; }
-  .stat .value small { font-size: 0.85rem; font-weight: 500; color: var(--text-muted); }
-  .stat .hint { font-size: 0.75rem; color: var(--text-muted); }
+  .stat .value small { font-size: 0.93rem; font-weight: 500; color: var(--text-muted); }
+  .stat .hint { font-size: 0.86rem; color: var(--text-muted); }
   .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin-top: 0.75rem; }
   .grid .wide { grid-column: 1 / -1; }
   .dim { padding: 0.9rem 1rem 0.75rem; }
   .dim-head { display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; }
   h2 { margin: 0; font-size: 0.95rem; font-weight: 600; }
-  .dim .unit { font-size: 0.75rem; color: var(--text-muted); }
-  .dim .note { margin: 2px 0 0; font-size: 0.75rem; color: var(--text-muted); }
+  .dim .unit { font-size: 0.86rem; color: var(--text-muted); }
+  .dim .note { margin: 2px 0 0; font-size: 0.86rem; color: var(--text-muted); }
   .rows { list-style: none; margin: 0.6rem 0 0; padding: 0; display: grid; gap: 4px; }
   .rows.two { display: block; columns: 2; column-gap: 1.25rem; }
   .rows.two .row { break-inside: avoid; margin-bottom: 4px; }
@@ -245,16 +269,16 @@ const STYLE = `
   .row .name span { overflow-wrap: anywhere; }
   .row .name svg { width: 16px; height: 16px; flex: none; color: var(--text-muted); }
   .row .val { text-align: right; font-weight: 600; }
-  .row .pct { text-align: right; color: var(--text-muted); font-size: 0.8rem; }
+  .row .pct { text-align: right; color: var(--text-muted); font-size: 0.86rem; }
   .row.rest .name { color: var(--text-muted); }
   .row.rest .fill { border-left-color: var(--border-strong); background: color-mix(in srgb, var(--text-muted) 10%, var(--surface)); }
-  .tag { font-size: 0.75rem; padding: 0 7px; border-radius: 99px; border: 1px solid var(--border-strong); color: var(--text-muted); font-weight: 500; white-space: nowrap; }
-  .foot { margin: 0.5rem 0 0; font-size: 0.75rem; color: var(--text-muted); }
-  .none { margin: 0.6rem 0 0; font-size: 0.85rem; color: var(--text-muted); }
+  .tag { font-size: 0.86rem; padding: 0 7px; border-radius: 99px; border: 1px solid var(--border-strong); color: var(--text-muted); font-weight: 500; white-space: nowrap; }
+  .foot { margin: 0.5rem 0 0; font-size: 0.86rem; color: var(--text-muted); }
+  .none { margin: 0.6rem 0 0; font-size: 0.93rem; color: var(--text-muted); }
   .empty { margin-top: 0.75rem; padding: 2.5rem 1rem; text-align: center; color: var(--text-muted); }
   .empty h2 { margin-bottom: 0.25rem; color: var(--text); font-size: 1rem; }
   .empty .btn { margin-top: 0.75rem; }
-  details.how { margin-top: 1rem; padding: 0.75rem 1rem; font-size: 0.85rem; }
+  details.how { margin-top: 1rem; padding: 0.75rem 1rem; font-size: 0.93rem; }
   details.how summary { cursor: pointer; font-weight: 600; }
   details.how ul { margin: 0.5rem 0 0; padding-left: 1.25rem; color: var(--text-muted); }
   details.how li + li { margin-top: 4px; }
@@ -278,6 +302,8 @@ class AudiencePage extends HTMLElement {
   failed = false
   busy = false
   #loadedFor: string | null = null
+  #howOpen = false
+  #dateTimer: ReturnType<typeof setTimeout> | undefined
 
   constructor() {
     super()
@@ -316,14 +342,23 @@ class AudiencePage extends HTMLElement {
       if (v) q[k] = v
     }
     if (!(RANGES as readonly string[]).includes(q.range ?? '')) q.range = '30'
+    if (q.range === 'custom' && !(q.from && q.to)) q.range = '30'
+    if (q.range !== 'custom') {
+      delete q.from
+      delete q.to
+    }
     if (q.measure !== 'views') delete q.measure
     return q
   }
   /** What the server needs: the measure only changes the drawing. */
   serverQuery(q: Record<string, string>): string {
     const p = new URLSearchParams()
-    for (const k of ['range', 'collection', 'locale'] as const)
+    for (const k of ['range', 'from', 'to', 'collection', 'locale'] as const)
       if (q[k] && !(k === 'range' && q[k] === '30')) p.set(k, q[k] as string)
+    if (q.range !== 'custom') {
+      p.delete('from')
+      p.delete('to')
+    }
     return p.toString()
   }
   go(changes: Record<string, string | undefined>) {
@@ -397,7 +432,16 @@ class AudiencePage extends HTMLElement {
     const values = r.dimensions[dim] as readonly Value[]
     // Values that are already "the rest": they join the card's "Others" row.
     const restValues = new Set(dim === 'referrer' ? ['*other'] : ['other'])
-    const { rows, total } = cardRows(values, measure, restValues)
+    const top = cardRows(values, measure, restValues)
+    const total = top.total
+    // "Unknown" is not a country: it goes last, before "Others".
+    const unknown = (row: { value: string; rest?: boolean }) =>
+      dim === 'country' && !row.rest && !/^[A-Z]{2}$/.test(row.value)
+    const rows = [
+      ...top.rows.filter((row) => !row.rest && !unknown(row)),
+      ...top.rows.filter(unknown),
+      ...top.rows.filter((row) => row.rest),
+    ]
     const unit =
       measure === 'uniques'
         ? this.t(dim === 'referrer' ? 'unitVisitors' : 'unitPeople')
@@ -410,7 +454,7 @@ class AudiencePage extends HTMLElement {
           : this.valueName(dim, row.value)
         const inApp =
           dim === 'browser' && IN_APP.has(row.value)
-            ? ` <span class="tag">${esc(this.uiLang === 'th' ? 'ในแอป' : 'in-app')}</span>`
+            ? ` <span class="tag">${esc(this.t('inApp'))}</span>`
             : ''
         const icon = dim === 'device' && ICONS[row.value] ? svg(ICONS[row.value] as string) : ''
         return `<li class="row${row.rest ? ' rest' : ''}">
@@ -424,7 +468,7 @@ class AudiencePage extends HTMLElement {
     return `<section class="card dim${wide ? ' wide' : ''}" aria-labelledby="h-${dim}">
       <div class="dim-head"><h2 id="h-${dim}">${esc(this.t(dim))}</h2><span class="unit">${esc(unit)} · <span class="num">${this.number(total)}</span></span></div>
       ${wide ? `<p class="note">${esc(this.t('referrerNote'))}</p>` : ''}
-      ${items ? `<ul class="rows${wide ? ' two' : ''}">${items}</ul>` : '<p class="none">—</p>'}
+      ${items ? `<ul class="rows${wide ? ' two' : ''}">${items}</ul>` : `<p class="none">${esc(this.t('noneYet'))}</p>`}
       ${wide && items ? `<p class="foot">${esc(this.t('referrerFoot'))}</p>` : ''}
     </section>`
   }
@@ -442,12 +486,12 @@ class AudiencePage extends HTMLElement {
         : ((l as Record<string, string>)[this.uiLang] ?? Object.values(l as object)[0] ?? '')
     const ranges = RANGES.map(
       (x) =>
-        `<button type="button" data-range="${x}" data-k="range-${x}" aria-pressed="${q.range === x}">${esc(this.t(x === 'all' ? 'all' : (`r${x}` as Key)))}</button>`,
+        `<button type="button" data-range="${x}" data-k="range-${x}" aria-pressed="${q.range === x}">${esc(this.t(x === 'custom' || x === 'all' ? x : (`r${x}` as Key)))}</button>`,
     ).join('')
     const measures = (['people', 'views'] as const)
       .map(
         (m) =>
-          `<button type="button" data-measure="${m}" data-k="measure-${m}" aria-pressed="${(m === 'people') === people}"${m === 'people' && r.ipUnknown ? ' disabled' : ''}>${esc(this.t(m))}</button>`,
+          `<button type="button" data-measure="${m}" data-k="measure-${m}" aria-pressed="${(m === 'people') === people}"${m === 'people' && r.ipUnknown ? ` aria-disabled="true" aria-describedby="no-ip" title="${esc(this.t('needsProxy'))}"` : ''}>${esc(this.t(m))}</button>`,
       )
       .join('')
     const collections =
@@ -465,29 +509,38 @@ class AudiencePage extends HTMLElement {
           </select></label>`
         : ''
     const empty = r.totals.views === 0 && r.totals.entries === 0
+    const filtered = Boolean(q.collection || q.locale)
+    const times = this.t('unitTimes') ? ` <small>${esc(this.t('unitTimes'))}</small>` : ''
     const stats = `<div class="card stats">
       <div class="stat"><div class="label">${esc(this.t('readers'))}</div><div class="value num">${r.ipUnknown ? '—' : this.number(r.totals.uniques)} <small>${esc(this.t('unitPeople'))}</small></div>${r.ipUnknown ? `<div class="hint">${esc(this.t('needsProxy'))}</div>` : ''}</div>
-      <div class="stat"><div class="label">${esc(this.t('viewsTotal'))}</div><div class="value num">${this.number(r.totals.views)}</div></div>
-      <div class="stat"><div class="label">${esc(this.t('entries'))}</div><div class="value num">${this.number(r.totals.entries)}</div><div class="hint">${esc(this.t('entriesHint'))}</div></div>
+      <div class="stat"><div class="label">${esc(this.t('viewsTotal'))}</div><div class="value num">${this.number(r.totals.views)}${times}</div></div>
+      <div class="stat"><div class="label">${esc(this.t('entries'))}</div><div class="value num">${this.number(r.totals.entries)}${times}</div><div class="hint">${esc(this.t('entriesHint'))}</div></div>
     </div>`
     const content = empty
-      ? `<div class="card empty" role="status"><h2>${esc(this.t('emptyTitle'))}</h2><p>${esc(this.t('empty'))}</p>${q.range !== 'all' ? `<button type="button" class="btn" data-range="all" data-k="see-all">${esc(this.t('seeAll'))}</button>` : ''}</div>`
+      ? filtered
+        ? `<div class="card empty" role="status"><h2>${esc(this.t('emptyFilteredTitle'))}</h2><p>${esc(this.t('emptyFiltered'))}</p><button type="button" class="btn" data-clear data-k="clear">${esc(this.t('clearFilters'))}</button></div>`
+        : `<div class="card empty" role="status"><h2>${esc(this.t('emptyTitle'))}</h2><p>${esc(this.t('empty'))}</p>${q.range !== 'all' ? `<button type="button" class="btn" data-range="all" data-k="see-all">${esc(this.t('seeAll'))}</button>` : ''}</div>`
       : `${stats}<div class="grid">${DIMS.map((d) => this.card(r, d, measure)).join('')}</div>`
     return `
       <p class="sub">${esc(this.t('sub', { tz: r.timeZone }))}</p>
       ${this.failed && !this.busy ? `<div class="error" role="alert"><span>${esc(this.t('failedStale'))}</span><button type="button" class="btn" data-retry data-k="retry">${esc(this.t('retry'))}</button></div>` : ''}
-      <div class="bar" role="group">
+      <div class="bar" role="group" aria-label="${esc(this.t('filters'))}">
         <div class="seg" role="group" aria-label="${esc(this.t('ranges'))}">${ranges}</div>
+        <span class="custom"${q.range === 'custom' ? '' : ' hidden'}>
+          <input type="date" data-k="from" data-date="from" aria-label="${esc(this.t('from'))}" value="${esc(r.from)}" min="2000-01-01" max="${esc(r.to)}">
+          <span class="faint" aria-hidden="true">–</span>
+          <input type="date" data-k="to" data-date="to" aria-label="${esc(this.t('to'))}" value="${esc(r.to)}" min="${esc(r.from)}" max="${esc(r.today)}">
+        </span>
         <div class="seg" role="group" aria-label="${esc(this.t('measure'))}">${measures}</div>
         <span class="spacer"></span>
         <span class="selects">${collections}${locales}</span>
         <a class="btn" href="${esc(csv)}" download data-k="export">${DOWNLOAD_ICON}${esc(this.t('export'))}</a>
       </div>
-      ${r.ipUnknown ? `<p class="warn" role="status">${WARN_ICON}<span>${esc(this.t('noIp'))}</span></p>` : ''}
-      ${r.countryMissing ? `<p class="warn" role="status">${WARN_ICON}<span>${esc(this.t('noCountry'))}</span></p>` : ''}
+      ${r.ipUnknown ? `<p class="warn" id="no-ip">${WARN_ICON}<span>${esc(this.t('noIp'))}</span></p>` : ''}
+      ${r.countryMissing ? `<p class="warn">${WARN_ICON}<span>${esc(this.t('noCountry'))}</span></p>` : ''}
       <div class="${this.busy ? 'stale' : ''}" aria-busy="${this.busy}">${content}</div>
-      <details class="card how">
-        <summary>${esc(this.t('how'))}</summary>
+      <details class="card how"${this.#howOpen ? ' open' : ''}>
+        <summary data-k="how">${esc(this.t('how'))}</summary>
         <ul>${(['how1', 'how2', 'how3', 'how4', 'how5'] as const).map((k) => `<li>${this.t(k)}</li>`).join('')}</ul>
       </details>`
   }
@@ -506,16 +559,52 @@ class AudiencePage extends HTMLElement {
     for (const b of root.querySelectorAll<HTMLElement>('[data-retry]'))
       b.addEventListener('click', () => this.retry())
     for (const b of root.querySelectorAll<HTMLElement>('[data-range]'))
-      b.addEventListener('click', () => this.go({ range: b.dataset.range }))
+      b.addEventListener('click', () => {
+        const range = b.dataset.range
+        this.go(range === 'custom' && r ? { range, from: r.from, to: r.to } : { range })
+      })
+    for (const b of root.querySelectorAll<HTMLElement>('[data-clear]'))
+      b.addEventListener('click', () => this.go({ collection: undefined, locale: undefined }))
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-measure]'))
       b.addEventListener('click', () => {
-        if (!b.disabled) this.go({ measure: b.dataset.measure === 'views' ? 'views' : undefined })
+        if (b.getAttribute('aria-disabled') !== 'true')
+          this.go({ measure: b.dataset.measure === 'views' ? 'views' : undefined })
       })
+    root.querySelector<HTMLDetailsElement>('details.how')?.addEventListener('toggle', (e) => {
+      this.#howOpen = (e.currentTarget as HTMLDetailsElement).open
+    })
+    if (r) this.wireDates(r)
     for (const s of root.querySelectorAll<HTMLSelectElement>('[data-filter]'))
       s.addEventListener('change', () =>
         this.go({ [s.dataset.filter as string]: s.value || undefined }),
       )
     if (focused) root.querySelector<HTMLElement>(`[data-k="${focused}"]`)?.focus()
+  }
+  /** Dates: applied a moment after the last change, or at Enter, so typing a year loads once. */
+  wireDates(r: AudienceReport) {
+    const root = this.shadowRoot
+    const fromInput = root?.querySelector<HTMLInputElement>('[data-date="from"]')
+    const toInput = root?.querySelector<HTMLInputElement>('[data-date="to"]')
+    if (!fromInput || !toInput) return
+    const apply = () => {
+      clearTimeout(this.#dateTimer)
+      const from = fromInput.value
+      const to = toInput.value
+      if (!from || !to || !fromInput.checkValidity() || !toInput.checkValidity()) return
+      if (from !== r.from || to !== r.to || this.state.range !== 'custom')
+        this.go({ range: 'custom', from, to })
+    }
+    for (const input of [fromInput, toInput]) {
+      input.addEventListener('change', () => {
+        toInput.min = fromInput.value
+        fromInput.max = toInput.value
+        clearTimeout(this.#dateTimer)
+        this.#dateTimer = setTimeout(apply, 800)
+      })
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') apply()
+      })
+    }
   }
 }
 

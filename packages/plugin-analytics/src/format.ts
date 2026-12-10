@@ -76,7 +76,7 @@ export const TOGGLETIP_CSS = `
   .tt-bubble:empty { display: none; }
   .tt-bubble { position: absolute; z-index: 10; top: calc(100% + 8px); left: -6px; width: max-content; max-width: min(280px, calc(100vw - 48px));
     padding: 0.5rem 0.65rem; border-radius: var(--radius-sm, 8px); background: var(--surface); color: var(--text); border: 1px solid var(--border);
-    box-shadow: var(--shadow, 0 4px 16px rgb(0 0 0 / 0.12)); font-size: 0.8rem; font-weight: 400; line-height: 1.45; text-transform: none; letter-spacing: 0; white-space: normal; }
+    box-shadow: var(--shadow, 0 4px 16px rgb(0 0 0 / 0.12)); font-size: 0.86rem; font-weight: 400; line-height: 1.45; text-transform: none; letter-spacing: 0; white-space: normal; }
 `
 
 /** Opens and closes the toggletips in `root`: a click toggles, Escape or a click elsewhere closes. */
