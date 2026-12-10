@@ -5,6 +5,7 @@ import {
   countryHeaders,
   countryOf,
   deviceOf,
+  localeOfLang,
   OTHER_SITES,
   osOf,
   sourceOf,
@@ -150,5 +151,16 @@ describe('the cards', () => {
     expect(rows).toHaveLength(9)
     expect(rows.at(-1)).toEqual({ value: '', n: 1 + 2 + 3 + 5, rest: true })
     expect(cardRows([], 'views', new Set())).toEqual({ rows: [], total: 0 })
+  })
+
+  it("finds the CMS locale of a page's <html lang>", () => {
+    expect(localeOfLang('th-TH', ['en', 'th'])).toBe('th')
+    expect(localeOfLang('EN', ['en', 'th'])).toBe('en')
+    expect(localeOfLang('pt-BR', ['pt-BR', 'pt-PT'])).toBe('pt-BR')
+    // Two locales of the language: neither is sure.
+    expect(localeOfLang('pt', ['pt-BR', 'pt-PT'])).toBe('')
+    expect(localeOfLang('fr', ['en'])).toBe('')
+    expect(localeOfLang(42, ['en'])).toBe('')
+    expect(localeOfLang('th', [])).toBe('')
   })
 })

@@ -28,6 +28,9 @@ const MESSAGES = {
     from: 'From',
     to: 'To',
     filters: 'Filters',
+    scope: 'Pages',
+    site: 'Whole site',
+    contentOnly: 'Content only',
     measure: 'Count',
     people: 'People',
     views: 'Views',
@@ -78,6 +81,7 @@ const MESSAGES = {
     how3: 'Only the host name of the site before is kept, never the full address. Hosts with fewer than 3 visits are added up as "Other sites".',
     how4: 'Device, browser and OS are read from the user-agent when a view is counted, then the user-agent is dropped. Some iPads say they are Macs, so they count as computers.',
     how5: 'Each card is counted on its own, so they can\'t be combined, e.g. "Android readers from Thailand".',
+    how6: "<b>Other pages</b> are pages that aren't content, such as the home page, a category or search. Their address is never kept, so each opening counts as a view, and they have no reading time.",
   },
   th: {
     sub: 'วันตามเขตเวลา {tz} · ยอดรวมรายวัน ไม่เก็บข้อมูลของผู้อ่านรายคน',
@@ -94,6 +98,9 @@ const MESSAGES = {
     from: 'ตั้งแต่',
     to: 'ถึง',
     filters: 'ตัวกรอง',
+    scope: 'หน้าที่นับ',
+    site: 'ทั้งเว็บ',
+    contentOnly: 'เฉพาะเนื้อหา',
     measure: 'หน่วย',
     people: 'คน',
     views: 'ครั้ง',
@@ -143,6 +150,7 @@ const MESSAGES = {
     how3: 'เก็บแค่ชื่อโดเมนของเว็บต้นทาง ไม่เก็บ URL เต็ม โดเมนที่มีน้อยกว่า 3 ครั้งรวมอยู่ใน "เว็บอื่น ๆ"',
     how4: 'อุปกรณ์, browser และ OS แยกจาก user-agent ตอนนับ แล้วทิ้งค่าเดิม iPad บางรุ่นรายงานตัวเป็น Mac จึงนับเป็นคอมพิวเตอร์',
     how5: 'แต่ละการ์ดนับแยกกัน จึงดูไขว้ไม่ได้ เช่น "คนใช้ Android ที่มาจากไทย"',
+    how6: '<b>หน้าอื่น ๆ</b> คือหน้าที่ไม่ใช่เนื้อหา เช่นหน้าแรก หน้าหมวด และหน้าค้นหา ไม่เก็บที่อยู่ของหน้า การเปิดทุกครั้งจึงนับเป็นหนึ่งวิว และไม่มีเวลาการอ่าน',
   },
 } as const
 type Key = keyof (typeof MESSAGES)['en']
@@ -206,7 +214,9 @@ const esc = (value: string) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] as string,
   )
 
-const KEYS = ['range', 'from', 'to', 'collection', 'locale', 'measure'] as const
+const KEYS = ['range', 'from', 'to', 'scope', 'collection', 'locale', 'measure'] as const
+/** The collection of pages that aren't content (ADR-0081). */
+const PAGES = '@pages'
 const RANGES = ['7', '30', '90', 'custom', 'all'] as const
 const DIMS: readonly Dim[] = ['referrer', 'device', 'country', 'browser', 'os']
 const STYLE = `
@@ -347,13 +357,14 @@ class AudiencePage extends HTMLElement {
       delete q.from
       delete q.to
     }
+    if (q.scope !== 'content') delete q.scope
     if (q.measure !== 'views') delete q.measure
     return q
   }
   /** What the server needs: the measure only changes the drawing. */
   serverQuery(q: Record<string, string>): string {
     const p = new URLSearchParams()
-    for (const k of ['range', 'from', 'to', 'collection', 'locale'] as const)
+    for (const k of ['range', 'from', 'to', 'scope', 'collection', 'locale'] as const)
       if (q[k] && !(k === 'range' && q[k] === '30')) p.set(k, q[k] as string)
     if (q.range !== 'custom') {
       p.delete('from')
@@ -494,11 +505,25 @@ class AudiencePage extends HTMLElement {
           `<button type="button" data-measure="${m}" data-k="measure-${m}" aria-pressed="${(m === 'people') === people}"${m === 'people' && r.ipUnknown ? ` aria-disabled="true" aria-describedby="no-ip" title="${esc(this.t('needsProxy'))}"` : ''}>${esc(this.t(m))}</button>`,
       )
       .join('')
+    // Content only: no "Other pages" to choose, unless it is the choice.
+    const choices = r.collections.filter(
+      (c) => c.slug !== PAGES || r.scope === 'site' || q.collection === PAGES,
+    )
+    const scopes = r.pages
+      ? `<div class="seg" role="group" aria-label="${esc(this.t('scope'))}">${(
+          ['site', 'content'] as const
+        )
+          .map(
+            (x) =>
+              `<button type="button" data-scope="${x}" data-k="scope-${x}" aria-pressed="${r.scope === x}">${esc(this.t(x === 'site' ? 'site' : 'contentOnly'))}</button>`,
+          )
+          .join('')}</div>`
+      : ''
     const collections =
-      r.collections.length > 1
+      choices.length > 1
         ? `<label class="f">${esc(this.t('collection'))}<select data-k="collection" data-filter="collection">
             <option value="">${esc(this.t('allCollections'))}</option>
-            ${r.collections.map((c) => `<option value="${esc(c.slug)}"${q.collection === c.slug ? ' selected' : ''}>${esc(name(c.label))}</option>`).join('')}
+            ${choices.map((c) => `<option value="${esc(c.slug)}"${q.collection === c.slug ? ' selected' : ''}>${esc(name(c.label))}</option>`).join('')}
           </select></label>`
         : ''
     const locales =
@@ -531,6 +556,7 @@ class AudiencePage extends HTMLElement {
           <span class="faint" aria-hidden="true">–</span>
           <input type="date" data-k="to" data-date="to" aria-label="${esc(this.t('to'))}" value="${esc(r.to)}" min="${esc(r.from)}" max="${esc(r.today)}">
         </span>
+        ${scopes}
         <div class="seg" role="group" aria-label="${esc(this.t('measure'))}">${measures}</div>
         <span class="spacer"></span>
         <span class="selects">${collections}${locales}</span>
@@ -541,7 +567,7 @@ class AudiencePage extends HTMLElement {
       <div class="${this.busy ? 'stale' : ''}" aria-busy="${this.busy}">${content}</div>
       <details class="card how"${this.#howOpen ? ' open' : ''}>
         <summary data-k="how">${esc(this.t('how'))}</summary>
-        <ul>${(['how1', 'how2', 'how3', 'how4', 'how5'] as const).map((k) => `<li>${this.t(k)}</li>`).join('')}</ul>
+        <ul>${(['how1', 'how2', 'how3', 'how4', 'how5', ...(r.pages ? (['how6'] as const) : [])] as const).map((k) => `<li>${this.t(k)}</li>`).join('')}</ul>
       </details>`
   }
 
@@ -565,6 +591,14 @@ class AudiencePage extends HTMLElement {
       })
     for (const b of root.querySelectorAll<HTMLElement>('[data-clear]'))
       b.addEventListener('click', () => this.go({ collection: undefined, locale: undefined }))
+    // Choosing what to count starts again from every content type.
+    for (const b of root.querySelectorAll<HTMLElement>('[data-scope]'))
+      b.addEventListener('click', () =>
+        this.go({
+          scope: b.dataset.scope === 'content' ? 'content' : undefined,
+          collection: undefined,
+        }),
+      )
     for (const b of root.querySelectorAll<HTMLButtonElement>('[data-measure]'))
       b.addEventListener('click', () => {
         if (b.getAttribute('aria-disabled') !== 'true')

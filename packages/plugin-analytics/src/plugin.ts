@@ -25,6 +25,7 @@ import {
 import {
   audienceOn,
   mayView,
+  pagesOn,
   readingOf,
   SALTS,
   saltsCollection,
@@ -276,7 +277,8 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
           api: url.pathname.replace(/\/analytics\.js$/, ''),
           views: views !== undefined && views.collections.length > 0,
           ...(views && views.collections.length > 0 ? { time: readingOf(views) } : {}),
-          ...(audience && views.collections.length > 0 ? { entry: true } : {}),
+          ...(audience && (views.collections.length > 0 || pagesOn(views)) ? { entry: true } : {}),
+          ...(views && pagesOn(views) ? { pages: true } : {}),
         })
         return new Response(body, {
           headers: {

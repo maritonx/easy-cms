@@ -12,7 +12,7 @@ import {
 import { sqlite } from '@easy-cms/db-sqlite'
 import { Window } from 'happy-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { AUDIENCE, audienceSums } from '../src/audience.js'
+import { AUDIENCE, audienceSums, PAGES } from '../src/audience.js'
 import type { AudienceReport } from '../src/audience-report.js'
 import { analyticsPlugin, analyticsScript, DEFAULT_TEXTS, formatViews } from '../src/index.js'
 import { scanSums, sqlSums } from '../src/report.js'
@@ -473,12 +473,15 @@ describe('analytics.js views', () => {
       webdriver = false,
       time = undefined as { idle: number; max: number } | undefined,
       entry = false,
+      pages = false,
+      lang = '',
       url = 'https://site.test/blog/hello',
       referrer = '',
     } = {},
   ) {
     const window = new Window({ url })
     windows.push(window)
+    if (lang) window.document.documentElement.lang = lang
     Object.defineProperty(window.document, 'referrer', { value: referrer, configurable: true })
     const w = window as unknown as Record<string, any>
     // happy-dom says it is automated, as Selenium and Playwright do.
@@ -496,6 +499,21 @@ describe('analytics.js views', () => {
       }
     }
     w.setInterval = (fn: () => void) => timers.push(fn)
+    // The other-page timer (ADR-0081): run by hand with `later()`.
+    const pending = new Map<number, () => void>()
+    let nextTimer = 0
+    if (pages) {
+      w.setTimeout = (fn: () => void) => {
+        pending.set(++nextTimer, fn)
+        return nextTimer
+      }
+      w.clearTimeout = (id: number) => pending.delete(id)
+    }
+    const later = () => {
+      const due = [...pending.values()]
+      pending.clear()
+      for (const fn of due) fn()
+    }
     w.fetch = vi.fn(
       async (url: string, init: { body: string; credentials: string; headers: object }) => {
         expect(init.credentials).toBe('omit')
@@ -521,6 +539,7 @@ describe('analytics.js views', () => {
         views,
         ...(time ? { time } : {}),
         ...(entry ? { entry } : {}),
+        ...(pages ? { pages } : {}),
       }),
     )
     /** `seconds` of the page's timer, a scroll before each when `reading`. */
@@ -538,7 +557,7 @@ describe('analytics.js views', () => {
       })
       window.document.dispatchEvent(new window.Event('visibilitychange'))
     }
-    return { window, sent, times, pass, visibility }
+    return { window, sent, times, pass, visibility, later }
   }
 
   it('sends a beacon for the document on the page, and again when it changes', async () => {
@@ -584,6 +603,70 @@ describe('analytics.js views', () => {
     window.document.querySelector('[data-easy-view]')?.setAttribute('data-easy-view', 'posts:43')
     await new Promise((r) => setTimeout(r, 10))
     expect(sent.at(-1)?.body).toEqual({ c: 'posts', id: '43' })
+  })
+
+  it('counts a page without a document a second after it loads or its URL changes (ADR-0081)', async () => {
+    const { window, sent, later } = page('<h1>Home</h1>', {
+      pages: true,
+      entry: true,
+      lang: 'th-TH',
+      url: 'https://site.test/search?q=somchai',
+      referrer: 'https://www.google.com/search?q=private',
+    })
+    expect(sent).toEqual([])
+    later()
+    // Its language and where the visitor came from; neither its path nor its query.
+    expect(sent).toEqual([
+      {
+        url: '/api/cms/analytics/view',
+        body: { p: 1, l: 'th-TH', e: 1, r: 'www.google.com' },
+        type: 'text/plain',
+      },
+    ])
+    const tick = () => new Promise((r) => setTimeout(r, 10))
+    const go = async (path: string, html = '<p>page</p>') => {
+      window.history.pushState({}, '', path)
+      window.document.body.innerHTML = html
+      await tick()
+      later()
+    }
+    // A client-side navigation: another page, no longer an entry.
+    await go('/about')
+    expect(sent.at(-1)?.body).toEqual({ p: 1, l: 'th-TH' })
+    // A jump inside the page is the same page.
+    await go('/about#team', '<p>team</p>')
+    expect(sent).toHaveLength(2)
+    // A document: counted as content only.
+    await go('/blog/a', '<span hidden data-easy-view="posts:42"></span>')
+    expect(sent.map((x) => x.body)).toEqual([
+      { p: 1, l: 'th-TH', e: 1, r: 'www.google.com' },
+      { p: 1, l: 'th-TH' },
+      { c: 'posts', id: '42' },
+    ])
+    // Back, with no change to the page yet: popstate.
+    window.history.pushState({}, '', '/')
+    window.dispatchEvent(new window.PopStateEvent('popstate'))
+    window.document.body.innerHTML = '<p>home</p>'
+    await tick()
+    later()
+    expect(sent.at(-1)?.body).toEqual({ p: 1, l: 'th-TH' })
+    expect(JSON.stringify(sent)).not.toMatch(/search|somchai|about|private/)
+  })
+
+  it('counts no other pages without the option, on a document, or for the admin and robots', async () => {
+    const quiet = [
+      page('<h1>Home</h1>', { pages: false }),
+      page('<span hidden data-easy-view="posts:42"></span>', { pages: true }),
+      page('<h1>Home</h1>', { pages: true, cookie: 'ecms-csrf=x' }),
+      page('<h1>Home</h1>', { pages: true, webdriver: true }),
+    ]
+    for (const p of quiet) p.later()
+    expect(quiet.map((p) => p.sent.map((x) => x.body))).toEqual([
+      [],
+      [{ c: 'posts', id: '42' }],
+      [],
+      [],
+    ])
   })
 
   it('sends the reading time as the page is hidden or left; not while idle or hidden', () => {
@@ -958,19 +1041,23 @@ const IPHONE_LINE =
   'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Safari Line/14.19.0'
 
 describe('the Audience page (ADR-0081)', () => {
-  async function site(views: Parameters<typeof setup>[0] = { collections: ['posts'] }) {
+  async function site(
+    views: Parameters<typeof setup>[0] = { collections: ['posts'] },
+    extra: Partial<Config> = {},
+  ) {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-12-10T08:00:00Z'))
-    const s = await setup(views)
+    const s = await setup(views, extra)
     const a = String((await s.post('Alpha')).id)
     const b = String((await s.post('Beta')).id)
-    const rows = async () =>
+    const rows = async (collection = 'posts', locale?: string) =>
       Object.fromEntries(
         (
           await audienceSums(s.cms, {
             from: '2026-12-10',
             to: '2026-12-10',
-            collections: ['posts'],
+            collections: [collection],
+            ...(locale ? { locale } : {}),
           })
         )
           .map((r) => [`${r.dimension}:${r.value}`, [r.views, r.uniques]] as const)
@@ -1092,6 +1179,70 @@ describe('the Audience page (ADR-0081)', () => {
     expect(lines[0]).toBe('dimension,value,uniques,views')
     expect(lines).toContain('referrer,spam.example,1,1')
     expect(lines).toContain('device,desktop,1,1')
+  })
+
+  it('counts pages that are not content under @pages: readers and entries, no views', async () => {
+    const { beacon, cms, rows } = await site({ collections: ['posts'] }, {
+      localization: { locales: ['en', 'th'], defaultLocale: 'en' },
+    } as Partial<Config>)
+    await beacon({ p: 1, l: 'th-TH', e: 1, r: 'www.google.co.th' })
+    // Every opening counts, as the page isn't known; the reader once a day.
+    await beacon({ p: 1, l: 'th' })
+    await beacon({ p: 1, l: 'fr' }, { ip: '198.51.100.7' })
+    await beacon({ p: 1 }, { ua: 'Googlebot/2.1' })
+    expect(await rows(PAGES, 'th')).toEqual({
+      'browser:other': [2, 1],
+      'country:unknown': [2, 1],
+      'device:desktop': [2, 1],
+      'os:macos': [2, 1],
+      'referrer:google': [1, 1],
+    })
+    // Not a language of the site: counted without one.
+    expect((await rows(PAGES))['device:desktop']).toEqual([3, 2])
+    // Nothing on the Views page, nothing for a beacon that names a document too.
+    expect(
+      (await cms.db.find({ collection: VIEWS, sort: ['id'], limit: 10, page: 1 })).totalDocs,
+    ).toBe(0)
+    expect(await rows('posts')).toEqual({})
+  })
+
+  it("shows the whole site or content only; 'content' counts content only", async () => {
+    const { beacon, get, loginAs, a } = await site()
+    await beacon({ p: 1, e: 1, r: 'www.google.com' })
+    await beacon({ c: 'posts', id: a }, { ip: '198.51.100.7' })
+    const auth = await loginAs()
+    const report = async (q = '') =>
+      (await (await get(`/analytics/audience/report.json${q}`, auth)).json()) as AudienceReport
+    const site_ = await report()
+    expect([site_.pages, site_.scope, site_.totals]).toEqual([
+      true,
+      'site',
+      { views: 2, uniques: 2, entries: 1 },
+    ])
+    expect(site_.collections).toContainEqual({
+      slug: PAGES,
+      label: { en: 'Other pages', th: 'หน้าอื่น ๆ' },
+    })
+    expect((await report('?scope=content')).totals).toEqual({ views: 1, uniques: 1, entries: 0 })
+    expect((await report(`?collection=${PAGES}`)).totals).toEqual({
+      views: 1,
+      uniques: 1,
+      entries: 1,
+    })
+    const csv = await (await get('/analytics/audience/export.csv?scope=content', auth)).text()
+    expect(csv).not.toContain('referrer')
+
+    const content = await site({ collections: ['posts'], audience: 'content' })
+    await content.beacon({ p: 1, e: 1 })
+    const auth2 = await content.loginAs()
+    const r = (await (
+      await content.get('/analytics/audience/report.json', auth2)
+    ).json()) as AudienceReport
+    expect([r.pages, r.scope, r.totals.views]).toEqual([false, 'content', 0])
+    expect(r.collections.some((c) => c.slug === PAGES)).toBe(false)
+    expect(
+      (await content.get(`/analytics/audience/report.json?collection=${PAGES}`, auth2)).status,
+    ).toBe(404)
   })
 
   it('adds the page next to Views; views.audience: false leaves it all out', async () => {

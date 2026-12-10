@@ -9,6 +9,26 @@ import type { CollectionConfig, EasyCMS, Where } from '@easy-cms/core'
  */
 export const AUDIENCE = 'analytics-audience-counts'
 
+/**
+ * The collection of pages that aren't content (the home page, a category, search…): their readers
+ * and entries are counted under it, without the page's path (ADR-0081). `@` can't start a slug.
+ */
+export const PAGES = '@pages'
+
+/**
+ * The CMS locale of a page's `<html lang>`: the same code, or the only one with its language
+ * (`th-TH` → `th`); else none.
+ */
+export function localeOfLang(lang: unknown, locales: readonly string[]): string {
+  if (typeof lang !== 'string' || !lang || lang.length > 35) return ''
+  const wanted = lang.toLowerCase()
+  const same = locales.find((l) => l.toLowerCase() === wanted)
+  if (same) return same
+  const base = (code: string) => code.toLowerCase().split('-')[0]
+  const matches = locales.filter((l) => base(l) === base(wanted))
+  return matches.length === 1 ? (matches[0] as string) : ''
+}
+
 export const DIMENSIONS = ['referrer', 'device', 'country', 'browser', 'os'] as const
 export type Dimension = (typeof DIMENSIONS)[number]
 /** The four that every counted view has; `referrer` is counted on entering the site. */

@@ -18,10 +18,12 @@ import {
   countryHeaders,
   countryOf,
   deviceOf,
+  localeOfLang,
   osOf,
+  PAGES,
   sourceOf,
 } from './audience.js'
-import { audienceCsv, audienceReportOf } from './audience-report.js'
+import { audienceCsv, audienceQuery, audienceReportOf } from './audience-report.js'
 import { csvOf, ReportError, reportOf, reportQuery, sums } from './report.js'
 
 /** Daily counts per document and locale, and one all-time row each (`day` = `*`). */
@@ -84,6 +86,9 @@ export interface ViewsOptions {
 
 /** Is the Audience page on? */
 export const audienceOn = (options: ViewsOptions) => options.audience !== false
+/** Are pages that aren't content counted too (`audience: true`, the default)? */
+export const pagesOn = (options: ViewsOptions) =>
+  options.audience === undefined || options.audience === true
 
 /** The reading time options, checked. */
 export function readingOf(options: ViewsOptions): { idle: number; max: number } {
@@ -332,6 +337,7 @@ export function createCounter(config: Config, options: ViewsOptions) {
   let ipUnknown = false
   let warnedNoIp = false
   const withAudience = audienceOn(options)
+  const withPages = pagesOn(options)
   const countryNames = countryHeaders(options.countryHeader)
 
   /**
@@ -444,7 +450,10 @@ export function createCounter(config: Config, options: ViewsOptions) {
       e?: unknown
       r?: unknown
       u?: unknown
+      p?: unknown
     } | null
+    if (body?.p === 1 && body.c === undefined && body.id === undefined)
+      return withPages ? countPage({ ...args, body, at }) : 'ignored'
     const collection = typeof body?.c === 'string' ? body.c : ''
     const id = typeof body?.id === 'string' || typeof body?.id === 'number' ? String(body.id) : ''
     if (!enabled.has(collection) || !ID.test(id)) return 'ignored'
@@ -494,6 +503,38 @@ export function createCounter(config: Config, options: ViewsOptions) {
     if (visit === 'repeat') return done('repeat')
     await add(cms, collection, id, locale, day, visit === 'new')
     return done(visit === 'new' ? 'unique' : 'view')
+  }
+
+  /**
+   * A page that isn't content (ADR-0081): its reader and entry, under `PAGES`, in the language of
+   * its `<html lang>`. Neither the page nor a view of it is kept: every opening counts, as the
+   * page isn't known to tell a repeat.
+   */
+  async function countPage(args: {
+    cms: EasyCMS
+    body: { l?: unknown; e?: unknown; r?: unknown; u?: unknown }
+    ip: string | undefined
+    userAgent: string | null
+    headers?: Headers
+    at: number
+  }): Promise<'view' | 'ignored'> {
+    const { cms, ip, userAgent, at } = args
+    if (isBot(userAgent)) return 'ignored'
+    if (ip && limit(ip, at)) return 'ignored'
+    ipUnknown = !ip
+    await countAudience({
+      cms,
+      body: args.body,
+      ip,
+      userAgent: userAgent ?? '',
+      headers: args.headers ?? new Headers(),
+      collection: PAGES,
+      locale: localeOfLang(args.body.l, locales),
+      day: dayOf(at, timeZone),
+      at,
+      counted: true,
+    })
+    return 'view'
   }
 
   // When each reader last sent reading time, by a hash, a few minutes: a beacon adds at most the
@@ -959,8 +1000,8 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
       if (c instanceof Response) return c
       try {
         const result = await audienceReportOf(
-          { ...c, ipUnknown: counter.ipUnknown() },
-          reportQuery(url.searchParams),
+          { ...c, ipUnknown: counter.ipUnknown(), pages: pagesOn(options) },
+          audienceQuery(url.searchParams),
         )
         return Response.json(result, { headers: { 'cache-control': 'no-store' } })
       } catch (error) {
@@ -975,7 +1016,10 @@ export function viewsEndpoints(config: Config, options: ViewsOptions): Endpoint[
       const c = await reportContext(user, cms, context)
       if (c instanceof Response) return c
       try {
-        const { name, body } = await audienceCsv(c, reportQuery(url.searchParams))
+        const { name, body } = await audienceCsv(
+          { ...c, pages: pagesOn(options) },
+          audienceQuery(url.searchParams),
+        )
         return new Response(body, {
           headers: {
             'content-type': 'text/csv; charset=utf-8',

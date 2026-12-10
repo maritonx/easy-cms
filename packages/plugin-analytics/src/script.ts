@@ -27,6 +27,11 @@ export interface ScriptSettings {
    * the referrer's host or the link's `utm_source`, unless they came from this site.
    */
   readonly entry?: boolean
+  /**
+   * Pages that aren't content are counted too (ADR-0081): a page with no `data-easy-view` a
+   * second after it loads, or after the URL changes, sends a beacon without its path.
+   */
+  readonly pages?: boolean
 }
 
 /** JSON inside a <script>: `<` can't end the element. */
@@ -205,6 +210,27 @@ export function analyticsScript(settings: ScriptSettings): string {
     w.setInterval(function () { tick(false) }, 1000);
   }
 
+  // Other pages (ADR-0081): a second after the page loads or its URL changes (a client-side
+  // navigation), a page without data-easy-view is counted, its language but not its path.
+  var pageUrl = null, pageTimer = 0;
+  function pageView() {
+    if (w.navigator && w.navigator.webdriver) return;
+    if (/(?:^|; )ecms-csrf=/.test(d.cookie)) return;
+    if (!w.fetch || d.querySelector('[data-easy-view]')) return;
+    var body = { p: 1 }, lang = d.documentElement.lang;
+    if (lang) body.l = lang.slice(0, 35);
+    post('/analytics/view', entry(body));
+  }
+  // The URL without its #hash: a jump inside the page is the same page.
+  function urlChanged() {
+    var url = location.pathname + location.search;
+    if (url === pageUrl) return;
+    pageUrl = url;
+    if (!C.pages) return;
+    w.clearTimeout(pageTimer);
+    pageTimer = w.setTimeout(pageView, 1000);
+  }
+
   // <span hidden data-easy-view="posts:42" data-easy-view-locale="th">: on load, and when a
   // client-side navigation adds one or changes its document.
   function scan() {
@@ -217,12 +243,16 @@ export function analyticsScript(settings: ScriptSettings): string {
       if (at > 0) view(v.slice(0, at), v.slice(at + 1), l);
     }
   }
-  if (C.views) {
+  if (C.views || C.pages) {
+    // No patching of history: a client-side navigation changes the page, which the observer sees,
+    // and back and forward send popstate.
+    var changed = function () { scan(); urlChanged() };
     var watch = function () {
-      scan();
-      if (w.MutationObserver) new MutationObserver(scan).observe(d.documentElement, {
+      changed();
+      if (w.MutationObserver) new MutationObserver(changed).observe(d.documentElement, {
         childList: true, subtree: true, attributes: true, attributeFilter: ['data-easy-view', 'data-easy-view-locale']
       });
+      w.addEventListener('popstate', changed);
     };
     if (d.readyState === 'loading') d.addEventListener('DOMContentLoaded', watch);
     else watch();
