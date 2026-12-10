@@ -284,7 +284,7 @@ a new post doesn't show "3 views".
 | `timeZone` | `UTC` | Where days start, e.g. `Asia/Bangkok`: the admin's days and the salt's |
 | `idleSeconds` | `30` | Reading time: without a scroll, mouse move, key or touch for this long, the reader isn't reading |
 | `maxSeconds` | `1800` | Reading time counted of one opening, at most |
-| `audience` | `true` | The [Audience page](#audience-page); `false`: off |
+| `audience` | `true` | The [Audience page](#audience-page), for the whole site; `'content'`: content only; `false`: off |
 | `countryHeader` | the platform's | Request headers with the visitor's country, e.g. `cf-ipcountry` |
 
 Set `timeZone` before the first views. Days already counted keep their old start, so after a change
@@ -342,6 +342,14 @@ collection and language) or **views**. Nothing is kept per visitor: the user age
 device, browser and OS as a view arrives, the referrer arrives as a host name only, and each card
 is a total per day, so they can't be combined ("Android readers from Thailand"). The numbers start
 with the update: there are none from before.
+
+**Other pages** (the home page, a category, search…) are counted too, unless `audience` is
+`'content'`: `analytics.js` watches the page's address, and a page with no document a second after
+it loads, or after a client-side navigation, sends a beacon with its language but not its address.
+Their readers and entries are under "Other pages" in the content filter, and **Whole site / Content
+only** switches them in and out. As the page isn't known, each opening counts as a view; they have
+no reading time and aren't on the Views page. Busy sites that would rather not write on every page
+set `audience: 'content'`.
 
 The country comes from your CDN or host's header (`x-vercel-ip-country` on Vercel, else
 `cf-ipcountry` or `cloudfront-viewer-country`; set `countryHeader` for another), and only when the

@@ -8,6 +8,7 @@ import {
   DIMENSIONS,
   type Dimension,
   firstAudienceDay,
+  PAGES,
 } from './audience.js'
 import {
   type Context,
@@ -18,6 +19,7 @@ import {
   ReportError,
   type ReportQuery,
   readable,
+  reportQuery,
 } from './report.js'
 import { dayOf } from './views.js'
 
@@ -37,17 +39,35 @@ export interface AudienceReport {
   readonly dimensions: Readonly<Record<Dimension, readonly AudienceValue[]>>
   readonly collections: readonly { readonly slug: string; readonly label: Label }[]
   readonly locales: readonly string[]
+  /** Pages that aren't content are counted too (`views.audience: true`), under `PAGES`. */
+  readonly pages: boolean
+  /** The whole site, or content only: with `pages`. */
+  readonly scope: Scope
   /** Views arrive without the visitor's IP: no uniques, no country (`trustProxy`). */
   readonly ipUnknown: boolean
   /** The IP is known, yet no view had a country header: the CDN doesn't send one. */
   readonly countryMissing: boolean
 }
 
-async function scopeOf(c: Context, q: ReportQuery) {
-  const available = await readable(c)
+export type Scope = 'site' | 'content'
+export type AudienceQuery = ReportQuery & { readonly scope: Scope }
+type AudienceContext = Context & { readonly pages: boolean }
+
+/** The Views page's query, and `scope=content` for content only. */
+export function audienceQuery(params: URLSearchParams): AudienceQuery {
+  return { ...reportQuery(params), scope: params.get('scope') === 'content' ? 'content' : 'site' }
+}
+
+/** The label of `PAGES` in the content filter. */
+const PAGES_LABEL = { en: 'Other pages', th: 'หน้าอื่น ๆ' }
+
+async function scopeOf(c: AudienceContext, q: AudienceQuery) {
+  const content = await readable(c)
+  // Other pages: anyone who sees the numbers sees theirs; no document is read.
+  const available = c.pages ? [...content, PAGES] : content
   if (q.collection && !available.includes(q.collection))
     throw new ReportError(`No views of "${q.collection}" here`, 404)
-  const collections = q.collection ? [q.collection] : available
+  const collections = q.collection ? [q.collection] : q.scope === 'content' ? content : available
   const locales = localesOf(c.config)
   if (q.locale && !locales.includes(q.locale))
     throw new ReportError(`Unknown locale "${q.locale}"`, 400)
@@ -62,8 +82,8 @@ const sumOf = (values: readonly AudienceValue[], key: 'views' | 'uniques') =>
 
 /** The page's numbers. */
 export async function audienceReportOf(
-  c: Context & { ipUnknown: boolean },
-  q: ReportQuery,
+  c: AudienceContext & { ipUnknown: boolean },
+  q: AudienceQuery,
 ): Promise<AudienceReport> {
   const s = await scopeOf(c, q)
   const sums = await audienceSums(c.cms, {
@@ -89,10 +109,13 @@ export async function audienceReportOf(
     },
     dimensions,
     collections: s.available.map((slug) => {
+      if (slug === PAGES) return { slug, label: PAGES_LABEL }
       const col = c.config.collections?.find((x) => x.slug === slug)
       return { slug, label: col?.labels?.plural ?? slug }
     }),
     locales: s.locales,
+    pages: c.pages,
+    scope: c.pages ? q.scope : 'content',
     ipUnknown: c.ipUnknown,
     countryMissing: !c.ipUnknown && views > 0 && countries.every((v) => v.value === 'unknown'),
   }
@@ -100,8 +123,8 @@ export async function audienceReportOf(
 
 /** One line per dimension and value, every referrer host included. */
 export async function audienceCsv(
-  c: Context,
-  q: ReportQuery,
+  c: AudienceContext,
+  q: AudienceQuery,
 ): Promise<{ name: string; body: string }> {
   const s = await scopeOf(c, q)
   const sums = await audienceSums(c.cms, {
