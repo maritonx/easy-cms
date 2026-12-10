@@ -192,6 +192,8 @@ export interface Report {
   readonly range: Range
   readonly from: string
   readonly to: string
+  /** Today in `timeZone`: the last day a range can reach. */
+  readonly today: string
   readonly previous: { readonly from: string; readonly to: string } | null
   readonly totals: Totals
   readonly previousTotals: Totals | null
@@ -464,6 +466,7 @@ async function build(c: Context, q: ReportQuery): Promise<Built> {
       range: q.range,
       from: first,
       to: p.to,
+      today,
       previous: p.previous,
       totals,
       previousTotals,
