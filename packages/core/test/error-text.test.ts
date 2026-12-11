@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Database } from '../src/database.js'
-import { errorText } from '../src/errors.js'
+import { errorText, ValidationError } from '../src/errors.js'
 import { RateLimiter } from '../src/rate-limit.js'
 
 /** As Drizzle reports a failed query: the database's own reason is only in `cause`. */
@@ -17,6 +17,16 @@ describe('errorText', () => {
     )
     expect(errorText('plain')).toBe('plain')
     expect(errorText(new Error('same', { cause: new Error('same') }))).toBe('same')
+  })
+
+  it("says why a fetch failed, and leaves out Easy CMS's own error codes", () => {
+    // As Node's fetch reports a closed port: the reason is only in `cause`.
+    const refused = new TypeError('fetch failed', {
+      cause: Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:9'), { code: 'ECONNREFUSED' }),
+    })
+    expect(errorText(refused)).toBe('fetch failed → connect ECONNREFUSED 127.0.0.1:9')
+    const invalid = new ValidationError('posts', [{ field: 'title', message: 'is required' }])
+    expect(errorText(invalid)).toBe('Invalid data for "posts": title: is required')
   })
 
   it('shortens the query, not the reason, when it is too long', () => {

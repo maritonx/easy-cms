@@ -319,7 +319,9 @@ export class Webhooks {
       }
       return { ok: false, error: `status ${response.status}` }
     } catch (error) {
-      return { ok: false, error: (error as Error).message }
+      // With its causes: a closed port is `fetch failed → connect ECONNREFUSED …`, not only
+      // `fetch failed`.
+      return { ok: false, error: errorText(error) }
     }
   }
 

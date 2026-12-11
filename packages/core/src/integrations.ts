@@ -5,7 +5,7 @@ import { CONNECTIONS } from './builtins.js'
 import type { ResolvedConfig } from './config.js'
 import type { EmailAdapter } from './email.js'
 import type { EmailEvent, EmailWebhookRequest } from './email-providers.js'
-import { ForbiddenError, NotFoundError, QueryError, ValidationError } from './errors.js'
+import { errorText, ForbiddenError, NotFoundError, QueryError, ValidationError } from './errors.js'
 import type { Label } from './fields.js'
 import type { EasyCMS } from './local-api.js'
 import { decode, encode, fromBase64Url, text, toBase64Url, utf8 } from './runtime/bytes.js'
@@ -1111,7 +1111,7 @@ export class Integrations {
     try {
       result = await def.test(values, { cms: this.cms, name, app: await this.appValues(def) })
     } catch (error) {
-      result = { ok: false, message: (error as Error).message }
+      result = { ok: false, message: errorText(error) }
     }
     if (cid !== 'env') {
       const row = await this.row(id, cid)

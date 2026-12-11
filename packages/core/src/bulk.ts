@@ -125,7 +125,7 @@ async function apply(
     if (error instanceof ForbiddenError) return { id, reason: 'forbidden' }
     if (error instanceof NotApplicableError) return { id, reason: 'not-applicable' }
     if (error instanceof NotFoundError) return { id, reason: 'not-found' }
-    return { id, reason: 'error', message: (error as Error).message }
+    return { id, reason: 'error', message: errorText(error) }
   }
 }
 
@@ -297,7 +297,7 @@ export async function stepBulk(cms: EasyCMS, id: ID, now: Date = new Date()): Pr
       user,
     })
   } catch (error) {
-    await finish(cms, claimed, 'failed', (error as Error).message)
+    await finish(cms, claimed, 'failed', errorText(error))
     return false
   }
   const changes = {
