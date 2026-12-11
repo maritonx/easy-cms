@@ -1,5 +1,13 @@
 # @easy-cms/plugin-backups
 
+## 1.64.2
+
+### Patch Changes
+
+- Updated dependencies [85975ee]
+  - @easy-cms/core@1.64.2
+  - @easy-cms/storage-s3@1.64.2
+
 ## 1.64.1
 
 ### Patch Changes

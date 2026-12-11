@@ -1,5 +1,13 @@
 # @easy-cms/db-memory
 
+## 1.64.2
+
+### Patch Changes
+
+- Updated dependencies [85975ee]
+  - @easy-cms/core@1.64.2
+  - @easy-cms/drizzle@1.64.2
+
 ## 1.64.1
 
 ### Patch Changes
