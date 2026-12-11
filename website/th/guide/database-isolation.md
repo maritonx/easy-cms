@@ -52,16 +52,19 @@ db: postgres({ url: 'postgres://cms:…@db.example.com:5432/app' })
 
 - **ลืมตั้ง role** role ที่ไม่มี `search_path` ของตัวเองจะสร้างตารางใน `public` แต่ตั้งแต่ Postgres 15 role ที่ไม่ได้เป็นเจ้าของ
   `public` จะได้ error "permission denied for schema public" แทน จึงเห็นความผิดพลาดตั้งแต่เริ่มระบบครั้งแรก
-- **แอปอ่านตารางของ CMS** ให้สิทธิ์อ่านกับ role ของแอป:
+- **แอปอ่านเนื้อหาของ CMS** ให้อ่านผ่าน [Local API](./local-api) หรือ [REST](./rest-api) ซึ่งใช้ access rule ซ่อน draft
+  และเติมค่าแปลให้ ส่วน SQL บนตารางเห็นทุกแถวรวมถึง draft และทุกคอลัมน์
+
+  ถ้าแอปจำเป็นต้องใช้ SQL ให้สิทธิ์เฉพาะตารางเนื้อหาที่อ่านทีละตาราง:
 
   ```sql
   GRANT USAGE ON SCHEMA easy_cms TO app;
-  GRANT SELECT ON ALL TABLES IN SCHEMA easy_cms TO app;
-  ALTER DEFAULT PRIVILEGES FOR ROLE cms IN SCHEMA easy_cms GRANT SELECT ON TABLES TO app;
+  GRANT SELECT ON easy_cms.ecms_posts, easy_cms.ecms_categories TO app;
   ```
 
-  บรรทัดสุดท้ายครอบคลุมตารางที่ migration สร้างทีหลัง แล้วอ้างถึงเป็น `easy_cms.ecms_posts` หรือเพิ่ม schema นี้ใน
-  `search_path` ของ role ของแอป
+  อย่าใช้ `ALL TABLES IN SCHEMA` หรือ `ALTER DEFAULT PRIVILEGES` เพราะจะรวม `ecms_users` (hash ของรหัสผ่าน)
+  `ecms_sessions` ตารางของ API key และทุกตารางที่ migration เพิ่มทีหลังด้วย อ้างถึงตารางเป็น `easy_cms.ecms_posts`
+  หรือเพิ่ม schema นี้ใน `search_path` ของ role ของแอป
 
 ถ้าใช้ [`index: 'trigram'`](./databases#search-with-like) role นี้สร้าง extension `pg_trgm` เองไม่ได้ และจะหาเจอเฉพาะใน
 schema ของตัวเอง ให้เจ้าของฐานข้อมูลสร้างไว้ใน schema นั้นหนึ่งครั้ง:
@@ -99,6 +102,15 @@ sequence และ index ย้ายตามตารางไปเอง ถ
 
 ให้ CMS มี `url` ของตัวเอง: ฐานข้อมูลอื่น (`CREATE DATABASE cms OWNER cms`) หรือ server อื่น ไม่ต้องเปลี่ยนอะไรอีก
 Easy CMS ไม่ join ตารางของตัวเองกับของแอป แอปจึงอ่านเนื้อหาผ่าน [Local API](./local-api) หรือ [REST](./rest-api) ไม่ใช่ SQL
+
+`search_path` ของ role ตามไปทุกฐานข้อมูล ถ้า L2 ใช้ role `cms` เดิมจาก L1 ฐานข้อมูลใหม่จะไม่มี schema `easy_cms` และ
+`migrate` จะหยุดที่ "no schema has been selected to create in" ให้ L2 มี role ของตัวเอง หรือตั้ง path เฉพาะฐานข้อมูลนั้น:
+
+```sql
+ALTER ROLE cms IN DATABASE cms SET search_path = public;
+```
+
+ถ้าอยู่บน server เดียวกัน ให้ `REVOKE CONNECT ON DATABASE app FROM PUBLIC` ด้วย role ของ CMS จะได้ต่อเข้าฐานข้อมูลของแอปไม่ได้
 
 บน SQLite ไฟล์แยกก็คือฐานข้อมูลแยกอยู่แล้ว
 

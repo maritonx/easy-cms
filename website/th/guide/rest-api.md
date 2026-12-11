@@ -139,7 +139,7 @@ origin เหล่านั้น ส่วน origin อื่นจะไม�
 
 | Code | Status | เมื่อไร |
 |---|---|---|
-| `VALIDATION_ERROR` | 400 | ข้อมูลไม่ถูกต้อง แต่ละ error บอก `field` ถ้าเป็นการตรวจของระบบจะมี `rule` (`required`, `email`, `number`, `date`, `option`, `minLength`, `maxLength`, `min`, `max`, `minItems`, `maxItems`) และถ้าเป็นขีดจำกัดจะมี `params` (`{ "max": 60 }`) ไว้แปลเป็นข้อความของคุณเอง ส่วน `validate` ของ field เองไม่มี |
+| `VALIDATION_ERROR` | 400 | ข้อมูลไม่ถูกต้อง แต่ละ error บอก `field` ถ้าเป็นการตรวจของระบบจะมี `rule` (`required`, `email`, `number`, `date`, `option`, `minLength`, `maxLength`, `min`, `max`, `minItems`, `maxItems`, `unique`) และถ้าเป็นขีดจำกัดจะมี `params` (`{ "max": 60 }`) ไว้แปลเป็นข้อความของคุณเอง ส่วน `validate` ของ field เองไม่มี |
 | `BAD_USER_INPUT` | 400 | query หรือ argument ผิด เช่น field ที่ไม่มีใน `where` หรือ `limit=500` |
 | `UNAUTHORIZED` | 401 | ยังไม่เข้าสู่ระบบในที่ที่ต้องเข้า (พร้อม `WWW-Authenticate: Bearer`) |
 | `FORBIDDEN` | 403 | ไม่มีสิทธิ์ |

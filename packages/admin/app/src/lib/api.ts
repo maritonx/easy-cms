@@ -22,6 +22,7 @@ const RULES: Record<ValidationRule, MessageKey> = {
   max: 'validation.max',
   minItems: 'validation.minItems',
   maxItems: 'validation.maxItems',
+  unique: 'validation.unique',
 }
 
 /** An error's text: a built-in rule in the admin's language, anything else as the server said. */

@@ -5186,7 +5186,7 @@ export class EasyCMS<C extends Config = Config> {
       for (const [path, errorField, v] of checks) {
         if (v === null || v === undefined) continue
         if (await this.isTaken(config.slug, path, v, selfId, scope)) {
-          errors.push({ field: errorField, message: 'must be unique' })
+          errors.push({ field: errorField, message: 'must be unique', rule: 'unique' })
         }
       }
     }

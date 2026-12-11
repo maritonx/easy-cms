@@ -2622,6 +2622,21 @@ function clearSessionCookies(ctx: Context) {
       ctx.headers.append('set-cookie', `${name}=; Path=/; Max-Age=0; Secure; SameSite=Lax`)
 }
 
+/**
+ * An error's message followed by its causes': Drizzle's "Failed query: …" wraps the database's
+ * own reason (a connection limit, a constraint) in `cause`.
+ */
+function describeError(error: unknown): string {
+  const parts: string[] = []
+  let current: unknown = error
+  for (let depth = 0; current !== undefined && current !== null && depth < 5; depth++) {
+    const message = current instanceof Error ? current.message : String(current)
+    if (message && !parts.some((part) => part.includes(message))) parts.push(message)
+    current = current instanceof Error ? current.cause : undefined
+  }
+  return parts.join(' → ')
+}
+
 function errorResponse(
   cms: EasyCMS,
   error: unknown,
@@ -2644,7 +2659,7 @@ function errorResponse(
     if (error instanceof TooManyRequestsError && error.retryAfter !== undefined)
       headers.set('retry-after', String(error.retryAfter))
     if (error.status >= 500) {
-      cms.logger.error(`REST request failed: ${error.message}`, { error })
+      cms.logger.error(`REST request failed: ${describeError(error)}`, { error })
       if (production)
         return new Response(
           JSON.stringify({ errors: [{ message: 'Internal Server Error', code }] }),
@@ -2653,14 +2668,10 @@ function errorResponse(
     }
     return new Response(JSON.stringify({ errors }), { status: error.status, headers })
   }
-  cms.logger.error(
-    `REST request failed: ${error instanceof Error ? error.message : String(error)}`,
-    {
-      error,
-    },
-  )
+  cms.logger.error(`REST request failed: ${describeError(error)}`, { error })
   // Outside production the message helps; anything else thrown stays in the log.
-  const message = !production && error instanceof Error ? error.message : 'Internal Server Error'
+  const message =
+    !production && error instanceof Error ? describeError(error) : 'Internal Server Error'
   const body = { errors: [{ message, code: 'INTERNAL_SERVER_ERROR' }] }
   return new Response(JSON.stringify(body), { status: 500, headers })
 }

@@ -324,6 +324,7 @@ describe('ApiError.fieldErrors', () => {
         params: { max: 3 },
       },
       { field: 'note', message: 'not today' },
+      { field: 'slug', message: 'must be unique', rule: 'unique' },
     ])
     setLocale('th')
     try {
@@ -331,6 +332,7 @@ describe('ApiError.fieldErrors', () => {
         email: ['ต้องเป็นอีเมลที่ถูกต้อง'],
         name: ['ต้องมีไม่เกิน 3 ตัวอักษร'],
         note: ['not today'],
+        slug: ['มีรายการอื่นใช้ค่านี้แล้ว'],
       })
     } finally {
       setLocale('en')

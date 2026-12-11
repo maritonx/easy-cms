@@ -282,6 +282,36 @@ describe('migration files (FR-INS-06/07, FR-DAT-03)', () => {
     expect(await tables(cwd)).toEqual(['ecms_migrations'])
   })
 
+  it('a development start on a migrated database in line with the config keeps migrate working', async () => {
+    const cwd = tempProject()
+    const tool = await cli(v1, cwd)
+    await tool.db.createMigration({ name: 'init' })
+    await tool.db.migrate()
+    await tool.destroy()
+    // e.g. `easy-cms admin:create` without NODE_ENV=production: a push with nothing to do
+    await (await open(v1, cwd)).destroy()
+
+    const next = await cli(v2, cwd)
+    const views = await next.db.createMigration({ name: 'views' })
+    expect(await next.db.migrate()).toEqual([views?.name])
+    await next.destroy()
+  })
+
+  it('warns when a development start pushes changes onto a migrated database', async () => {
+    const cwd = tempProject()
+    const tool = await cli(v1, cwd)
+    await tool.db.createMigration({ name: 'init' })
+    await tool.db.migrate()
+    await tool.destroy()
+
+    const warnings: string[] = []
+    const logger = { ...silentLogger, warn: (message: string) => void warnings.push(message) }
+    await (await createEasyCMS(v2, { cwd, schema: 'push', logger })).destroy()
+    expect(warnings).toEqual([
+      expect.stringMatching(/set up by migrations \(1 statements\).*NODE_ENV=production/),
+    ])
+  })
+
   it('will not apply migrations on top of a dev-pushed database', async () => {
     const cwd = tempProject()
     await (await open(v1, cwd)).destroy()

@@ -346,6 +346,14 @@ export class Migrator {
     const prev = await this.currentSnapshot(devRow ? [devRow] : rows)
     const cur = await this.snapshotOf(this.options.schema)
     const statements = await this.diff(prev, cur, false)
+    // Set up by migrations and already in line: nothing to push, and no development row, which
+    // would make `migrate` refuse this database from then on.
+    if (!devRow && rows.length > 0 && statements.length === 0) return
+    if (!devRow && rows.length > 0) {
+      this.options.logger.warn(
+        `Schema push on a database set up by migrations (${statements.length} statements): \`easy-cms migrate\` refuses it from now on. Run with NODE_ENV=production to use migrations here, or migrate:create for these changes.`,
+      )
+    }
     if (statements.some((s) => DESTRUCTIVE.test(s))) {
       this.options.logger.warn('Schema push drops tables or columns; data in them is lost.')
     }
