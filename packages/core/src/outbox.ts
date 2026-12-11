@@ -201,7 +201,7 @@ export class Outbox {
       await this.db.delete({ collection: OUTBOX, id })
       return true
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
+      const message = errorText(error)
       const delay = DELAYS[attempts - 1]
       await this.db.update({
         collection: OUTBOX,

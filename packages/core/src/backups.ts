@@ -273,7 +273,7 @@ async function sendCopy(
       ...(stored?.link ? { link: stored.link } : {}),
     }
   } catch (error) {
-    const message = ((error as Error).message || String(error)).slice(0, 500)
+    const message = errorText(error)
     const lasting = (error as { permanent?: boolean }).permanent === true
     const wait = RETRY_MINUTES[attempt - 1]
     if (!lasting && retry && wait !== undefined)
@@ -636,7 +636,7 @@ async function runBackup(cms: EasyCMS, record: RawDocument): Promise<void> {
     })
     cms.logger.info(`Backup ${name} written (${data.byteLength} bytes)`)
   } catch (error) {
-    const message = ((error as Error).message || String(error)).slice(0, 500)
+    const message = errorText(error)
     await update(cms, row, {
       state: 'failed',
       error: message,

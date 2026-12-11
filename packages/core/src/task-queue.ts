@@ -394,7 +394,7 @@ export class TaskQueue {
       })
       return 'done'
     } catch (error) {
-      const message = (error as Error)?.message ?? String(error)
+      const message = errorText(error, 1000)
       this.logger.error(`Task ${String(row.name)} (${String(row.id)}): ${message}`, { error })
       const retries = task?.retries ?? DEFAULT_RETRIES
       const giveUp = error instanceof NonRetryableError || attempts + 1 > retries
@@ -403,7 +403,7 @@ export class TaskQueue {
       await finish({
         status: giveUp ? 'failed' : 'pending',
         attempts: attempts + 1,
-        error: message.slice(0, 1000),
+        error: message,
         runAt: giveUp ? stamp : new Date(now.getTime() + delay).toISOString(),
         ...(giveUp ? { finishedAt: new Date().toISOString() } : {}),
       })

@@ -201,7 +201,9 @@ export function errorText(error: unknown, max = 500): string {
   for (let depth = 0; current && depth < 5; depth++) {
     const message =
       current instanceof Error ? current.message : typeof current === 'string' ? current : ''
-    const code = (current as { code?: unknown }).code
+    // Easy CMS's own `code` (`VALIDATION_ERROR`, …) is a kind of error, not its reason: the
+    // message says it, and a stored or shown error doesn't need it.
+    const code = current instanceof EasyCMSError ? undefined : (current as { code?: unknown }).code
     const text = [message, typeof code === 'string' && !message.includes(code) ? code : '']
       .filter(Boolean)
       .join(' ')

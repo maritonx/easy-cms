@@ -5,7 +5,7 @@
 import { WORKFLOW_EVENTS, WORKFLOW_RUNS, WORKFLOW_STEPS } from './builtins.js'
 import type { Config } from './config.js'
 import type { Database, RawDocument } from './database.js'
-import { NotFoundError, QueryError } from './errors.js'
+import { errorText, NotFoundError, QueryError } from './errors.js'
 import type { EasyCMS } from './local-api.js'
 import type { Logger } from './logger.js'
 import { randomUUID } from './runtime/crypto.js'
@@ -582,7 +582,7 @@ export class Workflows {
           })
           return result
         } catch (error) {
-          const message = (error as Error)?.message ?? String(error)
+          const message = errorText(error, 1000)
           const attempts = Number(found?.attempts ?? 0) + 1
           const retries = options.retries ?? STEP_RETRIES
           this.logger.error(`Workflow ${String(row.name)} (${runId}), step ${name}: ${message}`, {
@@ -592,7 +592,7 @@ export class Workflows {
             await save(at, 'run', name, {
               status: 'failed',
               attempts,
-              error: message.slice(0, 1000),
+              error: message,
             })
             throw new StepFailedError(name, message)
           }
@@ -600,7 +600,7 @@ export class Workflows {
           await save(at, 'run', name, {
             status: 'retrying',
             attempts,
-            error: message.slice(0, 1000),
+            error: message,
           })
           return suspend(new Suspend('pending', new Date(now.getTime() + delay).toISOString()))
         }
@@ -715,12 +715,12 @@ export class Workflows {
         await finish({ status: 'needs_attention', attentionAt: error.seq, error: error.message })
         return
       }
-      const message = (error as Error)?.message ?? String(error)
+      const message = errorText(error, 1000)
       if (!(error instanceof StepFailedError))
         this.logger.error(`Workflow ${String(row.name)} (${runId}): ${message}`, { error })
       await finish({
         status: 'failed',
-        error: message.slice(0, 1000),
+        error: message,
         wakeAt: null,
         waitingFor: null,
         finishedAt: new Date().toISOString(),

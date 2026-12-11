@@ -232,6 +232,34 @@ describe('webhooks (FR-HOOK)', () => {
     await second.destroy()
   })
 
+  it('records why a delivery failed, not only "fetch failed", when the receiver is down', async () => {
+    // A port nothing listens on: free a port the system gave out.
+    const closed = createServer()
+    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve))
+    const { port } = closed.address() as AddressInfo
+    await new Promise<void>((resolve) => closed.close(() => resolve()))
+    const cwd = tempProject()
+    const cms = await open(
+      defineConfig({
+        secret: SECRET,
+        db: db(),
+        webhooks: [{ url: `http://127.0.0.1:${port}/gone` }],
+        collections: [{ slug: 'notes', fields: [{ name: 'text', type: 'text' }] }],
+      }),
+      cwd,
+    )
+    await cms.create('notes', { text: 'x' })
+    await cms.flushWebhooks()
+    const [row] = await rawQuery(
+      cwd,
+      `select state, attempts, error from ${table(cwd, 'webhook_deliveries')}`,
+    )
+    expect(row).toMatchObject({ state: 'pending', attempts: 3 })
+    // The cause is kept: `fetch failed → connect ECONNREFUSED 127.0.0.1:…`.
+    expect(row?.error).toMatch(/^fetch failed → .*ECONNREFUSED/)
+    await cms.destroy()
+  })
+
   it('saves a delivery before the first attempt, so a process stopping mid-send loses nothing', async () => {
     const cwd = tempProject()
     const config = defineConfig({

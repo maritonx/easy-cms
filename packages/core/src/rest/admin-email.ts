@@ -2,7 +2,7 @@ import type { ID, Where } from '../access.js'
 import { EMAIL_LOG, EMAIL_SUPPRESSIONS } from '../builtins.js'
 import { isEmail } from '../document.js'
 import type { EmailAdapter, EmailLogEntry, EmailSetting } from '../email.js'
-import { TooManyRequestsError, ValidationError } from '../errors.js'
+import { errorText, TooManyRequestsError, ValidationError } from '../errors.js'
 import type { EasyCMS } from '../local-api.js'
 
 /** Settings → Email in the admin (`GET <api>/admin/email`). */
@@ -54,9 +54,6 @@ function logsOnly(adapter: EmailAdapter | undefined) {
     return false
   }
 }
-
-const message = (error: unknown) =>
-  error instanceof Error ? error.message || error.name : String(error)
 
 /** Rows of a table matching `where`, or 0 without the table. */
 async function count(cms: EasyCMS, collection: string, where?: Where): Promise<number> {
@@ -144,7 +141,7 @@ export async function verifyEmail(cms: EasyCMS): Promise<EmailCheck> {
     await adapter.verify()
     return { ok: true }
   } catch (error) {
-    return { ok: false, error: message(error) }
+    return { ok: false, error: errorText(error) }
   }
 }
 
@@ -182,7 +179,7 @@ export async function sendTestEmail(
     await adapter.send({ to: address, subject, text, from })
     return logsOnly(adapter) ? { ok: true, logged: true } : { ok: true }
   } catch (error) {
-    return { ok: false, error: message(error) }
+    return { ok: false, error: errorText(error) }
   }
 }
 

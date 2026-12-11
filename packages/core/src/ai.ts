@@ -1,7 +1,13 @@
 import type { AuthUser, ID } from './access.js'
 import { AI_USAGE, CONNECTIONS, MEDIA } from './builtins.js'
 import type { ResolvedConfig } from './config.js'
-import { ForbiddenError, QueryError, TooManyRequestsError, ValidationError } from './errors.js'
+import {
+  errorText,
+  ForbiddenError,
+  QueryError,
+  TooManyRequestsError,
+  ValidationError,
+} from './errors.js'
 import type { Field, Label } from './fields.js'
 import type { IntegrationConnection, IntegrationTestResult } from './integrations.js'
 import type { EasyCMS } from './local-api.js'
@@ -315,7 +321,7 @@ export class Ai {
       )
       return { ok: true, ...(values.model ? { account: values.model } : {}) }
     } catch (error) {
-      return { ok: false, message: (error as Error).message }
+      return { ok: false, message: errorText(error) }
     }
   }
 
@@ -374,8 +380,8 @@ export class Ai {
       result = await this.call(provider, conn.values, args.request, tries)
     } catch (error) {
       const status = error instanceof AiProviderError ? error.status : undefined
-      const message = (error as Error).message
-      await record({ ok: false, error: message.slice(0, 500) })
+      const message = errorText(error)
+      await record({ ok: false, error: message })
       // A wrong or revoked key: the card and the dashboard say so (`integration.failed`).
       if ((status === 401 || status === 403) && args.markConnection !== false && conn.name)
         await this.cms.integrations.markError(conn.integration, message, conn.name)

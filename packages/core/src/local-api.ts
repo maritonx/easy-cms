@@ -1889,7 +1889,7 @@ export class EasyCMS<C extends Config = Config> {
       await finish({ effect: 'done', attempts: attempts + 1, error: null, nextAttemptAt: null })
       return 'done' as const
     } catch (error) {
-      const message = (error as Error)?.message ?? String(error)
+      const message = errorText(error, 1000)
       this.logger.error(
         `Effect of ${String(row.collection)}.${String(row.transition)} on ${String(row.docId)}: ${message}`,
         { error },
@@ -1898,7 +1898,7 @@ export class EasyCMS<C extends Config = Config> {
       await finish({
         effect: delay === undefined ? 'failed' : 'pending',
         attempts: attempts + 1,
-        error: message.slice(0, 1000),
+        error: message,
         nextAttemptAt: delay === undefined ? null : new Date(now.getTime() + delay).toISOString(),
       })
       return 'failed' as const
