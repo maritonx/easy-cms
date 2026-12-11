@@ -1,5 +1,13 @@
 # @easy-cms/db-sqlite
 
+## 1.64.1
+
+### Patch Changes
+
+- Updated dependencies [c362add]
+  - @easy-cms/core@1.64.1
+  - @easy-cms/drizzle@1.64.1
+
 ## 1.64.0
 
 ### Patch Changes
