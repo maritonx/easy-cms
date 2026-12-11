@@ -50,6 +50,18 @@ describe('jsonLogger', () => {
     expect(lines[1]?.line).not.toHaveProperty('requestId')
   })
 
+  it("adds the error's causes: a database driver's reason is often only there", () => {
+    const { logger, lines } = capture()
+    const reason = new Error('remaining connection slots are reserved')
+    logger.error('failed', { error: new Error('Failed query: select 1', { cause: reason }) })
+    expect(lines[0]?.line).toMatchObject({
+      error: {
+        message: 'Failed query: select 1',
+        cause: { name: 'Error', message: 'remaining connection slots are reserved' },
+      },
+    })
+  })
+
   it('still writes a line when a detail is not serializable', () => {
     const { logger, lines } = capture()
     const loop: Record<string, unknown> = {}

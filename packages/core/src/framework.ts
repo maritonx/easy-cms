@@ -1,5 +1,6 @@
 import type { Config } from './config.js'
 import { configSignature } from './config-signature.js'
+import { errorText } from './errors.js'
 import { healthResponse } from './health.js'
 import { type CreateEasyCMSOptions, createEasyCMS, type EasyCMS } from './local-api.js'
 import { consoleLogger, jsonLogger, logFormat } from './logger.js'
@@ -131,7 +132,7 @@ export function createApiHandler(
       if (!probe) throw error
       if (probe === 'readyz') {
         const logger = logFormat(config.logs) === 'json' ? jsonLogger() : consoleLogger
-        logger.error(`Readiness check failed: ${(error as Error).message}`, { error })
+        logger.error(`Readiness check failed: ${errorText(error)}`, { error })
       }
       return healthResponse(probe, null)
     }

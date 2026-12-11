@@ -1,5 +1,6 @@
 import type { ID } from './access.js'
 import { USERS } from './builtins.js'
+import { errorText } from './errors.js'
 import type { Logger } from './logger.js'
 import { hmac, randomUUID } from './runtime/crypto.js'
 import { signWebhook } from './webhook-signature.js'
@@ -222,9 +223,7 @@ export class Webhooks {
 
   private track(delivery: Promise<void>) {
     const tracked = delivery
-      .catch((error) =>
-        this.logger.error(`Webhook queue failed: ${(error as Error).message}`, { error }),
-      )
+      .catch((error) => this.logger.error(`Webhook queue failed: ${errorText(error)}`, { error }))
       .finally(() => this.pending.delete(tracked))
     this.pending.add(tracked)
   }
@@ -262,7 +261,7 @@ export class Webhooks {
       saving?.saved()
     } catch (error) {
       if (saving) return saving.failed(error)
-      this.logger.error(`Could not save webhook delivery: ${(error as Error).message}`, { error })
+      this.logger.error(`Could not save webhook delivery: ${errorText(error)}`, { error })
     }
     for (let attempt = 0; ; attempt++) {
       const result = await this.attempt(hook, event, body, delivery)

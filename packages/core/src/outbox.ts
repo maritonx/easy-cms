@@ -1,6 +1,7 @@
 import type { AuthUser, ID } from './access.js'
 import { OUTBOX } from './builtins.js'
 import type { Database, OutboxRow, RawDocument } from './database.js'
+import { errorText } from './errors.js'
 import type { Logger } from './logger.js'
 
 /** What a save leaves to run after it commits (`outbox: true`). */
@@ -104,7 +105,7 @@ export class Outbox {
         await this.run()
       } while (this.again)
     })
-      .catch((error) => this.logger.error(`Outbox: ${(error as Error).message}`, { error }))
+      .catch((error) => this.logger.error(`Outbox: ${errorText(error)}`, { error }))
       .finally(() => {
         this.draining = undefined
       })

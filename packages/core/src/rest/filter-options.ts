@@ -1,5 +1,5 @@
 import type { AuthUser, ID, RequestContext, Where } from '../access.js'
-import { QueryError } from '../errors.js'
+import { errorText, QueryError } from '../errors.js'
 import { type Field, relationTargets } from '../fields.js'
 import type { EasyCMS } from '../local-api.js'
 
@@ -86,7 +86,7 @@ export async function blockSummaries(
       })
       if (typeof text === 'string') summaries[id] = text
     } catch (error) {
-      cms.logger.warn(`admin.summary of block "${String(blockType)}" failed: ${String(error)}`)
+      cms.logger.warn(`admin.summary of block "${String(blockType)}" failed: ${errorText(error)}`)
     }
   }
   return { summaries }

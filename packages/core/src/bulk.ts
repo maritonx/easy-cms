@@ -12,7 +12,7 @@ import {
 import { auditContext } from './audit.js'
 import { BULK_OPERATIONS, MEDIA } from './builtins.js'
 import type { RawDocument } from './database.js'
-import { ForbiddenError, NotFoundError, QueryError } from './errors.js'
+import { errorText, ForbiddenError, NotFoundError, QueryError } from './errors.js'
 import type { EasyCMS } from './local-api.js'
 
 /** The built-in actions, and a collection's own as `action:<name>` (#386). */
@@ -395,7 +395,7 @@ export async function runBulkOperations(
   for (const row of docs) {
     while (Date.now() < until) {
       const more = await stepBulk(cms, row.id, now).catch((error) => {
-        cms.logger.error(`Bulk operation ${row.id}: ${(error as Error).message}`, { error })
+        cms.logger.error(`Bulk operation ${row.id}: ${errorText(error)}`, { error })
         return false
       })
       steps++

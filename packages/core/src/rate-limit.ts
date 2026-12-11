@@ -3,6 +3,7 @@ import type { ApiKeyContext } from './api-keys.js'
 import { RATE_LIMITS } from './builtins.js'
 import type { RateLimitConfig } from './config.js'
 import type { Database } from './database.js'
+import { errorText } from './errors.js'
 import type { Logger } from './logger.js'
 import { hmac } from './runtime/crypto.js'
 
@@ -99,7 +100,9 @@ export class RateLimiter {
   sync(now = Date.now()): Promise<void> {
     this.lastSync = now
     this.syncing ??= this.write(now)
-      .catch((error) => this.logger.warn(`rateLimit: counts not saved: ${String(error)}`))
+      .catch((error) =>
+        this.logger.warn(`rateLimit: counts not saved: ${errorText(error)}`, { error }),
+      )
       .finally(() => {
         this.syncing = undefined
       })

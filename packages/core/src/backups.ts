@@ -4,7 +4,7 @@ import { DATABASE_BACKUPS, USERS } from './builtins.js'
 import type { Config } from './config.js'
 import { copyDatabase } from './copy.js'
 import type { BackupFileOptions, RawDocument } from './database.js'
-import { EasyCMSError, NotFoundError, ValidationError } from './errors.js'
+import { EasyCMSError, errorText, NotFoundError, ValidationError } from './errors.js'
 import type { BackupDestination } from './integrations.js'
 import type { EasyCMS } from './local-api.js'
 import { concat, gzip, sameBytes, utf8 } from './runtime/bytes.js'
@@ -530,7 +530,7 @@ export async function startBackup(
   // Tracked: a serverless host keeps the function running until the backup is done.
   cms.inBackground(
     runBackup(cms, row).catch((error) =>
-      cms.logger.error(`Backup failed: ${(error as Error).message}`, { error }),
+      cms.logger.error(`Backup failed: ${errorText(error)}`, { error }),
     ),
   )
   return toAdmin(row)
@@ -771,7 +771,7 @@ export async function runDueBackups(cms: EasyCMS, now: Date = new Date()): Promi
   }
 
   await retryCopies(cms, now).catch((error) =>
-    cms.logger.error(`Backup retries: ${(error as Error).message}`, { error }),
+    cms.logger.error(`Backup retries: ${errorText(error)}`, { error }),
   )
   const settings = await backupSettings(cms)
   const every = settings.frequency
@@ -791,7 +791,7 @@ export async function runDueBackups(cms: EasyCMS, now: Date = new Date()): Promi
   if (!due) return
   if (await inProgress(cms, now.getTime())) return
   await startBackup(cms, 'scheduled').catch((error) =>
-    cms.logger.error(`Scheduled backup could not start: ${(error as Error).message}`, { error }),
+    cms.logger.error(`Scheduled backup could not start: ${errorText(error)}`, { error }),
   )
 }
 

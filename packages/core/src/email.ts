@@ -1,3 +1,4 @@
+import { errorText } from './errors.js'
 import type { Logger } from './logger.js'
 
 type ID = string | number
@@ -195,7 +196,7 @@ export class Mailer {
     try {
       return await write()
     } catch (error) {
-      this.logger.error(`Could not write the email log: ${(error as Error).message}`, { error })
+      this.logger.error(`Could not write the email log: ${errorText(error)}`, { error })
       return undefined
     }
   }
@@ -226,7 +227,7 @@ export class Mailer {
       found = await this.suppressed(all.map(addressOf))
     } catch (error) {
       // The list can't be read: send, rather than lose the email.
-      this.logger.error(`Could not read the suppression list: ${(error as Error).message}`, {
+      this.logger.error(`Could not read the suppression list: ${errorText(error)}`, {
         error,
       })
       return { message, skipped: null }
@@ -318,7 +319,7 @@ export class Mailer {
         error: null,
       })
     } catch (error) {
-      this.logger.error(`Could not save email: ${(error as Error).message}`, { error })
+      this.logger.error(`Could not save email: ${errorText(error)}`, { error })
     }
     this.track(this.deliver(message, body, id))
   }
@@ -398,9 +399,7 @@ export class Mailer {
 
   private track(delivery: Promise<void>) {
     const tracked = delivery
-      .catch((error) =>
-        this.logger.error(`Email queue failed: ${(error as Error).message}`, { error }),
-      )
+      .catch((error) => this.logger.error(`Email queue failed: ${errorText(error)}`, { error }))
       .finally(() => this.pending.delete(tracked))
     this.pending.add(tracked)
   }
@@ -445,7 +444,7 @@ export class Mailer {
     try {
       adapter = await this.current()
     } catch (error) {
-      return { error: (error as Error).message || String(error) }
+      return { error: errorText(error) }
     }
     if (!adapter) return { error: 'email is not set up' }
     const from = message.from ?? adapter.from
@@ -457,7 +456,7 @@ export class Mailer {
       const providerId = result && typeof result.id === 'string' ? result.id : null
       return { sent: { adapter: adapter.name ?? 'email', ...(providerId ? { providerId } : {}) } }
     } catch (error) {
-      return { error: (error as Error).message || String(error) }
+      return { error: errorText(error) }
     }
   }
 }

@@ -5,7 +5,7 @@ import type { ID } from './access.js'
 import { TASK_QUEUE } from './builtins.js'
 import type { Config } from './config.js'
 import type { Database, RawDocument } from './database.js'
-import { NotFoundError, QueryError } from './errors.js'
+import { errorText, NotFoundError, QueryError } from './errors.js'
 import type { EasyCMS } from './local-api.js'
 import type { Logger } from './logger.js'
 
@@ -287,7 +287,7 @@ export class TaskQueue {
     }
     this.draining = this.run(new Date())
       .catch((error) => {
-        this.logger.error(`Tasks: ${(error as Error).message}`, { error })
+        this.logger.error(`Tasks: ${errorText(error)}`, { error })
         return { ran: 0, failed: 0 }
       })
       .finally(() => {

@@ -188,9 +188,12 @@ export class PayloadTooLargeError extends EasyCMSError {
   }
 }
 
+const SEPARATOR = ' → '
+
 /**
- * An error's message with the messages of its causes, e.g. `Failed query: … — fetch failed`: a
- * database driver's own error is often only in `cause`. At most `max` characters.
+ * An error's message with the messages of its causes, e.g. `Failed query: … → fetch failed`: a
+ * database driver's own error is often only in `cause`. At most `max` characters; when it's
+ * longer, the first message is shortened, so the reason at the end stays.
  */
 export function errorText(error: unknown, max = 500): string {
   const parts: string[] = []
@@ -205,8 +208,12 @@ export function errorText(error: unknown, max = 500): string {
     if (text && !parts.some((p) => p.includes(text))) parts.push(text)
     current = (current as { cause?: unknown }).cause
   }
-  const text = parts.join(' — ') || String(error)
-  return text.length > max ? `${text.slice(0, max - 1)}…` : text
+  const text = parts.join(SEPARATOR) || String(error)
+  if (text.length <= max) return text
+  const reason = parts.slice(1).join(SEPARATOR)
+  const room = max - reason.length - SEPARATOR.length - 1
+  if (!reason || room < 20) return `${text.slice(0, max - 1)}…`
+  return `${(parts[0] as string).slice(0, room)}…${SEPARATOR}${reason}`
 }
 
 const PASSING =

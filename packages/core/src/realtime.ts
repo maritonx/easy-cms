@@ -3,7 +3,7 @@ import { REALTIME_EVENTS } from './builtins.js'
 import type { RealtimeConfig } from './config.js'
 import type { Database, OutboxRow, RawDocument } from './database.js'
 import { parseId } from './document.js'
-import { ForbiddenError, NotFoundError, UnauthorizedError } from './errors.js'
+import { errorText, ForbiddenError, NotFoundError, UnauthorizedError } from './errors.js'
 import type { Logger } from './logger.js'
 
 // Realtime (ADR-0070): saves of collections with `realtime: true` write a row of the
@@ -406,7 +406,7 @@ export class Subscriber {
   enqueue(task: () => Promise<void> | void): void {
     this.queue = this.queue
       .then(() => (this.closed ? undefined : task()))
-      .catch((error) => this.hub.logger.error(`Realtime: ${(error as Error).message}`, { error }))
+      .catch((error) => this.hub.logger.error(`Realtime: ${errorText(error)}`, { error }))
   }
 
   send(message: RealtimeMessage): void {
@@ -441,7 +441,7 @@ export class Subscriber {
     this.reading = feed
       .read()
       .then((events) => this.push(events, new Map()))
-      .catch((error) => this.hub.logger.error(`Realtime: ${(error as Error).message}`, { error }))
+      .catch((error) => this.hub.logger.error(`Realtime: ${errorText(error)}`, { error }))
       .finally(() => {
         this.reading = undefined
       })
@@ -692,7 +692,7 @@ export class Realtime {
         for (const subscriber of this.subscribers) subscriber.push(events, cache)
       } while (this.again)
     })()
-      .catch((error) => this.logger.error(`Realtime: ${(error as Error).message}`, { error }))
+      .catch((error) => this.logger.error(`Realtime: ${errorText(error)}`, { error }))
       .finally(() => {
         this.polling = undefined
       })
