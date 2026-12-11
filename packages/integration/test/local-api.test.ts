@@ -1,7 +1,7 @@
 import { NotFoundError, QueryError, ValidationError } from '@easy-cms/core'
 import { describe, expect, it } from 'vitest'
 import { blog } from './blog.js'
-import { open, rawQuery, table } from './helpers.js'
+import { DIALECT, open, rawQuery, table } from './helpers.js'
 
 describe('create / findById', () => {
   it('round-trips every field type', async () => {
@@ -111,6 +111,47 @@ describe('validation', () => {
     await expect(cms.update('authors', a.id, { email: 'same@example.com' })).resolves.toBeTruthy()
     await cms.destroy()
   })
+
+  it.skipIf(DIALECT === 'memory')(
+    "turns the database's unique index into the field's error",
+    async () => {
+      // A value set after the check (by a hook here; or two saves at once): the index catches it.
+      const cms = await open({
+        ...blog,
+        collections: blog.collections.map((c) =>
+          c.slug === 'authors'
+            ? {
+                ...c,
+                hooks: {
+                  beforeChange: [
+                    ({ data }: { data: Record<string, unknown> }) =>
+                      data.name === 'Copy' ? { ...data, email: 'same@example.com' } : data,
+                  ],
+                },
+              }
+            : c,
+        ),
+      })
+      const a = await cms.create('authors', { name: 'A', email: 'same@example.com' })
+      const created = await cms
+        .create('authors', { name: 'Copy', email: 'other@example.com' })
+        .catch((e) => e)
+      expect(created).toBeInstanceOf(ValidationError)
+      expect(created.status).toBe(400)
+      expect(created.errors).toEqual([
+        { field: 'email', message: 'must be unique', rule: 'unique' },
+      ])
+
+      const b = await cms.create('authors', { name: 'B', email: 'b@example.com' })
+      const updated = await cms.update('authors', b.id, { name: 'Copy' }).catch((e) => e)
+      expect(updated).toBeInstanceOf(ValidationError)
+      expect(updated.errors).toEqual([
+        { field: 'email', message: 'must be unique', rule: 'unique' },
+      ])
+      expect((await cms.findById('authors', a.id))?.email).toBe('same@example.com')
+      await cms.destroy()
+    },
+  )
 
   it('runs custom validate functions with the whole document', async () => {
     const cms = await open({

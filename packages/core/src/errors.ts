@@ -98,6 +98,7 @@ export type ValidationRule =
   | 'max'
   | 'minItems'
   | 'maxItems'
+  | 'unique'
 
 export interface FieldError {
   /** Dotted path, e.g. `links.0.url`. */

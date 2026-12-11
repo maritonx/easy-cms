@@ -140,7 +140,7 @@ those origins; other origins get no CORS headers, so the browser blocks the resp
 
 | Code | Status | When |
 |---|---|---|
-| `VALIDATION_ERROR` | 400 | Invalid data: each error names its `field`. A built-in check also has `rule` (`required`, `email`, `number`, `date`, `option`, `minLength`, `maxLength`, `min`, `max`, `minItems`, `maxItems`) and, for a limit, `params` (`{ "max": 60 }`), to say it in your own words; a field's own `validate` has none. |
+| `VALIDATION_ERROR` | 400 | Invalid data: each error names its `field`. A built-in check also has `rule` (`required`, `email`, `number`, `date`, `option`, `minLength`, `maxLength`, `min`, `max`, `minItems`, `maxItems`, `unique`) and, for a limit, `params` (`{ "max": 60 }`), to say it in your own words; a field's own `validate` has none. |
 | `BAD_USER_INPUT` | 400 | A wrong query or argument, e.g. an unknown field in `where` or `limit=500`. |
 | `UNAUTHORIZED` | 401 | Not signed in where that is needed (with `WWW-Authenticate: Bearer`). |
 | `FORBIDDEN` | 403 | Not allowed. |

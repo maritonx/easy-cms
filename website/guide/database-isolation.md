@@ -58,16 +58,21 @@ connection, so it also works behind poolers that refuse startup parameters.
 - **Forgetting the role.** Without its own `search_path`, a role creates tables in `public`. On
   Postgres 15 and later a role that doesn't own `public` gets "permission denied for schema
   public" instead, so the mistake shows on the first start.
-- **The app reading CMS tables.** Grant the app's role read access:
+- **The app reading CMS content.** Read it through the [Local API](./local-api) or
+  [REST](./rest-api): they apply access rules, hide drafts and fill in translations. SQL on the
+  tables sees every row, drafts included, and every column.
+
+  If the app must use SQL, grant it the content tables it reads, one by one:
 
   ```sql
   GRANT USAGE ON SCHEMA easy_cms TO app;
-  GRANT SELECT ON ALL TABLES IN SCHEMA easy_cms TO app;
-  ALTER DEFAULT PRIVILEGES FOR ROLE cms IN SCHEMA easy_cms GRANT SELECT ON TABLES TO app;
+  GRANT SELECT ON easy_cms.ecms_posts, easy_cms.ecms_categories TO app;
   ```
 
-  The last line covers tables later migrations create. Then refer to them as
-  `easy_cms.ecms_posts`, or add the schema to the app role's `search_path`.
+  Don't grant `ALL TABLES IN SCHEMA` or `ALTER DEFAULT PRIVILEGES`: they include `ecms_users`
+  (password hashes), `ecms_sessions` and the API keys' table, and every table a later migration
+  adds. Refer to the tables as `easy_cms.ecms_posts`, or add the schema to the app role's
+  `search_path`.
 
 With [`index: 'trigram'`](./databases#search-with-like), the role can't create the `pg_trgm`
 extension itself, and finds it only in its own schema. Create it there once, as the database's
@@ -109,6 +114,17 @@ schema and nothing is re-applied.
 Give the CMS its own `url`: another database (`CREATE DATABASE cms OWNER cms`) or another
 server. Nothing else changes. Easy CMS never joins its tables with the app's, so the app reads
 CMS content through the [Local API](./local-api) or [REST](./rest-api), not SQL.
+
+A role's `search_path` follows it into every database. If L2 reuses the `cms` role from L1, the
+new database has no `easy_cms` schema, and `migrate` stops at "no schema has been selected to
+create in". Give L2 a role of its own, or set the path for that database only:
+
+```sql
+ALTER ROLE cms IN DATABASE cms SET search_path = public;
+```
+
+On the same server, also `REVOKE CONNECT ON DATABASE app FROM PUBLIC`, so the CMS role can't
+connect to the app's database.
 
 On SQLite, a file of its own is already a database of its own.
 

@@ -26,6 +26,11 @@ const config = defineConfig({
           type: 'text',
           validate: (value) => {
             if (value === 'explode') throw new Error('database password is hunter2')
+            if (value === 'wrapped')
+              // As Drizzle reports a failed query: the database's reason is the cause.
+              throw new Error('Failed query: insert into "ecms_posts"', {
+                cause: new Error('remaining connection slots are reserved'),
+              })
             return true
           },
         },
@@ -543,6 +548,28 @@ describe('unexpected errors (FR-REST-06)', () => {
         errors: [{ message: 'Internal Server Error', code: 'INTERNAL_SERVER_ERROR' }],
       })
       expect(logged[0]).toContain('hunter2')
+    } finally {
+      ;(cms.logger as { error: (m: string) => void }).error = original
+    }
+  })
+
+  it("log the database's reason with the failed query", async () => {
+    const token = (await cms.auth.login({ email: 'admin@x.co', password: PASSWORD })).token
+    const logged: string[] = []
+    const original = cms.logger.error
+    ;(cms.logger as { error: (m: string) => void }).error = (m) => logged.push(m)
+    try {
+      const response = await call('/posts', {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}` },
+        body: { title: 't', boom: 'wrapped' },
+      })
+      expect(response.status).toBe(500)
+      const reason =
+        'Failed query: insert into "ecms_posts" → remaining connection slots are reserved'
+      expect(logged[0]).toBe(`REST request failed: ${reason}`)
+      // Outside production the answer says it too.
+      expect(response.json.errors[0].message).toBe(reason)
     } finally {
       ;(cms.logger as { error: (m: string) => void }).error = original
     }

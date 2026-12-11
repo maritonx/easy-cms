@@ -43,6 +43,7 @@ import {
   migrationsTableName,
   type SchemaModel,
 } from './schema.js'
+import { uniqueError } from './unique.js'
 
 export const DEFAULT_TABLE_PREFIX = 'ecms_'
 export const DEFAULT_MIGRATION_DIR = 'easy-cms/migrations'
@@ -433,7 +434,10 @@ class DrizzleDatabase implements Database {
         await this.writeOutbox(tx, args.outbox, id)
         return id
       }),
-    )
+    ).catch((error: unknown) => {
+      // Two saves at once, or a value a hook set after the check: the index says it.
+      throw uniqueError(model, error) ?? error
+    })
     return (await this.findById({ collection: args.collection, id })) as RawDocument
   }
 
@@ -472,7 +476,9 @@ class DrizzleDatabase implements Database {
         if (written) await this.writeOutbox(tx, args.outbox, args.id)
         return written
       }),
-    )
+    ).catch((error: unknown) => {
+      throw uniqueError(model, error) ?? error
+    })
     if (!written) return null
     return (await this.findById({ collection: args.collection, id: args.id })) as RawDocument
   }
