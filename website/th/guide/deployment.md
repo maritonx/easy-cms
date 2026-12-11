@@ -62,7 +62,7 @@ logs: { format: 'json' }
 
 ```json
 {"time":"2026-10-25T14:22:19.280Z","level":"info","name":"easy-cms","message":"GET /api/cms/posts 200","requestId":"lb-7f3a","method":"GET","path":"/api/cms/posts","status":200,"durationMs":7,"userId":3}
-{"time":"2026-10-25T14:22:20.011Z","level":"error","name":"easy-cms","message":"REST request failed: …","requestId":"0b6f…","error":{"name":"Error","message":"…","stack":"…"}}
+{"time":"2026-10-25T14:22:20.011Z","level":"error","name":"easy-cms","message":"REST request failed: Failed query: … → remaining connection slots are reserved …","requestId":"0b6f…","error":{"name":"Error","message":"Failed query: …","stack":"…","cause":{"name":"PostgresError","message":"remaining connection slots are reserved …","stack":"…"}}}
 ```
 
 - **Request id** ทุก response ของ API มี header `X-Request-Id` และทุกบรรทัดที่ log ระหว่างตอบ request นั้นมี `requestId`

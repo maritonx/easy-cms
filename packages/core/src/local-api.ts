@@ -433,9 +433,7 @@ export async function createEasyCMS<const C extends Config>(
   if (options.schema !== 'skip')
     await cms.auth
       .applyPasswordPolicy()
-      .catch((error) =>
-        logger.error(`Password sign-in policy: ${(error as Error).message}`, { error }),
-      )
+      .catch((error) => logger.error(`Password sign-in policy: ${errorText(error)}`, { error }))
   // Until the first admin exists, whoever opens the admin first becomes it.
   if (
     process.env.NODE_ENV === 'production' &&
@@ -2156,7 +2154,7 @@ export class EasyCMS<C extends Config = Config> {
     try {
       return config.preview({ doc, locale }) ?? null
     } catch (error) {
-      this.logger.error(`preview URL of "${config.slug}" failed: ${(error as Error).message}`, {
+      this.logger.error(`preview URL of "${config.slug}" failed: ${errorText(error)}`, {
         error,
       })
       return null
@@ -2865,9 +2863,7 @@ export class EasyCMS<C extends Config = Config> {
    */
   inBackground(task: Promise<unknown>): void {
     const tracked = task
-      .catch((error) =>
-        this.logger.error(`Background work failed: ${(error as Error).message}`, { error }),
-      )
+      .catch((error) => this.logger.error(`Background work failed: ${errorText(error)}`, { error }))
       .finally(() => this.background.delete(tracked))
     this.background.add(tracked)
   }
@@ -3130,7 +3126,7 @@ export class EasyCMS<C extends Config = Config> {
     if (this.schedulerTimer) return
     this.schedulerTimer = setInterval(() => {
       void this.runJobs().catch((error) =>
-        this.logger.error(`Scheduled jobs failed: ${(error as Error).message}`, { error }),
+        this.logger.error(`Scheduled jobs failed: ${errorText(error)}`, { error }),
       )
     }, interval)
     this.schedulerTimer.unref?.()
@@ -3180,31 +3176,31 @@ export class EasyCMS<C extends Config = Config> {
       const scheduled = await this.runScheduled(now)
       await this.pruneFailedDeliveries(now)
       await runDueBackups(this as unknown as EasyCMS, now).catch((error) =>
-        this.logger.error(`Backups: ${(error as Error).message}`, { error }),
+        this.logger.error(`Backups: ${errorText(error)}`, { error }),
       )
       await this.audit
         .upkeep(now)
-        .catch((error) => this.logger.error(`Audit log: ${(error as Error).message}`, { error }))
+        .catch((error) => this.logger.error(`Audit log: ${errorText(error)}`, { error }))
       await this.ai
         ?.upkeep(now)
-        .catch((error) => this.logger.error(`AI usage: ${(error as Error).message}`, { error }))
+        .catch((error) => this.logger.error(`AI usage: ${errorText(error)}`, { error }))
       await this.rateLimiter
         ?.clear(now)
-        .catch((error) => this.logger.error(`Rate limits: ${(error as Error).message}`, { error }))
+        .catch((error) => this.logger.error(`Rate limits: ${errorText(error)}`, { error }))
       await this.pruneEmailLog(now).catch((error) =>
-        this.logger.error(`Email log: ${(error as Error).message}`, { error }),
+        this.logger.error(`Email log: ${errorText(error)}`, { error }),
       )
       await this.realtime
         ?.prune(now)
-        .catch((error) => this.logger.error(`Realtime: ${(error as Error).message}`, { error }))
+        .catch((error) => this.logger.error(`Realtime: ${errorText(error)}`, { error }))
       if (this.config.tasks.length)
         await this.jobs
           .prune(now)
-          .catch((error) => this.logger.error(`Tasks: ${(error as Error).message}`, { error }))
+          .catch((error) => this.logger.error(`Tasks: ${errorText(error)}`, { error }))
       if (this.config.workflows.length)
         await (this.workflows as unknown as Workflows)
           .prune(now)
-          .catch((error) => this.logger.error(`Workflows: ${(error as Error).message}`, { error }))
+          .catch((error) => this.logger.error(`Workflows: ${errorText(error)}`, { error }))
       const result = {
         scheduled,
         webhooks: await this.retryWebhooks(now),
@@ -3213,29 +3209,29 @@ export class EasyCMS<C extends Config = Config> {
         outbox: (await this.outbox?.run(now)) ?? { ran: 0, failed: 0 },
         tasks: this.config.tasks.length
           ? await this.jobs.run(now).catch((error) => {
-              this.logger.error(`Tasks: ${(error as Error).message}`, { error })
+              this.logger.error(`Tasks: ${errorText(error)}`, { error })
               return { ran: 0, failed: 0 }
             })
           : { ran: 0, failed: 0 },
         effects: await this.retryEffects(now).catch((error) => {
-          this.logger.error(`Transition effects: ${(error as Error).message}`, { error })
+          this.logger.error(`Transition effects: ${errorText(error)}`, { error })
           return { ran: 0, failed: 0 }
         }),
         bulk: await runBulkOperations(this as unknown as EasyCMS, now).catch((error) => {
-          this.logger.error(`Bulk actions: ${(error as Error).message}`, { error })
+          this.logger.error(`Bulk actions: ${errorText(error)}`, { error })
           return { steps: 0 }
         }),
       }
       if (this.telemetry?.measuresQueues)
         await this.countQueues(now).catch((error) =>
-          this.logger.error(`Telemetry: ${(error as Error).message}`, { error }),
+          this.logger.error(`Telemetry: ${errorText(error)}`, { error }),
         )
       // When jobs last ran, for Settings → Jobs: whether anything runs them at all (a cron on
       // serverless hosts). The real time, not `now`, which tests move.
       const ranAt = new Date().toISOString()
       await this.db
         .updateGlobal({ slug: JOBS_RAN, data: { at: ranAt, updatedAt: ranAt } })
-        .catch((error) => this.logger.error(`Jobs: ${(error as Error).message}`, { error }))
+        .catch((error) => this.logger.error(`Jobs: ${errorText(error)}`, { error }))
       return result
     })
   }
@@ -3328,13 +3324,13 @@ export class EasyCMS<C extends Config = Config> {
         ran++
       } catch (caught) {
         failed++
-        error = ((caught as Error).message || String(caught)).slice(0, 500)
+        error = errorText(caught)
         this.logger.error(`Job ${job.name} failed: ${error}`, { error: caught, job: job.name })
       }
       this.telemetry?.jobRan(job.name, error === null, Date.now() - started)
       // The result, for Settings → Jobs: only this instance runs it at this time.
       await this.recordJobRun(job.name, stamp, error, Date.now() - started).catch((caught) =>
-        this.logger.error(`Job ${job.name}: ${(caught as Error).message}`, { error: caught }),
+        this.logger.error(`Job ${job.name}: ${errorText(caught)}`, { error: caught }),
       )
     }
     return { ran, failed }
@@ -3417,7 +3413,7 @@ export class EasyCMS<C extends Config = Config> {
       try {
         await later()
       } catch (error) {
-        this.logger.error(`After a transaction: ${(error as Error).message}`, { error })
+        this.logger.error(`After a transaction: ${errorText(error)}`, { error })
       }
     }
     return result
@@ -4608,9 +4604,7 @@ export class EasyCMS<C extends Config = Config> {
     if (!purge || !tags) return
     void Promise.resolve()
       .then(() => purge(tags))
-      .catch((error) =>
-        this.logger.error(`httpCache.purge failed: ${(error as Error).message}`, { error }),
-      )
+      .catch((error) => this.logger.error(`httpCache.purge failed: ${errorText(error)}`, { error }))
   }
 
   /**
@@ -4692,7 +4686,7 @@ export class EasyCMS<C extends Config = Config> {
       await this.db
         .create({ collection: realtime.collection, data: realtime.data(id) })
         .catch((error) =>
-          this.logger.error(`Realtime: writing an event failed: ${(error as Error).message}`, {
+          this.logger.error(`Realtime: writing an event failed: ${errorText(error)}`, {
             error,
           }),
         )

@@ -2,6 +2,7 @@
 // adapter, and at the root by the standalone server.
 import { USERS } from './builtins.js'
 import type { Config } from './config.js'
+import { errorText } from './errors.js'
 import type { EasyCMS } from './local-api.js'
 
 export type HealthCheck = 'healthz' | 'readyz'
@@ -44,7 +45,7 @@ export async function healthResponse<C extends Config>(
   } catch (error) {
     if (checks.database) checks.migrations = 'error'
     else Object.assign(checks, { database: 'error', migrations: 'not checked' })
-    cms.logger.error(`Readiness check failed: ${(error as Error).message}`, { error })
+    cms.logger.error(`Readiness check failed: ${errorText(error)}`, { error })
   }
   const ok = Object.values(checks).every((value) => value === 'ok')
   return Response.json(

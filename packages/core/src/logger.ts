@@ -44,10 +44,12 @@ const jsonLoggers = new WeakSet<Logger>()
 /** Whether a logger writes JSON: it then also gets a line per API request (`logs.requests`). */
 export const isJsonLogger = (logger: Logger): boolean => jsonLoggers.has(logger)
 
-function errorFields(error: unknown) {
-  if (error instanceof Error)
-    return { name: error.name, message: error.message, stack: error.stack }
-  return { message: String(error) }
+function errorFields(error: unknown, depth = 0): Record<string, unknown> {
+  if (!(error instanceof Error)) return { message: String(error) }
+  // A database driver's own error is often only in `cause`.
+  const cause =
+    error.cause !== undefined && depth < 4 ? { cause: errorFields(error.cause, depth + 1) } : {}
+  return { name: error.name, message: error.message, stack: error.stack, ...cause }
 }
 
 /** The active trace's ids, when `telemetry` traces (set by it). */
@@ -61,7 +63,7 @@ export function setTraceIds(read: typeof traceIds): void {
 /**
  * One JSON object per line: `time`, `level`, `name`, `message`, the request's `requestId` (or
  * the job run's `runId`), with `telemetry` the active span's `traceId` and `spanId`, `error`
- * with its stack, and any other details.
+ * with its stack and causes, and any other details.
  */
 export function jsonLogger(
   write: (line: string, level: 'info' | 'warn' | 'error') => void = (line, level) =>

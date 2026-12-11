@@ -27,6 +27,7 @@ import { warnDeprecated } from '../deprecation.js'
 import { parseId } from '../document.js'
 import {
   EasyCMSError,
+  errorText,
   ForbiddenError,
   NotFoundError,
   PayloadTooLargeError,
@@ -428,7 +429,7 @@ async function applyOnResponse(
       })
       if (next instanceof Response) current = next
     } catch (error) {
-      cms.logger.error(`onResponse failed: ${(error as Error).message}`, { error })
+      cms.logger.error(`onResponse failed: ${errorText(error)}`, { error })
     }
   }
   return current
@@ -456,7 +457,7 @@ async function applyOnError(
       })
       if (replaced instanceof Response) return replaced
     } catch (failed) {
-      cms.logger.error(`onError failed: ${(failed as Error).message}`, { error: failed })
+      cms.logger.error(`onError failed: ${errorText(failed)}`, { error: failed })
     }
   }
   return undefined
@@ -2622,21 +2623,6 @@ function clearSessionCookies(ctx: Context) {
       ctx.headers.append('set-cookie', `${name}=; Path=/; Max-Age=0; Secure; SameSite=Lax`)
 }
 
-/**
- * An error's message followed by its causes': Drizzle's "Failed query: …" wraps the database's
- * own reason (a connection limit, a constraint) in `cause`.
- */
-function describeError(error: unknown): string {
-  const parts: string[] = []
-  let current: unknown = error
-  for (let depth = 0; current !== undefined && current !== null && depth < 5; depth++) {
-    const message = current instanceof Error ? current.message : String(current)
-    if (message && !parts.some((part) => part.includes(message))) parts.push(message)
-    current = current instanceof Error ? current.cause : undefined
-  }
-  return parts.join(' → ')
-}
-
 function errorResponse(
   cms: EasyCMS,
   error: unknown,
@@ -2659,7 +2645,9 @@ function errorResponse(
     if (error instanceof TooManyRequestsError && error.retryAfter !== undefined)
       headers.set('retry-after', String(error.retryAfter))
     if (error.status >= 500) {
-      cms.logger.error(`REST request failed: ${describeError(error)}`, { error })
+      cms.logger.error(`REST request failed: ${errorText(error, Number.POSITIVE_INFINITY)}`, {
+        error,
+      })
       if (production)
         return new Response(
           JSON.stringify({ errors: [{ message: 'Internal Server Error', code }] }),
@@ -2668,10 +2656,12 @@ function errorResponse(
     }
     return new Response(JSON.stringify({ errors }), { status: error.status, headers })
   }
-  cms.logger.error(`REST request failed: ${describeError(error)}`, { error })
+  cms.logger.error(`REST request failed: ${errorText(error, Number.POSITIVE_INFINITY)}`, { error })
   // Outside production the message helps; anything else thrown stays in the log.
   const message =
-    !production && error instanceof Error ? describeError(error) : 'Internal Server Error'
+    !production && error instanceof Error
+      ? errorText(error, Number.POSITIVE_INFINITY)
+      : 'Internal Server Error'
   const body = { errors: [{ message, code: 'INTERNAL_SERVER_ERROR' }] }
   return new Response(JSON.stringify(body), { status: 500, headers })
 }

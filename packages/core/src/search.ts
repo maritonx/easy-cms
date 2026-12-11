@@ -1,6 +1,6 @@
 import type { ID } from './access.js'
 import type { CollectionConfig } from './config.js'
-import { QueryError } from './errors.js'
+import { errorText, QueryError } from './errors.js'
 import { type Field, hasRows, rowFields } from './fields.js'
 import type { Logger } from './logger.js'
 import { blockFields, blockNodes, blockOf, hasBlocks } from './rich-text-blocks.js'
@@ -336,7 +336,7 @@ export class SearchIndex {
     this.building = this.reindex().then(
       () => undefined,
       (error) =>
-        this.logger.error(`Search: building the index failed: ${(error as Error).message}`, {
+        this.logger.error(`Search: building the index failed: ${errorText(error)}`, {
           error,
         }),
     )

@@ -77,7 +77,7 @@ describe('scheduled publishing that fails (#333)', () => {
     stop()
     const [job] = await jobs(cms)
     expect(job).toMatchObject({ state: 'failed' })
-    expect(String(job?.error)).toMatch(/^Failed query: .* — fetch failed ECONNRESET$/)
+    expect(String(job?.error)).toMatch(/^Failed query: .* → fetch failed ECONNRESET$/)
     await cms.destroy()
   }, 15_000)
 

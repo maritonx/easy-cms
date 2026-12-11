@@ -12,6 +12,7 @@ import { LOGIN_ATTEMPTS, SESSIONS, USERS } from '../builtins.js'
 import type { RawDocument } from '../database.js'
 import { hasEmail } from '../email-providers.js'
 import {
+  errorText,
   ForbiddenError,
   NotFoundError,
   QueryError,
@@ -206,7 +207,7 @@ export class Auth {
           data: { ...rest, passwordHash: await hashPassword(password) },
         })
         .catch((error: unknown) =>
-          this.cms.logger.warn(`Could not update a password hash: ${(error as Error).message}`),
+          this.cms.logger.warn(`Could not update a password hash: ${errorText(error)}`),
         )
     }
     await this.deleteExpiredSessions(user.id)

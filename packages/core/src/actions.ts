@@ -14,6 +14,7 @@ import { validateFields } from './document.js'
 import {
   ActionError,
   EasyCMSError,
+  errorText,
   ForbiddenError,
   NotFoundError,
   QueryError,
@@ -135,7 +136,7 @@ export async function documentActions(
       if (typeof why === 'string' && why) disabled[action.name] = why
     } catch (error) {
       // A failing `when` or `access` hides the button.
-      cms.logger.error(`Action ${collection}.${action.name}: ${(error as Error).message}`, {
+      cms.logger.error(`Action ${collection}.${action.name}: ${errorText(error)}`, {
         error,
       })
     }
@@ -215,7 +216,7 @@ export async function runOn(
       ...(context ? { context } : {}),
     })
     if (error instanceof ActionError || error instanceof EasyCMSError) throw error
-    cms.logger.error(`Action ${collection}.${action.name} on ${id}: ${(error as Error).message}`, {
+    cms.logger.error(`Action ${collection}.${action.name} on ${id}: ${errorText(error)}`, {
       error,
     })
     throw new EasyCMSError('The action failed: see the server log', 500)
@@ -290,7 +291,7 @@ export async function availableListActions(
       if (!(await listRefusal(cms, action, { user, cms, collection }, context))) out.push(action)
     } catch (error) {
       // A failing `when` or `access` hides the button.
-      cms.logger.error(`List action ${collection}.${action.name}: ${(error as Error).message}`, {
+      cms.logger.error(`List action ${collection}.${action.name}: ${errorText(error)}`, {
         error,
       })
     }
@@ -338,7 +339,7 @@ export async function runListAction(
       ...(context ? { context } : {}),
     })
     if (error instanceof ActionError || error instanceof EasyCMSError) throw error
-    cms.logger.error(`List action ${collection}.${action.name}: ${(error as Error).message}`, {
+    cms.logger.error(`List action ${collection}.${action.name}: ${errorText(error)}`, {
       error,
     })
     throw new EasyCMSError('The action failed: see the server log', 500)
