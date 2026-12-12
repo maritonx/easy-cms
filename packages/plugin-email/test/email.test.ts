@@ -291,6 +291,31 @@ describe('choosing a provider in the admin', () => {
     expect(hits.filter((h) => h.path === '/resend/emails')).toHaveLength(1)
   })
 
+  it('says why the test email failed when the provider can’t be reached, not only "fetch failed"', async () => {
+    const { call, connect } = await open()
+    const { body } = await connect('postmark', { serverToken: 'pm', from: 'hi@example.com' })
+    // A port nothing listens on: free a port the system gave out.
+    const closed = createServer()
+    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve))
+    const { port } = closed.address() as AddressInfo
+    await new Promise<void>((resolve) => closed.close(() => resolve()))
+    process.env.POSTMARK_API_URL = `http://127.0.0.1:${port}/postmark`
+    try {
+      const refused = await call('/admin/email/provider', 'PUT', {
+        integration: 'postmark',
+        connection: body.id,
+      })
+      expect(refused.status).toBe(400)
+      // The cause is kept: `fetch failed → connect ECONNREFUSED 127.0.0.1:…`.
+      expect(refused.body.errors[0].message).toMatch(
+        /wasn't sent, so nothing changed: fetch failed → .*ECONNREFUSED/,
+      )
+    } finally {
+      process.env.POSTMARK_API_URL = `${base}/postmark`
+    }
+    expect((await call('/admin/email')).body.providers.active).toBeNull()
+  })
+
   it('keeps the config’s email as the default, and goes back to it', async () => {
     const { cms, call, connect, code } = await open({ code: true })
     expect((await call('/admin/email')).body).toMatchObject({

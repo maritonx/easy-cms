@@ -58,7 +58,7 @@ curl -X POST https://example.com/api/cms/posts \
 |---|---|
 | `401 Invalid or expired API key` | The key is wrong, deleted, expired, or its owner is deactivated. |
 | `403 This API key may not create "posts"` | The key doesn't list that action. |
-| `403 Forbidden` | The key lists it, but the owner's access rules don't allow it. |
+| `403 You are not allowed to do this` | The key lists it, but the owner's access rules don't allow it. |
 
 ## What a key may do
 

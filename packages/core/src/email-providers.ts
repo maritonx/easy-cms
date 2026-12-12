@@ -11,7 +11,7 @@ import { EMAIL_LOG, EMAIL_SUPPRESSIONS } from './builtins.js'
 import type { Config } from './config.js'
 import { isEmail } from './document.js'
 import { addressOf, type EmailAdapter, type SuppressionReason } from './email.js'
-import { ForbiddenError, NotFoundError, QueryError, ValidationError } from './errors.js'
+import { errorText, ForbiddenError, NotFoundError, QueryError, ValidationError } from './errors.js'
 import type { Label } from './fields.js'
 import type {
   IntegrationConfig,
@@ -246,7 +246,7 @@ export class EmailProviders {
       throw new ValidationError('email', [
         {
           field: 'connection',
-          message: `The test email to ${to} wasn't sent, so nothing changed: ${(error as Error).message}`,
+          message: `The test email to ${to} wasn't sent, so nothing changed: ${errorText(error)}`,
         },
       ])
     }
