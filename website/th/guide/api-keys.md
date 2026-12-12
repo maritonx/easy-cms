@@ -54,7 +54,7 @@ curl -X POST https://example.com/api/cms/posts \
 |---|---|
 | `401 Invalid or expired API key` | key ผิด ถูกลบ หมดอายุ หรือเจ้าของถูกปิดใช้งาน |
 | `403 This API key may not create "posts"` | key ไม่ได้รับอนุญาตให้ทำสิ่งนั้น |
-| `403 Forbidden` | key อนุญาต แต่กฎสิทธิ์ของเจ้าของไม่อนุญาต |
+| `403 You are not allowed to do this` | key อนุญาต แต่กฎสิทธิ์ของเจ้าของไม่อนุญาต |
 
 ## key ทำอะไรได้บ้าง {#what-a-key-may-do}
 

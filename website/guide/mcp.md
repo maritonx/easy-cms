@@ -111,6 +111,7 @@ Tools are made for each collection and global, only for what the key allows:
 | `get_<collection>` | read | One document by id, relationships populated. |
 | `create_<collection>` | create | Create; the input schema comes from your fields. |
 | `update_<collection>` | update | Change the given fields. |
+| `transition_<collection>` | update | Collections with a `stateMachine`: move a document to another state with `transition` (one of its transitions, listed in the tool's description) and, if the transition has a form, `input`. The state field changes only this way, so `create_` and `update_` leave it out. |
 | `delete_<collection>` | delete | Delete. |
 | `publish_<collection>`, `unpublish_<collection>` | publish | Collections with drafts. |
 | `schedule_<collection>` | publish | Publish or unpublish later (collections with `schedule`). |

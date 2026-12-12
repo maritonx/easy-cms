@@ -106,6 +106,7 @@ tool ถูกสร้างตาม collection และ global และม�
 | `get_<collection>` | อ่าน | เอกสารเดียวตาม id พร้อม relationship |
 | `create_<collection>` | สร้าง | สร้างเอกสาร schema ของ input มาจาก field ของคุณ |
 | `update_<collection>` | แก้ไข | แก้ field ที่ส่งมา |
+| `transition_<collection>` | แก้ไข | collection ที่มี `stateMachine`: ย้ายเอกสารไปอีกสถานะด้วย `transition` (ชื่อ transition หนึ่งของมัน ซึ่งคำอธิบายของ tool แจกแจงไว้) และ `input` ถ้า transition นั้นมีฟอร์ม field สถานะเปลี่ยนได้ทางนี้ทางเดียว `create_` และ `update_` จึงไม่มี field นี้ |
 | `delete_<collection>` | ลบ | ลบเอกสาร |
 | `publish_<collection>`, `unpublish_<collection>` | เผยแพร่ | collection ที่มี drafts |
 | `schedule_<collection>` | เผยแพร่ | เผยแพร่หรือยกเลิกภายหลัง (collection ที่มี `schedule`) |
