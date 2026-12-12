@@ -1,0 +1,46 @@
+name: Screenshots
+
+# `pnpm docs:screenshots` (e2e/screenshots.ts) walks the admin through every page the docs show.
+# Only people updating the docs ran it, so it broke without anyone noticing, from 1.48.0 until
+# 1.64.3: the realtime stream on posts never let the network go idle, and Thai labels changed.
+# It runs here every week and on pull requests that change it; a step that no longer finds its
+# page fails the run. The images are kept as an artifact for a look, not committed.
+on:
+  schedule:
+    - cron: '0 21 * * 0' # Monday 04:00 in Bangkok
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - e2e/screenshots.ts
+      - e2e/ai-mock.ts
+      - .github/workflows/screenshots.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: screenshots-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shots:
+    if: github.repository == 'maritonx/easy-cms'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter="./packages/*"
+      - run: pnpm --filter easy-cms-e2e exec playwright install --with-deps chromium
+      - run: pnpm docs:screenshots
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: screenshots
+          path: website/public/screenshots
+          retention-days: 14

@@ -61,7 +61,8 @@ pnpm lint         # Biome
   both this site and [the website](https://easycms.dev) read; the website builds its docs from the
   commit of the latest npm release.
 - **Screenshots:** after admin changes, `pnpm docs:screenshots` retakes the docs' screenshots
-  (English and Thai, light and dark).
+  (English and Thai, light and dark). The Screenshots workflow runs it every week and on pull
+  requests that change it, so a page it can no longer find fails there first.
 
 ## Pull requests
 

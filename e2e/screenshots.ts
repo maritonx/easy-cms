@@ -2,7 +2,7 @@
 // Starts the Nuxt example on a temporary database, adds sample content in Thai and English,
 // and saves every shot in both languages and both themes to website/public/screenshots.
 // The AI shots come from the Next.js example (it has the AI plugin) with the mock Anthropic API.
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -51,6 +51,10 @@ async function main() {
   mkdirSync(OUT, { recursive: true })
   // A sign-in provider, for the single sign-on pages.
   oidc = await startMockProvider()
+  // The example's own admin components (admin.modules), as its `dev` script builds them first:
+  // without them the edit page shows "Component <example-excerpt-tools> is not available".
+  execFileSync('pnpm', ['exec', 'nuxi', 'prepare'], { cwd: EXAMPLE, stdio: 'inherit' })
+  buildAdmin(EXAMPLE)
   server = spawn('pnpm', ['exec', 'nuxi', 'dev', '--port', String(PORT)], {
     cwd: EXAMPLE,
     stdio: 'ignore',
@@ -59,6 +63,8 @@ async function main() {
       EASY_CMS_SECRET: SECRET,
       DATABASE_URL: `file:${join(scratch, 'shots.db')}`,
       NUXT_TELEMETRY_DISABLED: '1',
+      // The example's consent banner would cover the bottom of every page (as in e2e).
+      CONSENT_BANNER: 'off',
       OIDC_ISSUER: oidc.url,
       OIDC_NAME: 'Company SSO',
       OIDC_CLIENT_ID: oidc.clientId,
@@ -102,9 +108,8 @@ async function main() {
         await shot('seo')
         await page.getByRole('tab', { name: t.contentTab }).click()
 
-        // ⌘K: search and commands.
-        await page.waitForLoadState('networkidle')
-        // The menu's search button, named like the palette it opens.
+        // ⌘K: search and commands, from the menu's search button, named like the palette it opens.
+        // Not "until the network is idle": posts are realtime, so the edit page keeps a stream open.
         await page.getByRole('button', { name: t.palette, exact: true }).click()
         await page.getByRole('combobox', { name: t.palette }).fill(t.paletteQuery)
         await page.getByRole('option').nth(1).waitFor()
@@ -144,7 +149,12 @@ async function main() {
         await page.locator('.preview table').waitFor()
         await shot('media-preview')
         await page.goto(`${ORIGIN}/admin/collections/media`)
-        await page.getByRole('button', { name: t.brandActions }).click()
+        // Found by the folder's name, not the button's label, which the admin's wording can change.
+        await page
+          .locator('.folder')
+          .filter({ has: page.locator('.folder-name', { hasText: /^แบรนด์$/ }) })
+          .locator('[aria-haspopup="menu"]')
+          .click()
         await page.getByRole('menuitem', { name: t.whoCanUse }).click()
         await page.locator('.levels select').first().waitFor()
         await shot('media-folder-permissions')
@@ -180,7 +190,12 @@ async function main() {
 
         // Nested pages: the tree with About open, and a page's side panel.
         await page.goto(`${ORIGIN}/admin/collections/pages`)
-        await page.getByRole('button', { name: t.expandAbout }).click()
+        // About's row, by its title (lists show the default language, Thai), then its toggle.
+        await page
+          .getByRole('row')
+          .filter({ has: page.getByRole('link', { name: 'เกี่ยวกับเรา', exact: true }) })
+          .locator('.tree-toggle')
+          .click()
         await page.getByRole('link', { name: t.team, exact: true }).waitFor()
         await shot('nested-docs')
         await page.goto(`${ORIGIN}/admin/collections/pages/${ids.team}`)
@@ -195,11 +210,10 @@ async function main() {
         await shot('reset-password')
 
         await page.goto(`${ORIGIN}/admin/collections/api-keys/new`)
-        await page.waitForLoadState('networkidle')
+        // The form is ready once the permissions are listed.
+        await page.getByRole('checkbox').first().waitFor()
         await page.getByRole('textbox').first().fill(t.keyName)
         // Posts: read, create and update; media: read and create.
-        const boxes = page.getByRole('checkbox')
-        await boxes.first().waitFor()
         for (const name of t.keyChecks)
           await page.getByRole('checkbox', { name, exact: true }).check()
         await shot('api-keys')
@@ -252,11 +266,20 @@ async function newContext(browser: Browser, locale: 'en' | 'th', theme: 'light' 
     },
     [locale, theme],
   )
+  // A component the admin can't find shows a notice in its place (PluginElement.vue).
+  context.on('console', (message) => {
+    if (message.type() === 'error' && message.text().includes('no admin module defines'))
+      broken.add(message.text())
+  })
   return context
 }
 
+/** Errors that would show in a shot; any of them stops the run rather than saving it. */
+const broken = new Set<string>()
+
 async function save(page: Page, file: string) {
   await page.waitForTimeout(400)
+  if (broken.size) throw new Error(`${file}: ${[...broken].join('; ')}`)
   const png = await page.screenshot()
   await sharp(png)
     .webp({ quality: 80 })
@@ -269,6 +292,7 @@ async function save(page: Page, file: string) {
  * mock API, and a post's SEO title and description written by AI, in the form for review.
  */
 async function aiShots(browser: Browser) {
+  buildAdmin(NEXT_EXAMPLE)
   aiMock = spawn('node', ['ai-mock.ts', new URL(AI_MOCK).port], {
     cwd: fileURLToPath(new URL('.', import.meta.url)),
     stdio: 'ignore',
@@ -344,12 +368,16 @@ async function aiShots(browser: Browser) {
 
       // Every category, the AI provider connected.
       await page.goto(`${NEXT_ORIGIN}/admin/integrations`)
-      await page.waitForLoadState('networkidle')
+      // Loaded once Anthropic shows as connected, the AI row names it and the menu has its counts.
+      await page.locator('.row', { hasText: 'Anthropic (Claude)' }).locator('.status-ok').waitFor()
+      await page.locator('.row .desc', { hasText: 'Anthropic (Claude)' }).waitFor()
+      await page.locator('.nav-count').first().waitFor()
       await shot('integrations')
 
       // The SEO title and description written by AI, in the form for review with Undo beside.
       await page.goto(`${NEXT_ORIGIN}/admin/collections/posts/${post.id}`)
-      await page.waitForLoadState('networkidle')
+      // The editor, not "until the network is idle": the realtime stream stays open.
+      await page.locator('.rte-content').waitFor()
       await page.getByRole('tab', { name: 'SEO' }).click()
       await page.getByRole('button', { name: write }).click()
       await page
@@ -384,10 +412,8 @@ const EN = {
   // Lists show the default language (Thai).
   gallery: 'Gallery',
   inviteTitle: 'Set your password',
-  expandAbout: 'Show pages under เกี่ยวกับเรา',
   team: 'ทีมงาน',
   trail: 'Where this page sits',
-  brandActions: 'Actions for แบรนด์',
   whoCanUse: 'Who can use it',
 }
 const TH = {
@@ -403,10 +429,8 @@ const TH = {
   keyChecks: ['บทความ: อ่าน', 'บทความ: สร้าง', 'บทความ: แก้ไข', 'คลังสื่อ: อ่าน', 'คลังสื่อ: อัปโหลด'],
   gallery: 'แกลเลอรี',
   inviteTitle: 'ตั้งรหัสผ่านของคุณ',
-  expandAbout: 'แสดงหน้าย่อยของ เกี่ยวกับเรา',
   team: 'ทีมงาน',
   trail: 'ตำแหน่งของหน้านี้',
-  brandActions: 'การจัดการ แบรนด์',
   whoCanUse: 'ใครใช้ได้บ้าง',
 }
 
@@ -416,6 +440,11 @@ async function login(page: Page, origin = ORIGIN) {
   await page.locator('input[type="password"]').fill(ADMIN.password)
   await page.locator('button[type="submit"]').click()
   await page.waitForURL(`${origin}/admin/`)
+}
+
+/** `easy-cms build:admin` in an example: its admin.modules, which `nuxi dev` and `next dev` skip. */
+function buildAdmin(cwd: string) {
+  execFileSync('pnpm', ['exec', 'easy-cms', 'build:admin'], { cwd, stdio: 'inherit' })
 }
 
 async function waitFor(url: string) {
