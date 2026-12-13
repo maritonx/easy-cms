@@ -171,7 +171,8 @@ Easy CMS สร้างและแก้ไขเฉพาะตาราง�
 
 - **หน้าเว็บและการดึงตาม id/slug เร็ว** frontend ส่วนใหญ่ดึงตาม id หรือ slug และแสดงรายการหน้าแรกๆ
 - **หน้าลึกๆ ใช้เวลามากขึ้น** ตามระยะ เพราะฐานข้อมูลต้องข้ามแถวก่อนหน้า ให้แบ่งหน้า archive ตามวันที่
-  (`where[publishedAt][lt]=…`) แทนการไปหน้าที่ 5,000
+  (`where[publishedAt][lt]=…`) หรือด้วย `cursor` แทนการไปหน้าที่ 5,000 ดูทุกทางเลือกได้ที่
+  [ประสิทธิภาพ](./escape-hatches#performance)
 - **`like` อ่านทุกแถว** ยกเว้น field ที่ตั้ง `index: 'trigram'` บน Postgres (ดูข้างล่าง) ถ้าต้องการค้นหาทั้งเว็บ ให้ใช้บริการค้นหา
   (Meilisearch, Algolia, Typesense) ที่อัปเดตผ่าน [webhooks](./webhooks)
 - **การค้นในบล็อก** อ่าน JSON ของทุกเอกสาร บน Postgres ตัวดำเนินการ `equals` และ `in` ใช้ JSON containment
@@ -205,7 +206,8 @@ runner แต่ละเครื่องไม่เท่ากัน reques
 - **การหาตาม id/slug หน้าแรก และ cursor ยังเร็ว** ที่ขนาดนี้ ส่วน `304` ของเอกสารที่ไม่เปลี่ยน
   ([`httpCache`](./deployment#http-caching)) ประหยัดการส่งข้อมูล ไม่ได้ลดงาน เพราะ Easy CMS ยังต้องอ่านเอกสารนั้น
 - **หน้าลึกแบบระบุเลขหน้าคือส่วนที่แพง** ไม่นับยอดรวมก็ช้าเท่ากัน แปลว่าเวลาหมดไปกับการข้ามแถว ไม่ใช่การนับ ใช้ `cursor`
-  กับหน้า archive และ feed และตั้ง `maxPage` ไม่ให้ API client ไปหน้าลึก
+  กับหน้า archive และ feed และตั้ง `maxPage` ไม่ให้ API client ไปหน้าลึก ถ้ายังต้องใช้เลขหน้าอยู่
+  ให้[เลือก id ของหน้าก่อน](./escape-hatches#deep-pages)
 - **กรองด้วย relationship นับจาก index ได้** ใน collection ที่มี drafts field ที่มี index (relationship, upload, `index: true`)
   จะได้ index คู่กับ `status` ซึ่ง read สาธารณะใช้กรอง การนับยอดรวมจึงอ่านแค่ index บน Postgres ยังได้สถิติของคู่นี้ด้วย
   ค่าที่เอกสารเป็น draft ทั้งหมด (เช่น author ที่ยังไม่เคย publish) จึงรู้ทันทีว่าไม่มีผล ไม่ต้องอ่านทั้ง index ก่อน

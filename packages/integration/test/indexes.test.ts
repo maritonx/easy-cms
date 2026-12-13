@@ -56,6 +56,56 @@ describe('indexes in collections with drafts (#257)', () => {
     await cms.destroy()
   })
 
+  it('index a stored computed field the same way: the recipe for queries inside blocks (#509)', async () => {
+    const pages = defineConfig({
+      secret: SECRET,
+      db: db(),
+      collections: [
+        {
+          slug: 'pages',
+          drafts: true,
+          fields: [
+            {
+              name: 'layout',
+              type: 'blocks',
+              blocks: [{ slug: 'hero', fields: [{ name: 'heading', type: 'text' }] }],
+            },
+            {
+              name: 'hasHero',
+              type: 'boolean',
+              index: true,
+              computed: {
+                mode: 'stored',
+                deps: ['layout'],
+                compute: ({ data }) =>
+                  Array.isArray(data.layout) &&
+                  data.layout.some((b: { blockType?: string }) => b.blockType === 'hero'),
+              },
+            },
+          ],
+        },
+      ],
+    })
+    const cms = await open(pages)
+    expect((await indexes(cms.cwd, 'pages')).has_hero_status_idx).toEqual(['has_hero', 'status'])
+    if (!SQLITE) {
+      const stats = await rawQuery(
+        cms.cwd,
+        `select s.stxname as name from pg_statistic_ext s join pg_class t on t.oid = s.stxrelid where t.relname = '${table(cms.cwd, 'pages')}'`,
+      )
+      expect(stats.map((r) => String(r.name).replace(`${table(cms.cwd, 'pages')}_`, ''))).toEqual([
+        'has_hero_status_stats',
+      ])
+    }
+    await cms.create('pages', {
+      layout: [{ blockType: 'hero', heading: 'Hi' }],
+      status: 'published',
+    })
+    await cms.create('pages', { layout: [], status: 'published' })
+    expect((await cms.find('pages', { where: { hasHero: { equals: true } } })).totalDocs).toBe(1)
+    await cms.destroy()
+  })
+
   it.runIf(!SQLITE)(
     'adds statistics on each field and status, in migrations and push',
     async () => {

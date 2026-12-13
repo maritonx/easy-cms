@@ -1,8 +1,8 @@
 # Escape hatches {#escape-hatches}
 
 ::: info หน้านี้สอนอะไร
-ทุกจุดที่โค้ด TypeScript ของคุณเข้ามาทำแทน Easy CMS ได้: route, hook, event, job, คำสั่ง, ตาราง และหน้าจอใน admin
-และจุดไหนบ้างที่ข้ามกฎสิทธิ์
+ทุกจุดที่โค้ด TypeScript ของคุณเข้ามาทำแทน Easy CMS ได้: route, hook, event, job, คำสั่ง, ตาราง, หน้าจอใน admin
+และหน้าลึกๆ บน collection ขนาดใหญ่ รวมถึงจุดไหนบ้างที่ข้ามกฎสิทธิ์
 
 **ควรอ่านก่อน:** [การตั้งค่า](./configuration), [สิทธิ์การเข้าถึง](./access-control)
 :::
@@ -48,6 +48,59 @@ Easy CMS สร้างและแก้เฉพาะตารางที�
 - **ตารางที่ใช้แค่ในโค้ดของคุณ:** สร้างใน migration ของคุณเอง (`easy-cms migrate:create <name> --empty`)
   จะได้สร้างพร้อมตารางอื่นทุกที่ที่ deploy แล้ว query ด้วย `` cms.sql`…` `` (หรือ client ของคุณเอง)
   Easy CMS ไม่ใส่กฎสิทธิ์หรือ hook ให้ตารางที่ไม่ใช่ collection
+
+## ประสิทธิภาพ {#performance}
+
+list ที่ช้าบน collection ขนาดใหญ่ส่วนใหญ่มีทางออกที่ไม่ต้องเขียนโค้ดเอง
+
+| ช้าเพราะ | ใช้ | |
+|---|---|---|
+| หน้า archive, feed และการ export ไล่หน้าลึกตามเลขหน้า | `cursor` แทน `page` ทุกหน้าเร็วเท่าหน้าแรก | [ผลของ find](./local-api#find-results) |
+| ทุก list นับเอกสารที่ตรงทั้งหมด เพื่อยอดรวมที่ไม่มีใครดู | `count: false` (REST `?count=false`) | [ผลของ find](./local-api#find-results) |
+| API client ขอหน้าที่ 5,000 | `maxPage` | [ตัวเลือกของ config](/th/reference/config#top-level) |
+| กรองด้วยค่าในบล็อก | computed field แบบ stored ที่มี `index: true` | [ค้นในบล็อก](./fields#queries-inside-blocks-on-large-collections) |
+
+request แต่ละแบบใช้เวลาเท่าไรที่ 1,000,000 บทความ ดูได้ที่[ฐานข้อมูล](./databases#performance)
+
+### หน้าลึกแบบระบุเลขหน้า: เลือก id ก่อน {#deep-pages}
+
+ถ้ายังต้องใช้เลขหน้าลึกๆ บน collection ขนาดใหญ่ เช่น รายงาน หรือ list ในแอปของคุณเอง ฐานข้อมูลต้องอ่านและข้ามทุกเอกสาร
+ก่อนหน้านั้น ให้เลือก id ของหน้าจาก index ก่อนด้วย SQL แล้วค่อยอ่านเอกสารเหล่านั้นด้วย `find`
+
+1. ใน migration ของคุณเอง (`easy-cms migrate:create deep-pages --empty`) เพิ่ม index ที่เรียงตามลำดับของ list
+   ปิดท้ายด้วย `id` เฉพาะเอกสารที่ list แสดง
+
+   ```sql
+   CREATE INDEX ecms_posts_published_at_id_idx
+     ON ecms_posts (published_at DESC, id DESC)
+     WHERE status = 'published';
+   ```
+
+2. อ่านหนึ่งหน้า
+
+   ```ts
+   const limit = 20
+   const rows = await cms.sql<{ id: number }>`
+     SELECT id FROM ecms_posts
+     WHERE status = 'published'
+     ORDER BY published_at DESC, id DESC
+     LIMIT ${limit} OFFSET ${(page - 1) * limit}`
+   const { docs } = await cms.find('posts', {
+     where: { id: { in: rows.map((row) => row.id) } },
+     sort: '-publishedAt',
+     limit,
+   })
+   ```
+
+การข้ามเอกสารก่อนหน้าจึงเกิดใน index ซึ่งเก็บแค่วันที่กับ id และอ่านเอกสารเต็มเฉพาะของหน้านั้น พร้อม relationship, locale และ
+hook แบบที่ `find` ให้ SQL ชุดเดียวกันใช้ได้ทั้ง SQLite และ Postgres ถ้าไม่มี index อาจไม่เร็วกว่า `find({ page })` เลย
+ส่วนจำนวนหน้าใช้ `await cms.count('posts')`
+
+- **SQL ต้องบอกสิ่งเดียวกับที่ `find` ทำ** `ORDER BY` คือ sort ของ list ตามด้วย `id DESC` ซึ่ง `find` ใช้เรียงเอกสารที่ค่าเท่ากัน
+  และ `WHERE` ต้องมีทุกเงื่อนไขของ list: `status = 'published'` ใน collection ที่มี drafts และตัวกรองของ list เอง
+- **`cms.sql` ข้ามกฎสิทธิ์** ใช้วิธีนี้กับ list ที่ทุกคนอ่านได้ เช่น บทความที่ publish แล้ว หรือกับโค้ดของคุณในฐานะระบบ
+  ถ้าเป็นการอ่านแทนผู้ใช้ที่มีกฎ read เป็น where query SQL จะเลือก id ที่เขาอ่านไม่ได้มาด้วย `find` ด้วย user ของเขาจะตัดออก
+  และหน้าจะได้เอกสารไม่ครบ ให้เขียนเงื่อนไขของเขาลงใน SQL หรือใช้ `cursor`
 
 ## ในหน้า admin {#in-the-admin}
 

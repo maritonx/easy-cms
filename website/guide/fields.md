@@ -202,37 +202,43 @@ so they suit filters more than large, hot lists.
 #### Queries inside blocks on large collections
 
 Postgres has to read the JSON of every document to find a block. On a large collection, copy
-what you filter by to a field of its own, which an index can find. A hook sets it on every save:
+what you filter by to a field of its own, which an index can find. A
+[stored computed field](./computed-fields) works it out on every save:
 
 ```ts
 {
   slug: 'posts',
   drafts: true,
-  hooks: {
-    beforeChange: [
-      ({ data }) => ({
-        ...data,
-        hasHero: Array.isArray(data.layout) && data.layout.some((b) => b.blockType === 'hero'),
-      }),
-    ],
-  },
   fields: [
     // ...
-    { name: 'hasHero', type: 'boolean', index: true },
+    {
+      name: 'hasHero',
+      type: 'boolean',
+      index: true,
+      computed: {
+        mode: 'stored',
+        deps: ['layout'],
+        compute: ({ data }) =>
+          Array.isArray(data.layout) && data.layout.some((b) => b.blockType === 'hero'),
+      },
+    },
   ],
 }
 ```
 
 Then filter by `where: { hasHero: { equals: true } }`. At 1,000,000 posts on Postgres, counting
-them went from 1.2 s to 2 ms. In the migration that adds the field (`easy-cms migrate:create`),
-fill it for the documents saved before. When hardly any of them are published, Postgres may
-still guess there are many and look through the whole list for them; statistics on the two
-columns tell it otherwise, and the same query takes under a millisecond:
+them went from 1.2 s to 2 ms. After the migration that adds the field (`easy-cms migrate:create`,
+then `migrate`), work it out for the documents saved before:
+[`easy-cms recompute posts`](./computed-fields#recompute).
 
-```sql
-UPDATE ecms_posts SET has_hero = layout @> '[{"blockType":"hero"}]';
-CREATE STATISTICS ecms_posts_has_hero_status (mcv) ON has_hero, status FROM ecms_posts;
-```
+In a collection with drafts, the field is indexed together with `status`, and on Postgres it gets
+statistics on the two columns, as every indexed field does. When hardly any posts with a hero are
+published, Postgres then knows, instead of guessing there are many and looking through the whole
+list for them, and the query takes under a millisecond. You write no SQL for either.
+
+Easy CMS puts no index on the blocks themselves. At 1,000,000 posts a GIN index on their JSON took
+about 280 MB, helped counting a little and didn't help reading a page; a field of its own is
+small and helps both.
 
 ### ui
 
