@@ -2,7 +2,8 @@
 
 ::: info What you'll learn
 Every place where your own TypeScript takes over from Easy CMS: routes, hooks, events, jobs,
-commands, tables and admin screens, and which of them go around access rules.
+commands, tables and admin screens, deep pages on large collections, and which of them go around
+access rules.
 
 **Before this page:** [Configuration](./configuration), [Access control](./access-control).
 :::
@@ -52,6 +53,63 @@ live in the same database. See [Sharing a database with your app](./databases#sh
   (`easy-cms migrate:create <name> --empty`), so they are made with the rest wherever you deploy,
   and query them with `` cms.sql`…` `` (or your own client). Easy CMS adds no access rules or hooks to tables that are
   not collections.
+
+## Performance
+
+Most slow lists on a large collection have a way out that needs no code of your own:
+
+| Slow because | Use | |
+|---|---|---|
+| Archives, feeds and exports go deep by page number | `cursor` instead of `page`: each page as fast as the first | [Find results](./local-api#find-results) |
+| Every list counts all its matches, for totals nobody shows | `count: false` (REST `?count=false`) | [Find results](./local-api#find-results) |
+| API clients ask for page 5,000 | `maxPage` | [Configuration reference](/reference/config#top-level) |
+| A filter on a value inside blocks | A stored computed field with `index: true` | [Queries inside blocks](./fields#queries-inside-blocks-on-large-collections) |
+
+What each kind of request costs at 1,000,000 posts is in [Databases](./databases#performance).
+
+### Deep pages by number: ids first {#deep-pages}
+
+Where you need page numbers deep in a large collection anyway, such as a report or a list in an
+app of your own, the database reads and steps over every document before the page. Pick the
+page's ids from an index first, in SQL, and then read those documents with `find`:
+
+1. In a migration of your own (`easy-cms migrate:create deep-pages --empty`), add an index in the
+   list's order, with `id` last, for the documents the list shows:
+
+   ```sql
+   CREATE INDEX ecms_posts_published_at_id_idx
+     ON ecms_posts (published_at DESC, id DESC)
+     WHERE status = 'published';
+   ```
+
+2. Read a page:
+
+   ```ts
+   const limit = 20
+   const rows = await cms.sql<{ id: number }>`
+     SELECT id FROM ecms_posts
+     WHERE status = 'published'
+     ORDER BY published_at DESC, id DESC
+     LIMIT ${limit} OFFSET ${(page - 1) * limit}`
+   const { docs } = await cms.find('posts', {
+     where: { id: { in: rows.map((row) => row.id) } },
+     sort: '-publishedAt',
+     limit,
+   })
+   ```
+
+Stepping over the documents before the page then happens in the index, which holds only the date
+and the id, and only the documents of the page are read whole, with their relationships, locales
+and hooks as `find` gives them. The same SQL runs on SQLite and Postgres. Without the index it can
+be no faster than `find({ page })`. For the number of pages, `await cms.count('posts')`.
+
+- **The SQL says what `find` would.** `ORDER BY` is the list's sort followed by `id DESC`, which
+  `find` uses for documents that tie, and `WHERE` has every condition of the list: `status =
+  'published'` in a collection with drafts, and the list's own filters.
+- **`cms.sql` goes around access rules.** Use this for lists everyone may read, such as published
+  posts, or for your code as the system. For someone whose read rule is a where query, the SQL
+  would pick ids they may not read, `find` with their user would leave those out, and the page
+  would come back short. Write their conditions into the SQL, or use `cursor`.
 
 ## In the admin
 

@@ -197,36 +197,39 @@ await cms.find('pages', { where: { 'layout.content.blockType': { equals: 'quote'
 #### ค้นในบล็อกบน collection ขนาดใหญ่ {#queries-inside-blocks-on-large-collections}
 
 Postgres ต้องอ่าน JSON ของทุกเอกสารเพื่อหาบล็อก บน collection ขนาดใหญ่ให้คัดค่าที่ใช้กรองออกมาเป็น field ของตัวเอง
-ซึ่ง index หาได้ แล้วใช้ hook ตั้งค่าทุกครั้งที่บันทึก
+ซึ่ง index หาได้ โดยใช้ [computed field แบบ stored](./computed-fields) ให้คำนวณค่าทุกครั้งที่บันทึก
 
 ```ts
 {
   slug: 'posts',
   drafts: true,
-  hooks: {
-    beforeChange: [
-      ({ data }) => ({
-        ...data,
-        hasHero: Array.isArray(data.layout) && data.layout.some((b) => b.blockType === 'hero'),
-      }),
-    ],
-  },
   fields: [
     // ...
-    { name: 'hasHero', type: 'boolean', index: true },
+    {
+      name: 'hasHero',
+      type: 'boolean',
+      index: true,
+      computed: {
+        mode: 'stored',
+        deps: ['layout'],
+        compute: ({ data }) =>
+          Array.isArray(data.layout) && data.layout.some((b) => b.blockType === 'hero'),
+      },
+    },
   ],
 }
 ```
 
 จากนั้นกรองด้วย `where: { hasHero: { equals: true } }` ที่ 1,000,000 บทความบน Postgres การนับลดจาก 1.2 s เหลือ 2 ms
-ใน migration ที่เพิ่ม field นี้ (`easy-cms migrate:create`) ให้เติมค่าของเอกสารที่บันทึกไว้ก่อน ถ้าเอกสารที่ตรงแทบไม่มีอันไหน
-publish เลย Postgres อาจยังเดาว่ามีเยอะและไล่หาทั้งรายการ สถิติของสองคอลัมน์นี้ช่วยให้มันรู้ และ query เดียวกันใช้เวลาไม่ถึง
-1 มิลลิวินาที
+หลัง migration ที่เพิ่ม field นี้ (`easy-cms migrate:create` แล้ว `migrate`) ให้คำนวณค่าของเอกสารที่บันทึกไว้ก่อนด้วย
+[`easy-cms recompute posts`](./computed-fields#recompute)
 
-```sql
-UPDATE ecms_posts SET has_hero = layout @> '[{"blockType":"hero"}]';
-CREATE STATISTICS ecms_posts_has_hero_status (mcv) ON has_hero, status FROM ecms_posts;
-```
+ใน collection ที่มี drafts field นี้ได้ index คู่กับ `status` และบน Postgres ได้สถิติของสองคอลัมน์นี้ด้วย เหมือน field ที่มี index
+ทุกตัว ถ้าบทความที่มี hero แทบไม่มีอันไหน publish เลย Postgres จะรู้ แทนที่จะเดาว่ามีเยอะแล้วไล่หาทั้งรายการ query จึงใช้เวลาไม่ถึง
+1 มิลลิวินาที ทั้งสองอย่างไม่ต้องเขียน SQL เอง
+
+Easy CMS ไม่ใส่ index ให้ตัวบล็อกเอง ที่ 1,000,000 บทความ GIN index บน JSON ของบล็อกใหญ่ราว 280 MB ช่วยการนับได้บ้าง
+แต่ไม่ช่วยการดึงหน้า ส่วน field ของตัวเองเล็กและช่วยได้ทั้งสองอย่าง
 
 ### ui {#ui}
 

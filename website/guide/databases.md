@@ -184,7 +184,8 @@ What that means for your site:
 
 - **Pages and lookups are fast.** Frontends read by id or slug, and list the first pages.
 - **Deep pages cost more** the further in they are: the database skips the rows before them.
-  Paginate archives by date (`where[publishedAt][lt]=…`) rather than to page 5,000.
+  Paginate archives by date (`where[publishedAt][lt]=…`) or by `cursor` rather than to page 5,000:
+  see [Performance](./escape-hatches#performance) for every way out.
 - **`like` reads every row**, unless the field has `index: 'trigram'` on Postgres (below). For
   a full site search, use a search service (Meilisearch, Algolia, Typesense) fed by
   [webhooks](./webhooks).
@@ -223,7 +224,8 @@ faster or slower from one run to the next, so compare numbers from the same run.
   ([`httpCache`](./deployment#http-caching)) saves the transfer, not the work: Easy CMS still reads it.
 - **Deep pages by number are the cost.** Without totals they are just as slow, so the time goes to
   skipping rows, not to counting them. Use `cursor` for archives and feeds, and `maxPage` to keep
-  API clients from paging deep.
+  API clients from paging deep. Where you need page numbers anyway,
+  [pick the page's ids first](./escape-hatches#deep-pages).
 - **Filters on relationships count from the index.** In a collection with drafts, indexed fields
   (relationships, uploads, `index: true`) are indexed together with `status`, which public reads
   filter on, so their totals read only the index. On Postgres they also get statistics on the
