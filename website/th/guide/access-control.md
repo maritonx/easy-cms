@@ -36,6 +36,13 @@ collection มี `read`, `create`, `update`, `delete` ส่วน global ม�
 การแก้ไขหรือลบเอกสารที่ผู้ใช้ไม่มีสิทธิ์แม้แต่อ่านจะตอบ `404` เหมือน id ที่ไม่มีอยู่ id จึงไม่บอกว่ามีเอกสารอะไรบ้าง
 ส่วนเอกสารที่อ่านได้แต่แก้ไม่ได้จะตอบ `403`
 
+where query ของ `update` ตรวจกับเอกสารตามที่เก็บอยู่ก่อนแก้ จึงบอกว่าผู้ใช้แก้เอกสารไหนได้ แต่ไม่ได้บอกว่าแก้เป็นค่าอะไรได้
+คนที่แก้ออร์เดอร์ของสาขาตัวเองได้ก็ตั้ง `branch` เป็นสาขาอื่นได้ ให้คุมค่าด้วย [hook](./hooks) `beforeValidate`
+ตาม[สูตรข้างล่าง](#branch-staff)
+
+ทุกค่าใน where query ต้องมีค่า `{ branch: { equals: undefined } }` ทำให้ query ล้มด้วย error กฎที่สร้างจากข้อมูลของผู้ใช้
+เช่น `user.branch` ควรคืน `false` ให้ผู้ใช้ที่ไม่มีค่านั้น
+
 **หากไม่ได้กำหนดกฎ จะอนุญาตเฉพาะผู้ใช้ระบบจัดการที่เข้าสู่ระบบแล้วเท่านั้น** (`isStaff`) [สมาชิกของเว็บ](./members)
 เช่น ลูกค้า ไม่นับ เนื้อหาสาธารณะต้องตั้งให้เป็นสาธารณะอย่างตั้งใจ เช่น `read: () => true` และให้สมาชิกเข้าถึงได้ด้วย `isSignedIn`
 
@@ -52,6 +59,67 @@ read: ({ user }) => (user ? true : { status: { equals: 'published' } }),
 // Authors edit their own posts.
 update: ({ user }) => (user?.role === 'admin' ? true : user ? { author: { equals: user.id } } : false),
 ```
+
+### พนักงานสาขาเห็นเฉพาะออร์เดอร์ของสาขาตัวเองที่ต่ำกว่า 50,000 {#branch-staff}
+
+ผู้ใช้ระบบจัดการแต่ละคนสังกัดสาขาหนึ่ง พนักงานเห็น แก้ และลบได้เฉพาะออร์เดอร์ของสาขาตัวเองที่ยอดต่ำกว่า 50,000
+ส่วนออร์เดอร์ที่ใหญ่กว่านั้นเป็นของสำนักงานใหญ่ ซึ่ง admin เห็นทั้งหมด
+
+```ts
+import { type AccessArgs, ValidationError } from '@easy-cms/core'
+
+const LIMIT = 50_000
+
+const ownBranch = ({ user }: AccessArgs) => {
+  if (user?.role === 'admin') return true
+  if (!user?.branch) return false
+  return { and: [{ branch: { equals: user.branch } }, { amount: { lt: LIMIT } }] }
+}
+
+collections: [
+  { slug: 'branches', fields: [{ name: 'name', type: 'text' }] },
+  { slug: 'users', fields: [{ name: 'branch', type: 'relationship', to: 'branches' }] },
+  {
+    slug: 'orders',
+    access: {
+      read: ownBranch,
+      update: ownBranch,
+      delete: ownBranch,
+      create: ({ user }) => user?.role === 'admin' || Boolean(user?.branch),
+    },
+    hooks: {
+      beforeValidate: [
+        ({ data, user, slug }) => {
+          // Admins, and your own code without a user, save as they like.
+          if (!user || user.role === 'admin') return data
+          if (typeof data.amount === 'number' && data.amount >= LIMIT)
+            throw new ValidationError(slug, [
+              { field: 'amount', message: 'Orders of 50,000 or more go to head office' },
+            ])
+          return { ...data, branch: user.branch }
+        },
+      ],
+    },
+    fields: [
+      { name: 'number', type: 'text', required: true },
+      { name: 'branch', type: 'relationship', to: 'branches', required: true },
+      { name: 'amount', type: 'number', required: true, index: true },
+    ],
+  },
+]
+```
+
+- **ฐานข้อมูลเป็นคนกรอง** กฎ `read` กลายเป็นส่วนหนึ่งของ query ทั้ง `totalDocs`, `totalPages`, `count` และ list กับยอดรวม
+  ในระบบจัดการจึงนับเฉพาะออร์เดอร์ที่ผู้ใช้เห็นได้ และทุกหน้าได้เอกสารครบ ถ้าดึงเอกสารมาแล้วค่อยกรอง หน้าจะได้เอกสารไม่ครบ
+  และยอดรวมจะนับสิ่งที่ผู้ใช้มองไม่เห็นด้วย
+- **`update` และ `delete` ใช้กฎเดียวกัน** ออร์เดอร์ของสาขาอื่น หรือที่ยอด 50,000 ขึ้นไป ตอบ `404` เหมือนไม่มีอยู่
+- **hook คุมให้สิ่งที่บันทึกอยู่ในกฎ** กฎตรวจออร์เดอร์ก่อนแก้ hook จึงใส่สาขาของพนักงานเองให้ทุกออร์เดอร์ที่เขาบันทึก
+  และปฏิเสธยอด 50,000 ขึ้นไป (`400`) ส่วนโค้ดของคุณที่เรียก Local API โดยไม่มี `user` ไม่ถูกจำกัด
+- **พนักงานที่ไม่มีสาขา** ถูกปฏิเสธ (`403`) แทนที่จะได้ query ที่ล้มเพราะค่าว่าง
+- `user.branch` คือ id ที่เก็บอยู่บนผู้ใช้ relationship ของผู้ใช้ที่เข้าสู่ระบบไม่ถูก populate
+
+ระบบจัดการยังแสดงช่องเลือกสาขาให้พนักงานเห็น และ hook จะเขียนทับค่านั้น ถ้าต้องการให้ช่องนี้อ่านได้อย่างเดียวสำหรับพนักงาน
+ให้ใส่ `access: { update: ({ user }) => user?.role === 'admin' }` ที่ field นั้น ([สิทธิ์ระดับ field](#field-access))
 
 ## สิทธิ์ระดับ field {#field-access}
 
