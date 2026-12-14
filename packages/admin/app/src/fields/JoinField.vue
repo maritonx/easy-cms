@@ -96,11 +96,12 @@ const allLink = computed(() =>
 </script>
 
 <template>
-  <div class="join" role="group" :aria-labelledby="labelId" data-ecms="join-field">
+  <!-- No role="status" while loading: the page's toasts are its status (one per page). -->
+  <div class="join" role="group" :aria-labelledby="labelId" :aria-busy="loading" data-ecms="join-field">
     <p v-if="id === null" class="muted join-note">{{ t('join.saveFirst') }}</p>
     <p v-else-if="!readable" class="muted join-note">{{ t('join.noAccess') }}</p>
     <template v-else>
-      <p v-if="loading && !docs.length" class="muted join-note loading-line" role="status">
+      <p v-if="loading && !docs.length" class="muted join-note loading-line">
         <span class="spinner" aria-hidden="true" />{{ t('common.loading') }}
       </p>
       <p v-else-if="failed" class="field-error">{{ t('join.failed') }}</p>
