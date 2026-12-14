@@ -492,7 +492,8 @@ admin: { modules: ['./admin/dist/components.js'] }
   แต่ละ module จึงมี framework ของตัวเองอยู่ข้างใน (React เพิ่มประมาณ 45 KB หลัง gzip) ถ้าระบุชื่อไฟล์ จะได้ module แยกต่อไฟล์:
   `easy-cms build:admin admin/components/acme-word-count.vue`
 - สไตล์ของ component (`<style>`, ไฟล์ `.css` ที่ import) ถูกใส่ใน shadow root ของ element และใช้
-  [CSS variables ของ admin](#styling) ได้
+  [CSS variables ของ admin](#styling) ได้ ทุก element ใน module เดียวกันใช้ stylesheet ร่วมกันชุดเดียว
+- ใช้ Tailwind CSS v4 พร้อมธีมของ admin ได้ด้วย: [Tailwind CSS](./admin-theme#tailwind)
 - Vue ได้เฉพาะ props ที่ประกาศไว้ (`defineProps`) การอ่าน type จาก `@easy-cms/core` ต้องมี TypeScript ในโปรเจกต์
 - ตอน build ไม่ตรวจ type ให้รัน `vue-tsc`, `tsc` หรือ `svelte-check` เหมือนโค้ดส่วนอื่น
 - Nuxt: `tsconfig.json` ของโปรเจกต์ชี้ไปที่ไฟล์ใน `.nuxt/` จึงต้องรัน `nuxi prepare` ก่อน:
@@ -507,7 +508,8 @@ admin: { modules: ['./admin/dist/components.js'] }
 สไตล์ใน shadow root ไม่รั่วเข้าหรือออก แต่ CSS variable ผ่านเข้าไปได้ ให้ใช้ตัวแปรของหน้า admin
 เพื่อให้เข้ากับธีมสว่างและมืด: `--text`, `--text-muted`, `--surface`, `--surface-2`, `--border`,
 `--border-strong`, `--brand`, `--accent-soft`, `--danger`, `--ok`, `--warning-text`, `--info`,
-`--focus`, `--radius`, `--radius-sm`
+`--focus`, `--radius`, `--radius-sm` ถ้าใช้ Tailwind CSS v4 ตัวแปรเหล่านี้จะเป็น class เช่น `bg-surface`, `text-muted`,
+`rounded-ecms` ([Tailwind CSS](./admin-theme#tailwind-components))
 
 ### ความปลอดภัยและการ deploy {#security-and-deployment}
 

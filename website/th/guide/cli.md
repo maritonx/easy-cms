@@ -336,7 +336,9 @@ build component ที่เขียนด้วย Vue (`.vue`), React (`.tsx`
 เป็น module เดียวที่ `admin/dist/components.js` สำหรับ `admin.modules` แต่ละไฟล์เป็น custom element ที่ใช้ชื่อไฟล์เป็นชื่อ tag
 ไฟล์ที่ระบุในคำสั่งจะได้ module แยกใน `admin/dist/` (`--out`: ชื่อไฟล์เมื่อมีไฟล์เดียว หรือโฟลเดอร์เมื่อมีหลายไฟล์)
 `--watch` build ใหม่เมื่อไฟล์เปลี่ยน ต้องมี `@easy-cms/admin-build` และ Vite plugin ของ framework ในโปรเจกต์
-ดู [Vue, React หรือ Svelte](./plugins#frameworks)
+ดู [Vue, React หรือ Svelte](./plugins#frameworks) ถ้าโปรเจกต์มี `tailwindcss` 4 ขึ้นไปและ `@tailwindcss/vite`
+component จะใช้ Tailwind CSS ได้ ([Tailwind CSS](./admin-theme#tailwind-components)) ถ้าเป็น Tailwind 3 จะเตือนแล้ว
+build ต่อโดยไม่ใช้ Tailwind
 
 ### คำสั่งจาก plugin {#commands-from-plugins}
 

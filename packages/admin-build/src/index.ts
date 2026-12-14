@@ -1,5 +1,6 @@
 // `easy-cms build:admin`: admin components written in Vue, React or Svelte, built with Vite into
 // the admin's contract (ADR-0018): one ES module without imports that defines custom elements.
+// With Tailwind CSS v4 in the project, its classes work in the components too (#549).
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
@@ -49,6 +50,8 @@ export interface BuildAdminOptions {
   /** Build again when a file changes, until the process ends. */
   readonly watch?: boolean
   readonly log?: (line: string) => void
+  /** What the build skips, such as Tailwind CSS older than 4. Default: `log`. */
+  readonly warn?: (line: string) => void
 }
 
 export interface BuiltModule {
@@ -74,6 +77,7 @@ export async function buildAdmin(options: BuildAdminOptions): Promise<BuiltModul
   const groups = plan(cwd, options)
   const require = createRequire(join(cwd, 'package.json'))
   const { build } = await import('vite')
+  const tailwind = await tailwindPlugin(require, options.warn ?? log)
   const built: BuiltModule[] = []
   for (const group of groups) {
     const frameworks = [...new Set(group.components.map((c) => c.framework))]
@@ -84,7 +88,7 @@ export async function buildAdmin(options: BuildAdminOptions): Promise<BuiltModul
       root: cwd,
       configFile: false,
       logLevel: 'warn',
-      plugins: [...plugins, inlineCss()],
+      plugins: [...plugins, ...tailwind(), inlineCss()],
       // React reads it; nothing replaces it in a library build otherwise.
       define: { 'process.env.NODE_ENV': JSON.stringify('production') },
       build: {
@@ -162,18 +166,24 @@ function component(file: string): Component {
   return { file, tag, framework }
 }
 
+/** A package's version as the project resolves it; undefined when it has none. */
+function installedVersion(require: NodeJS.Require, name: string): string | undefined {
+  try {
+    return JSON.parse(readFileSync(require.resolve(`${name}/package.json`), 'utf8'))
+      .version as string
+  } catch {
+    return undefined
+  }
+}
+
 /** The framework's version in the project, refused below the one the admin elements need. */
 function checkVersion(require: NodeJS.Require, framework: Framework) {
   const need = NEEDS[framework]
-  let version: string
-  try {
-    version = JSON.parse(readFileSync(require.resolve(`${need.package}/package.json`), 'utf8'))
-      .version as string
-  } catch {
+  const version = installedVersion(require, need.package)
+  if (version === undefined)
     throw new AdminBuildError(
       `${framework} components need ${need.package} ${need.min.join('.')} or later and ${need.plugin} in the project: npm install -D ${need.package} ${need.plugin}${framework === 'react' ? ' react-dom' : ''}`,
     )
-  }
   const [major = 0, minor = 0] = version.split('.').map(Number)
   if (major < need.min[0] || (major === need.min[0] && minor < need.min[1]))
     throw new AdminBuildError(
@@ -199,6 +209,36 @@ async function frameworkPlugin(
     options?: unknown,
   ) => PluginOption
   return create(framework === 'vue' ? await vueOptions(require, file) : undefined)
+}
+
+/**
+ * Tailwind CSS's Vite plugin, when the project has it with Tailwind 4 or later: the classes in the
+ * components, and `@import "tailwindcss"` in their CSS, work as in the app. Tailwind 3 has no
+ * Vite plugin of this kind: the build goes on without it. New plugins for each build (they keep
+ * state, and builds run side by side when watching).
+ */
+async function tailwindPlugin(
+  require: NodeJS.Require,
+  warn: (line: string) => void,
+): Promise<() => PluginOption[]> {
+  const none = () => []
+  const version = installedVersion(require, 'tailwindcss')
+  if (version === undefined) return none
+  if (Number(version.split('.')[0]) < 4) {
+    warn(
+      `tailwindcss ${version} is installed: admin components need Tailwind CSS 4 or later with @tailwindcss/vite, so they are built without it (npm install -D tailwindcss@4 @tailwindcss/vite).`,
+    )
+    return none
+  }
+  let file: string
+  try {
+    file = require.resolve('@tailwindcss/vite')
+  } catch {
+    // Tailwind for something else, or through PostCSS (Vite reads the project's config).
+    return none
+  }
+  const mod = (await import(pathToFileURL(file).href)) as { default: () => PluginOption[] }
+  return () => mod.default()
 }
 
 /**
@@ -251,6 +291,20 @@ async function writeEntry(cwd: string, out: string, components: Component[]): Pr
 }
 
 const CSS_PLACEHOLDER = '__EASY_CMS_ADMIN_CSS__'
+const PROPERTIES_PLACEHOLDER = '__EASY_CMS_ADMIN_PROPERTIES__'
+
+/**
+ * Takes the `@property` rules (Tailwind's `--tw-*` variables) out of the CSS, as `[name, rule]`:
+ * a shadow root's stylesheets can't register properties, so the module puts them in the page.
+ */
+function extractProperties(css: string): { css: string; properties: [string, string][] } {
+  const properties: [string, string][] = []
+  const rest = css.replace(/@property\s+(--[\w-]+)\s*\{[^{}]*\}\s*/g, (rule, name: string) => {
+    properties.push([name, rule.trim()])
+    return ''
+  })
+  return { css: rest, properties }
+}
 
 /**
  * The components' CSS (Vue and Svelte styles, imported .css files) goes into the module, which
@@ -269,13 +323,18 @@ function inlineCss(): Plugin {
           delete bundle[name]
         }
       }
+      const extracted = extractProperties(css)
+      const fill = (code: string, placeholder: string, value: string) => {
+        const literal = JSON.stringify(value)
+        return code
+          .replaceAll(`"${placeholder}"`, literal)
+          .replaceAll(`'${placeholder}'`, literal)
+          .replaceAll(`\`${placeholder}\``, literal)
+      }
       for (const item of Object.values(bundle)) {
         if (item.type === 'chunk' && item.code) {
-          const literal = JSON.stringify(css)
-          item.code = item.code
-            .replaceAll(`"${CSS_PLACEHOLDER}"`, literal)
-            .replaceAll(`'${CSS_PLACEHOLDER}'`, literal)
-            .replaceAll(`\`${CSS_PLACEHOLDER}\``, literal)
+          item.code = fill(item.code, CSS_PLACEHOLDER, extracted.css)
+          item.code = fill(item.code, PROPERTIES_PLACEHOLDER, JSON.stringify(extracted.properties))
         }
       }
     },

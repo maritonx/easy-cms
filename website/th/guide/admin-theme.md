@@ -171,6 +171,62 @@ component ของคุณเองใส่ในส่วนหัวขอ�
 
 ## Tailwind CSS {#tailwind}
 
+### ใน admin component ของคุณ {#tailwind-components}
+
+`easy-cms build:admin` build [component ของคุณ](./plugins#frameworks) ด้วย Tailwind CSS v4 เมื่อโปรเจกต์มี
+`tailwindcss` 4 ขึ้นไปและ `@tailwindcss/vite` ให้ import Tailwind และธีมของ admin ในไฟล์ CSS ของ component:
+
+```bash [pm]
+npm install -D tailwindcss @tailwindcss/vite
+```
+
+```css
+/* admin/components/acme-stock-badge.css */
+@import "tailwindcss";
+@import "@easy-cms/admin/tailwind.css";
+```
+
+```tsx
+// admin/components/acme-stock-badge.tsx
+import type { AdminComponentProps } from '@easy-cms/core'
+import './acme-stock-badge.css'
+
+export default function StockBadge({ value }: AdminComponentProps<number>) {
+  return <span className="rounded-ecms-sm bg-success-soft px-2 text-ok">เหลือ {value ?? 0} ชิ้น</span>
+}
+```
+
+`@easy-cms/admin/tailwind.css` แปลง[ตัวแปร CSS](#contract) เป็นธีมของ Tailwind class จึงใช้สี สีแบรนด์ และ dark mode
+ตาม admin:
+
+| ตัวแปร | Tailwind |
+|---|---|
+| `--brand`, `--accent`, `--accent-ink`, `--accent-soft` | `brand`, `accent`, `accent-ink`, `accent-soft` |
+| `--bg`, `--surface`, `--surface-2` | `bg`, `surface`, `surface-2` |
+| `--text`, `--text-muted`, `--faint` | `text`, `muted`, `faint` |
+| `--border`, `--border-strong`, `--focus` | `border`, `border-strong`, `focus` |
+| `--danger`, `--danger-soft` | `danger`, `danger-soft` |
+| `--ok`, `--success-soft` | `ok`, `success-soft` |
+| `--info`, `--info-soft` | `info`, `info-soft` |
+| `--warning-text`, `--warning-soft` | `warning-text`, `warning-soft` |
+| `--radius`, `--radius-sm` | `rounded-ecms`, `rounded-ecms-sm` |
+| `--shadow`, `--shadow-sm` | `shadow-ecms`, `shadow-ecms-sm` |
+| `--font`, `--font-base`, `--mono` | `font-sans`, `font-ecms-base`, `font-mono` |
+
+สีใช้กับ utility ของสีได้ทุกตัว เช่น `bg-surface`, `text-muted`, `border-border`, `ring-focus`, `bg-brand/10`
+ส่วนสี ระยะห่าง และค่าอื่นของ Tailwind เองยังอยู่ครบ
+
+- `dark:` ไม่มีผลกับอะไรเลย เพราะตัวแปรสลับตามธีมที่ผู้ใช้เลือกใน admin อยู่แล้ว ส่วน `dark:` จะทำตามระบบปฏิบัติการแทน
+- preflight ของ Tailwind รีเซ็ตเฉพาะ component ไม่รีเซ็ต admin เพราะอยู่ใน shadow root ของ element
+  และใช้ฟอนต์ของ admin (`font-sans`)
+- Tailwind หา class จากไฟล์ในโปรเจกต์เหมือนในแอป (ไม่รวม `node_modules` และสิ่งที่อยู่ใน `.gitignore`)
+  ถ้ามีที่อื่นให้ระบุด้วย `@source`
+- `@apply` ใน `<style>` ของ Vue หรือ Svelte ต้องมี `@reference` ไปยังไฟล์ CSS ที่ import Tailwind เหมือนแอป Vite ทั่วไป
+- pnpm ให้ CSS import ได้เฉพาะแพ็กเกจที่โปรเจกต์ระบุไว้ จึงต้องเพิ่ม `@easy-cms/admin` ด้วย โดยใช้เวอร์ชันเดียวกับ `easy-cms`
+- ไม่รองรับ Tailwind 3: `build:admin` จะเตือนแล้ว build ต่อโดยไม่ใช้ Tailwind
+
+### ใน admin.css {#tailwind-admin-css}
+
 `admin.css` เป็นไฟล์ CSS ธรรมดา จึงใช้ stylesheet ที่ build ด้วย Tailwind ได้ แต่ markup ของ admin ไม่ใช่ของ
 คุณ ใส่ class เองไม่ได้ ให้เขียนกฎด้วย `@apply` บนจุดเกาะแทน และอย่าใส่ preflight ของ Tailwind เพราะจะ
 รีเซ็ตสไตล์ของ admin ทั้งหน้า:
@@ -186,8 +242,7 @@ component ของคุณเองใส่ในส่วนหัวขอ�
 }
 ```
 
-ส่วนใหญ่ใช้ตัวแปร CSS จะง่ายกว่า การใช้ Tailwind ใน admin component ของคุณเอง (`easy-cms build:admin`)
-อยู่ในแผน ([#549](https://github.com/maritonx/easy-cms/issues/549))
+ส่วนใหญ่ใช้ตัวแปร CSS จะง่ายกว่า
 
 ## ขั้นต่อไป {#next-steps}
 
