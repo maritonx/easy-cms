@@ -172,6 +172,66 @@ Your own components can go in the edit page's header and above a list:
 
 ## Tailwind CSS {#tailwind}
 
+### In your admin components {#tailwind-components}
+
+`easy-cms build:admin` builds [your components](./plugins#frameworks) with Tailwind CSS v4 when
+the project has `tailwindcss` 4 or later and `@tailwindcss/vite`. Import Tailwind and the admin's
+theme in the component's CSS:
+
+```bash [pm]
+npm install -D tailwindcss @tailwindcss/vite
+```
+
+```css
+/* admin/components/acme-stock-badge.css */
+@import "tailwindcss";
+@import "@easy-cms/admin/tailwind.css";
+```
+
+```tsx
+// admin/components/acme-stock-badge.tsx
+import type { AdminComponentProps } from '@easy-cms/core'
+import './acme-stock-badge.css'
+
+export default function StockBadge({ value }: AdminComponentProps<number>) {
+  return <span className="rounded-ecms-sm bg-success-soft px-2 text-ok">{value ?? 0} in stock</span>
+}
+```
+
+`@easy-cms/admin/tailwind.css` turns the [CSS variables](#contract) into Tailwind's theme, so
+the classes follow the admin's colors, its brand and its dark mode:
+
+| Variables | Tailwind |
+|---|---|
+| `--brand`, `--accent`, `--accent-ink`, `--accent-soft` | `brand`, `accent`, `accent-ink`, `accent-soft` |
+| `--bg`, `--surface`, `--surface-2` | `bg`, `surface`, `surface-2` |
+| `--text`, `--text-muted`, `--faint` | `text`, `muted`, `faint` |
+| `--border`, `--border-strong`, `--focus` | `border`, `border-strong`, `focus` |
+| `--danger`, `--danger-soft` | `danger`, `danger-soft` |
+| `--ok`, `--success-soft` | `ok`, `success-soft` |
+| `--info`, `--info-soft` | `info`, `info-soft` |
+| `--warning-text`, `--warning-soft` | `warning-text`, `warning-soft` |
+| `--radius`, `--radius-sm` | `rounded-ecms`, `rounded-ecms-sm` |
+| `--shadow`, `--shadow-sm` | `shadow-ecms`, `shadow-ecms-sm` |
+| `--font`, `--font-base`, `--mono` | `font-sans`, `font-ecms-base`, `font-mono` |
+
+The colors go with every color utility: `bg-surface`, `text-muted`, `border-border`,
+`ring-focus`, `bg-brand/10`. Tailwind's own colors, spacing and the rest stay.
+
+- `dark:` matches nothing. The variables already switch with the theme the user picks in the
+  admin; `dark:` would follow the operating system instead.
+- Tailwind's preflight resets the component, not the admin: it stays in the element's shadow
+  root. Its font is the admin's (`font-sans`).
+- Tailwind finds classes in the project's files as in an app (not in `node_modules` or what
+  `.gitignore` lists). Name other places with `@source`.
+- `@apply` in a Vue or Svelte `<style>` needs `@reference` to the CSS file that imports Tailwind,
+  as in any Vite app.
+- pnpm lets CSS import only the packages the project lists: add `@easy-cms/admin` too, at the
+  version of `easy-cms`.
+- Tailwind 3 isn't supported: `build:admin` warns and builds without it.
+
+### In admin.css {#tailwind-admin-css}
+
 `admin.css` is a plain CSS file, so a stylesheet built with Tailwind works. The admin's markup
 isn't yours, so there are no classes to add to it: write rules with `@apply` on the hooks. Leave
 out Tailwind's preflight, which would reset the whole admin:
@@ -187,9 +247,7 @@ out Tailwind's preflight, which would reset the whole admin:
 }
 ```
 
-Usually the CSS variables are less work. Tailwind in your own admin components
-(`easy-cms build:admin`) is planned
-([#549](https://github.com/maritonx/easy-cms/issues/549)).
+Usually the CSS variables are less work.
 
 ## Next steps
 

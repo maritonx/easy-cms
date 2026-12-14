@@ -14,10 +14,12 @@
       "default": "./dist/server/shell.js"
     },
     "./app/*": "./dist/app/*",
+    "./tailwind.css": "./tailwind.css",
     "./package.json": "./package.json"
   },
   "files": [
-    "dist"
+    "dist",
+    "tailwind.css"
   ],
   "engines": {
     "node": ">=22.12"

@@ -12,7 +12,14 @@ const out = mkdtempSync(join(import.meta.dirname, '.tmp', 'build-'))
 afterAll(() => rmSync(out, { recursive: true, force: true }))
 
 let code = ''
+/** The module's CSS, as the module puts it in shadow roots. */
+let css = ''
 beforeAll(async () => {
+  // Another module registered --tw-shadow first: its rule stays.
+  const first = document.createElement('style')
+  first.dataset.ecmsProperties = '--tw-shadow'
+  first.textContent = '@property --tw-shadow { syntax: "*"; inherits: false; initial-value: none; }'
+  document.head.append(first)
   const [module] = JSON.parse(
     execFileSync(
       process.execPath,
@@ -26,8 +33,15 @@ beforeAll(async () => {
       },
     ),
   ) as { file: string; tags: string[] }[]
-  expect(module?.tags).toEqual(['acme-react-count', 'acme-svelte-count', 'acme-vue-count'])
+  expect(module?.tags).toEqual([
+    'acme-react-count',
+    'acme-svelte-count',
+    'acme-tailwind-badge',
+    'acme-vue-count',
+  ])
   code = readFileSync(module?.file as string, 'utf8')
+  // The string literal with the CSS in it (the minifier renames `CSS`).
+  css = JSON.parse(/"(?:[^"\\]|\\.)*\.rounded-ecms\{(?:[^"\\]|\\.)*"/.exec(code)?.[0] ?? '""')
   await import(/* @vite-ignore */ module?.file as string)
 })
 
@@ -65,7 +79,7 @@ describe('easy-cms build:admin (#443)', () => {
       options: { max: 10 },
     })
     expect(root.textContent).toContain('2/10')
-    expect(root.querySelector('style')?.textContent).toContain('--brand')
+    expect(root.adoptedStyleSheets).toHaveLength(1)
     type(root.querySelector('input') as HTMLInputElement, 'Hello')
     expect(events).toEqual([{ type: 'change', detail: 'Hello' }])
     el.value = 'Hello'
@@ -103,10 +117,73 @@ describe('easy-cms build:admin (#443)', () => {
     expect(root.textContent).toContain('4')
   })
 
+  it('shares one stylesheet among the elements of a module', async () => {
+    const a = await element('acme-react-count', { value: 'a' })
+    const b = await element('acme-svelte-count', { value: 'b' })
+    expect(a.root.adoptedStyleSheets).toHaveLength(1)
+    expect(a.root.adoptedStyleSheets[0]).toBe(b.root.adoptedStyleSheets[0])
+    expect(a.root.querySelector('style')).toBeNull()
+  })
+
   it('refuses file names that are no tag, and an empty folder', async () => {
     await expect(buildAdmin({ cwd: fixture, entries: ['package.json'] })).rejects.toThrow(
       AdminBuildError,
     )
     await expect(buildAdmin({ cwd: out })).rejects.toThrow(/No components in/)
+  })
+})
+
+describe('Tailwind CSS v4 in components (#549)', () => {
+  it("builds the classes the components use, with the admin's variables", () => {
+    expect(css).toContain('@layer theme')
+    expect(css).toMatch(/\.rounded-ecms\{border-radius:var\(--radius\)\}/)
+    expect(css).toMatch(/\.bg-accent-soft\{background-color:var\(--accent-soft\)\}/)
+    expect(css).toMatch(/\.text-accent-ink\{color:var\(--accent-ink\)\}/)
+    expect(css).toMatch(/\.shadow-ecms-sm\{--tw-shadow:var\(--shadow-sm\)/)
+    expect(css).toContain('.ring-border{')
+    expect(css).toContain('.px-2{')
+    // Only those: not every utility Tailwind has.
+    expect(css).not.toContain('.p-96')
+    expect(css).not.toContain('.bg-brand')
+    // The theme sets none of the admin's variables on the element.
+    // `rounded-sm` is Tailwind's: it doesn't set --radius-sm, the admin's.
+    expect(css).toContain('.rounded-sm{border-radius:.25rem}')
+    expect(css).not.toMatch(/(:root|:host)[^{]*\{[^}]*--(radius|shadow)(-sm)?:/)
+    expect(css).not.toMatch(/(:root|:host)[^{]*\{[^}]*--(font|font-base|mono|text|text-muted):/)
+  })
+
+  it("turns off dark: (the variables follow the admin's theme)", async () => {
+    expect(css).not.toContain('prefers-color-scheme')
+    const rules = [...css.matchAll(/([^{}]*\.dark\\:bg-danger[^{}]*)\{/g)].map((m) => m[1])
+    expect(rules).toEqual(['.dark\\:bg-danger:not(*)'])
+    const { root } = await element('acme-tailwind-badge', { value: 'New' })
+    const badge = root.querySelector('span') as HTMLElement
+    expect(badge.className).toContain('dark:bg-danger')
+    expect(badge.matches(rules[0] as string)).toBe(false)
+  })
+
+  it('puts the @property rules in the page once, and the first one stays', async () => {
+    expect(css).not.toContain('@property')
+    expect(code).toContain('@property --tw-ring-shadow')
+    const styles = [...document.head.querySelectorAll('style[data-ecms-properties]')]
+    expect(styles).toHaveLength(2)
+    const [first, ours] = styles as HTMLStyleElement[]
+    expect(first?.textContent).toContain('initial-value: none')
+    expect(ours?.dataset.ecmsProperties?.split(' ')).toContain('--tw-ring-shadow')
+    expect(ours?.dataset.ecmsProperties?.split(' ')).not.toContain('--tw-shadow')
+    expect(ours?.textContent).not.toContain('@property --tw-shadow{')
+    expect(ours?.textContent).toMatch(/^@property --tw-/)
+    await element('acme-tailwind-badge', { value: 'Again' })
+    expect(document.head.querySelectorAll('style[data-ecms-properties]')).toHaveLength(2)
+  })
+
+  it('puts nothing else outside the shadow roots', async () => {
+    const { root } = await element('acme-tailwind-badge', { value: 'Mine' })
+    expect(root.textContent).toBe('Mine')
+    expect(root.adoptedStyleSheets).toHaveLength(1)
+    expect(document.adoptedStyleSheets).toHaveLength(0)
+    expect(document.querySelectorAll('link, style:not([data-ecms-properties])')).toHaveLength(0)
+    // The theme's `:root` rules match nothing in a shadow root; `:host` is the element.
+    expect(css).not.toMatch(/(^|[},])\s*:root\s*\{/)
   })
 })

@@ -26,15 +26,20 @@
   },
   "peerDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.0.0",
+    "@tailwindcss/vite": "^4.0.0",
     "@vitejs/plugin-react": "^6.0.0",
     "@vitejs/plugin-vue": "^6.0.0",
     "react": ">=18.0.0",
     "react-dom": ">=18.0.0",
     "svelte": "^5.0.0",
+    "tailwindcss": "^4.0.0",
     "vue": "^3.5.0"
   },
   "peerDependenciesMeta": {
     "@sveltejs/vite-plugin-svelte": {
+      "optional": true
+    },
+    "@tailwindcss/vite": {
       "optional": true
     },
     "@vitejs/plugin-react": {
@@ -52,19 +57,25 @@
     "svelte": {
       "optional": true
     },
+    "tailwindcss": {
+      "optional": true
+    },
     "vue": {
       "optional": true
     }
   },
   "devDependencies": {
+    "@easy-cms/admin": "workspace:^",
     "@easy-cms/core": "workspace:^",
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@tailwindcss/vite": "^4.3.5",
     "@vitejs/plugin-react": "^6.3.0",
     "@vitejs/plugin-vue": "^6.0.9",
     "happy-dom": "^21.0.4",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "svelte": "^5.57.3",
+    "tailwindcss": "^4.3.5",
     "typescript": "~6.0.3",
     "vue": "^3.5.43"
   },

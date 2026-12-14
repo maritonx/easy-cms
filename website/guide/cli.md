@@ -360,7 +360,10 @@ Builds the Vue (`.vue`), React (`.tsx`, `.jsx`) and Svelte (`.svelte`) component
 a custom element named after its file. Files named on the command line get a module each in
 `admin/dist/` (`--out`: the file for one, the folder for several). `--watch` builds again when a
 file changes. Needs `@easy-cms/admin-build` and the framework's Vite plugin in the project. See
-[Vue, React or Svelte](./plugins#frameworks).
+[Vue, React or Svelte](./plugins#frameworks). With `tailwindcss` 4 or later and
+`@tailwindcss/vite` in the project, the components can use Tailwind CSS
+([Tailwind CSS](./admin-theme#tailwind-components)); with Tailwind 3 it warns and builds without
+it.
 
 ### Commands from plugins
 

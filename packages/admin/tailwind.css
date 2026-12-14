@@ -1,0 +1,60 @@
+/*
+ * The admin's CSS variables (the contract in guide/admin-theme.md) as Tailwind CSS v4 theme
+ * values, for admin components built with `easy-cms build:admin`. After Tailwind:
+ *
+ *   @import "tailwindcss";
+ *   @import "@easy-cms/admin/tailwind.css";
+ *
+ * Then `bg-surface text-muted border-border rounded-ecms shadow-ecms-sm` follow the admin's
+ * colors, its brand and its dark mode.
+ */
+
+/*
+ * The variables switch to dark with the admin's theme already. Tailwind's `dark:` would follow
+ * the operating system instead, against the theme picked in the admin: it matches nothing here.
+ */
+@custom-variant dark (&:not(*));
+
+/* `inline`: utilities read the admin's variables themselves, as they are at the element. */
+@theme inline {
+  --color-brand: var(--brand);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-text: var(--text);
+  --color-muted: var(--text-muted);
+  --color-faint: var(--faint);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-focus: var(--focus);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-ok: var(--ok);
+  --color-success-soft: var(--success-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-warning-text: var(--warning-text);
+  --color-warning-soft: var(--warning-soft);
+
+  --radius-ecms: var(--radius);
+  --radius-ecms-sm: var(--radius-sm);
+  --shadow-ecms: var(--shadow);
+  --shadow-ecms-sm: var(--shadow-sm);
+
+  --font-sans: var(--font);
+  --font-ecms-base: var(--font-base);
+  --font-mono: var(--mono);
+}
+
+/*
+ * Tailwind's own `--radius-sm` and `--shadow-sm` have the admin's names: set on the element, they
+ * would hide the admin's from it. `reference` keeps `rounded-sm` and `shadow-sm` (Tailwind's
+ * values) without setting the variables.
+ */
+@theme inline reference {
+  --radius-sm: 0.25rem;
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+}

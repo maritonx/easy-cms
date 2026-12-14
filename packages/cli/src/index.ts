@@ -203,7 +203,8 @@ any more. Sessions started with providers turned on in the admin end. Recorded i
 Builds admin components written in Vue (.vue), React (.tsx, .jsx) or Svelte (.svelte) into the
 module the admin loads: one ES module that defines a custom element per component, named after
 its file (acme-color-picker.vue → <acme-color-picker>). Needs @easy-cms/admin-build, and the
-framework with its Vite plugin, in the project.
+framework with its Vite plugin, in the project. With tailwindcss 4 or later and
+@tailwindcss/vite in the project, the components can use Tailwind CSS.
 
 Without files: every component in admin/components/, into admin/dist/components.js. With files:
 a module per file in admin/dist/. List the module in admin.modules, e.g.
@@ -780,6 +781,7 @@ async function buildAdminModules(
     ...(values.out ? { out: values.out } : {}),
     watch: values.watch ?? false,
     log: io.out,
+    warn: io.err,
   })
   if (values.watch) await new Promise(() => {}) // until stopped
   return 0

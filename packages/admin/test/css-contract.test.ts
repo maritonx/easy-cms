@@ -154,3 +154,63 @@ describe('the data-ecms hooks in the guide (admin-theme.md)', () => {
     for (const view of views) expect(routes, `a route named ${view}`).toContain(view)
   })
 })
+
+describe('the Tailwind theme (@easy-cms/admin/tailwind.css)', () => {
+  const tailwind = read('../tailwind.css')
+  /** A `@theme` block's declarations, theme key to the admin variable it reads. */
+  const theme = (opening: string) => {
+    const start = tailwind.indexOf(`\n${opening} {\n`)
+    expect(start, `tailwind.css has "${opening} {"`).toBeGreaterThan(-1)
+    const body = tailwind.slice(start, tailwind.indexOf('\n}', start))
+    return new Map(
+      [...body.matchAll(/^\s*(--[\w-]+):\s*([^;]*);/gm)].map(([, key, value]) => [
+        key as string,
+        value?.trim(),
+      ]),
+    )
+  }
+  const mapped = theme('@theme inline')
+
+  it('maps the 28 variables of the contract, and no others', () => {
+    const read = [...mapped.values()].map((value) => /^var\((--[\w-]+)\)$/.exec(value ?? '')?.[1])
+    expect(read).not.toContain(undefined)
+    expect([...read].sort()).toEqual([...contract].sort())
+    expect([...tailwind.matchAll(/var\((--[\w-]+)\)/g)].map((m) => m[1]).sort()).toEqual(
+      [...contract].sort(),
+    )
+  })
+
+  it('names them as the guide does', () => {
+    expect(Object.fromEntries(mapped)).toMatchObject({
+      '--color-brand': 'var(--brand)',
+      '--color-muted': 'var(--text-muted)',
+      '--radius-ecms': 'var(--radius)',
+      '--radius-ecms-sm': 'var(--radius-sm)',
+      '--shadow-ecms': 'var(--shadow)',
+      '--shadow-ecms-sm': 'var(--shadow-sm)',
+      '--font-sans': 'var(--font)',
+      '--font-mono': 'var(--mono)',
+    })
+    // The guide's Tailwind section lists them: colors by name, the others as utilities.
+    const utility = (key: string) =>
+      key.startsWith('--color-')
+        ? key.slice(8)
+        : key.replace(/^--radius-/, 'rounded-').replace(/^--(shadow|font)-/, '$1-')
+    const tailwindSection = guide.slice(guide.indexOf('\n## Tailwind CSS'))
+    for (const key of mapped.keys())
+      expect(tailwindSection, `the guide names ${utility(key)}`).toContain(`\`${utility(key)}\``)
+  })
+
+  it("sets no variable of the admin's on the element", () => {
+    // Tailwind sets the theme's variables on the component's element (`:host`): one named like
+    // the admin's would hide it. `reference` keys are not set.
+    for (const key of mapped.keys()) expect(light.has(key), key).toBe(false)
+    expect([...theme('@theme inline reference').keys()].sort()).toEqual(
+      [...light.keys()].filter((name) => /^--(radius|shadow)-/.test(name)).sort(),
+    )
+  })
+
+  it("turns off dark: (the variables follow the admin's theme)", () => {
+    expect(tailwind).toContain('\n@custom-variant dark (&:not(*));\n')
+  })
+})

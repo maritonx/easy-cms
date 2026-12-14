@@ -26,6 +26,44 @@ export function defineRuntime(): string {
   return `const PROPS = ${JSON.stringify(PROPS)}
 // The module's CSS, put in each element's shadow root (filled in when the module is built).
 const CSS = "__EASY_CMS_ADMIN_CSS__"
+// Its @property rules, as [name, rule]: they register nothing in a shadow root, so they go in the
+// page's head, once. A property another module put there first keeps its rule.
+const PROPERTIES = JSON.parse("__EASY_CMS_ADMIN_PROPERTIES__")
+{
+  const there = new Set()
+  for (const style of document.head.querySelectorAll('style[data-ecms-properties]'))
+    for (const name of style.dataset.ecmsProperties.split(' ')) there.add(name)
+  const missing = PROPERTIES.filter(([name]) => !there.has(name))
+  if (missing.length > 0) {
+    const style = document.createElement('style')
+    style.dataset.ecmsProperties = missing.map(([name]) => name).join(' ')
+    style.textContent = missing.map(([, rule]) => rule).join('\\n')
+    document.head.append(style)
+  }
+}
+// One stylesheet for every element of the module, where the browser can share one (constructable
+// stylesheets drop @import: then a <style> in each).
+const ADOPT =
+  typeof ShadowRoot === 'function' &&
+  'adoptedStyleSheets' in ShadowRoot.prototype &&
+  typeof CSSStyleSheet === 'function' &&
+  'replaceSync' in CSSStyleSheet.prototype &&
+  !CSS.includes('@import')
+let sheet
+function addStyles(root) {
+  if (!CSS) return
+  if (ADOPT) {
+    if (!sheet) {
+      sheet = new CSSStyleSheet()
+      sheet.replaceSync(CSS)
+    }
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet]
+  } else {
+    const style = document.createElement('style')
+    style.textContent = CSS
+    root.append(style)
+  }
+}
 
 function define(tag, adapter) {
   if (customElements.get(tag)) return
@@ -51,11 +89,7 @@ function define(tag, adapter) {
     constructor() {
       super()
       const root = this.attachShadow({ mode: 'open' })
-      if (CSS) {
-        const style = document.createElement('style')
-        style.textContent = CSS
-        root.append(style)
-      }
+      addStyles(root)
       this.#target = document.createElement('div')
       root.append(this.#target)
       const send = (type, detail) => this.dispatchEvent(new CustomEvent(type, { detail }))

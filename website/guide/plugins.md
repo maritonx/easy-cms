@@ -515,7 +515,8 @@ admin: { modules: ['./admin/dist/components.js'] }
   gzipped). Name files to build them as modules of their own: `easy-cms build:admin
   admin/components/acme-word-count.vue`.
 - The component's styles (`<style>`, `.css` files it imports) go into the element's shadow root,
-  with the [admin's CSS variables](#styling).
+  with the [admin's CSS variables](#styling): one stylesheet for all the elements of a module.
+- Tailwind CSS v4 works too, with the admin's theme: [Tailwind CSS](./admin-theme#tailwind).
 - Vue gets only the props it declares (`defineProps`); reading the type from `@easy-cms/core`
   needs TypeScript in the project.
 - The build doesn't check types: run `vue-tsc`, `tsc` or `svelte-check` as you do for the rest of
@@ -533,7 +534,8 @@ The examples have one each: Vue in `examples/nuxt-blog`, React in `examples/next
 Styles inside a shadow root don't leak in or out, and CSS variables pass through, so use the
 admin's to match its light and dark themes: `--text`, `--text-muted`, `--surface`, `--surface-2`,
 `--border`, `--border-strong`, `--brand`, `--accent-soft`, `--danger`, `--ok`, `--warning-text`,
-`--info`, `--focus`, `--radius`, `--radius-sm`.
+`--info`, `--focus`, `--radius`, `--radius-sm`. With Tailwind CSS v4 they are classes:
+`bg-surface`, `text-muted`, `rounded-ecms` ([Tailwind CSS](./admin-theme#tailwind-components)).
 
 ### Security and deployment
 
