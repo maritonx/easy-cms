@@ -204,6 +204,8 @@ const booking: Samples = {
       status: 'done',
     },
   ],
+  // Made by the bookings saved as confirmed, not as samples of their own.
+  'slot-holds': [],
 }
 
 const crm: Samples = {

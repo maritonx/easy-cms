@@ -2254,7 +2254,8 @@ export class EasyCMS<C extends Config = Config> {
     const [drafted] = (await this.withDrafts(config, [existing])) as [RawDocument]
     const live = options.live === true && mode === 'save'
     const current = live ? existing : drafted
-    if (live && Object.hasOwn(raw, 'status')) {
+    // The drafts' status; without drafts, `status` may be a field of its own (a state machine's).
+    if (live && config.drafts && Object.hasOwn(raw, 'status')) {
       const { status: _status, ...rest } = raw
       raw = rest
     }

@@ -326,7 +326,8 @@ admin: {
   `drafts`, as a draft). The day picked is in the address too (`&day=`).
 - A document starting at midnight with no end (or ending at midnight) fills whole days. Without
   `end`, the others take an hour.
-- `color` gives each value of a select or relationship field its own colour.
+- `color` gives each value of a select or relationship field, or each state of a
+  [state machine](./state-machines), its own colour.
 - Drag a document to another day or time, or the end of one in the week and day views (with
   `end`). **Move to…** in the day card does the same from the keyboard, keeping its length. A
   message offers **Undo** for 8 seconds; a save the server refuses puts it back with the reason.

@@ -560,6 +560,23 @@ describe('validateConfig', () => {
       'collections.events.admin.calendar.colour',
     ])
     expect(calendar('startsAt')).toEqual(['collections.events.admin.calendar'])
+    // A state machine's field, which Easy CMS adds as a select.
+    const machine = {
+      field: 'status',
+      initial: 'requested',
+      states: { requested: {}, confirmed: {} },
+      transitions: { confirm: { from: 'requested', to: 'confirmed' } },
+    }
+    expect(
+      paths([
+        {
+          slug: 'events',
+          admin: { calendar: { start: 'startsAt', color: 'status' } },
+          stateMachine: machine,
+          fields,
+        },
+      ]),
+    ).toEqual([])
   })
 
   it('checks sign-in providers, sign-up and passwords', () => {

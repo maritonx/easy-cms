@@ -1,6 +1,8 @@
 {
   "extends": "../../tsconfig.base.json",
   // load.ts and perf/ run on Node's own TypeScript support, which needs the .ts in imports.
-  "compilerOptions": { "allowImportingTsExtensions": true, "noEmit": true },
+  // Nothing is emitted: no declarations either (booking-template.test.ts reads a Studio template,
+  // whose hook types aren't exported).
+  "compilerOptions": { "allowImportingTsExtensions": true, "noEmit": true, "declaration": false },
   "include": ["test", "multi-instance", "perf", "vitest.config.ts", "bench.ts", "load.ts"]
 }

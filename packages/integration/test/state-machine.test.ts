@@ -348,6 +348,31 @@ describe('state machines (ADR-0076)', () => {
     await second.destroy()
   })
 
+  it('moves a state field named status, without drafts', async () => {
+    const cms = await open(
+      defineConfig({
+        secret: SECRET,
+        db: db(),
+        collections: [
+          {
+            slug: 'tickets',
+            fields: [{ name: 'title', type: 'text' }],
+            stateMachine: {
+              field: 'status',
+              initial: 'open',
+              states: { open: {}, closed: {} },
+              transitions: { close: { from: 'open', to: 'closed' } },
+            },
+          },
+        ],
+      }),
+    )
+    const ticket = await cms.create('tickets', { title: 'Printer' })
+    expect(await cms.transition('tickets', ticket.id, 'close')).toMatchObject({ status: 'closed' })
+    expect(await cms.findById('tickets', ticket.id)).toMatchObject({ status: 'closed' })
+    await cms.destroy()
+  })
+
   it('says what is wrong with a state machine when the config loads', async () => {
     const machine = (stateMachine: unknown, fields: unknown[] = []) =>
       resolveConfig(

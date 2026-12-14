@@ -2034,6 +2034,9 @@ function validateCalendar(
   }
   if (start !== undefined && start === end) add(`${path}.end`, 'must differ from start')
   if (color === undefined) return
+  // The state field of a stateMachine is added later, as a select.
+  const machine = 'stateMachine' in container ? container.stateMachine : undefined
+  if (machine && color === (machine.field ?? 'state')) return
   const field = fieldNamed(color)
   if (
     (field?.type !== 'select' && field?.type !== 'relationship') ||
@@ -2041,7 +2044,7 @@ function validateCalendar(
   )
     add(
       `${path}.color`,
-      'must name a top-level select or relationship field (not hasMany)',
+      'must name a top-level select or relationship field (not hasMany), or the state field of stateMachine',
       "e.g. color: 'category'",
     )
 }
