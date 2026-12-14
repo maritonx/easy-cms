@@ -750,6 +750,62 @@ describe('Templates made for their work (#528)', () => {
     await page.context().close()
   })
 
+  it("logs an activity from a deal's page, and emails its quote to the contact (#542)", async () => {
+    const page = await (
+      await browser.newContext({ viewport: { width: 1280, height: 900 } })
+    ).newPage()
+    await page.goto(`${base}/?template=crm`)
+    await expect.poll(() => status(page).textContent(), { timeout: 60_000 }).toBe('Up to date')
+    await page.locator('#console-clear').dispatchEvent('click')
+    const frame = await adminFrame(page)
+    const origin = new URL(frame.url()).origin
+    await frame.goto(`${origin}/admin/collections/deals`)
+    await frame.getByRole('link', { name: 'Online store rebuild' }).first().click()
+
+    // The deal's activities (a join): the samples, newest first.
+    const list = frame.getByRole('group', { name: 'Activities' })
+    const items = list.getByRole('listitem')
+    await expect
+      .poll(() => items.allTextContents(), { timeout: 30_000 })
+      .toEqual([expect.stringContaining('Scoping workshop'), expect.stringContaining('Intro call')])
+
+    // "Create Activity": a panel with the deal filled in; saved, it heads the list.
+    await list.getByRole('button', { name: 'Create Activity' }).click()
+    const drawer = frame.getByRole('dialog', { name: 'Create Activity' })
+    await drawer.getByLabel('Subject').fill('Follow-up call')
+    await drawer.getByRole('button', { name: 'Save' }).click()
+    await drawer.waitFor({ state: 'detached' })
+    await expect
+      .poll(() => items.first().textContent(), { timeout: 30_000 })
+      .toContain('Follow-up call')
+    expect(await items.count()).toBe(3)
+    const made = await frame.evaluate(async () => {
+      const response = await fetch('/api/cms/activities?where[subject][equals]=Follow-up%20call')
+      return ((await response.json()) as { docs: { deal: unknown; contact: unknown }[] }).docs[0]
+    })
+    // On the deal, and on its contact through the deal.
+    expect(made?.deal).toBeTruthy()
+    expect(made?.contact).toBeTruthy()
+
+    // "Send quote" (the deal is in proposal): a message, then the email and its activity.
+    await frame.getByRole('button', { name: 'Send quote' }).first().click()
+    const dialog = frame.getByRole('dialog', { name: 'Send quote' })
+    await dialog.getByText("Emails the quote to the deal's contact").waitFor()
+    await dialog.getByLabel('Message').fill('Our quote for the new store is attached.')
+    await dialog.getByRole('button', { name: 'Send quote' }).click()
+    await expect
+      .poll(() => frame.getByRole('status').first().textContent(), { timeout: 30_000 })
+      .toContain('Quote sent to Ann Lee')
+    await expect
+      .poll(() => items.first().textContent(), { timeout: 30_000 })
+      .toContain('Quote sent: Online store rebuild')
+    // consoleEmail(): printed in Studio's console, not sent.
+    await expect
+      .poll(() => page.locator('#console-lines').textContent(), { timeout: 30_000 })
+      .toContain('Subject: Quote: Online store rebuild')
+    await page.context().close()
+  })
+
   it('opens the other templates on their own groups and numbers, and work roles on their page', async () => {
     const page = await (
       await browser.newContext({ viewport: { width: 1280, height: 900 } })

@@ -55,7 +55,8 @@ async function load() {
     loading.value = false
   }
 }
-watch(id, load, { immediate: true })
+// Again when the page reads the document again: an action may have added to the list.
+watch([id, () => form?.loads?.value], load, { immediate: true })
 
 /** The relationship's value for a new document: this one, or a list holding it. */
 const onField = computed(() => target.value?.fields.find((f) => f.name === join.value?.on))
