@@ -18,6 +18,7 @@ import ApiKeyPermissions from './ApiKeyPermissions.vue'
 import ArrayField from './ArrayField.vue'
 import BlocksField from './BlocksField.vue'
 import FieldList from './FieldList.vue'
+import JoinField from './JoinField.vue'
 import RelationshipField from './RelationshipField.vue'
 import UploadField from './UploadField.vue'
 import UploadManyField from './UploadManyField.vue'
@@ -216,6 +217,12 @@ function onNumber(value: string) {
       @update:model-value="set"
     />
   </fieldset>
+
+  <!-- The documents pointing here (ADR-0082): a list, read on its own. -->
+  <div v-else-if="field.type === 'join'" class="field">
+    <span :id="`${id}-label`" class="field-label">{{ text }}</span>
+    <JoinField :field="field" :label-id="`${id}-label`" />
+  </div>
 
   <BlocksField
     v-else-if="field.type === 'blocks'"

@@ -41,6 +41,7 @@ field ทุกประเภท ตัวเลือก หน้าตาใ
 | `group` | object ซ้อน | `fields` |
 | `blocks` | รายการของแถวที่มีหลายชนิด แต่ละแถวมี `id` และ `blockType` | `blocks`, `minRows`, `maxRows` |
 | `ui` | ไม่มี: component ในฟอร์มแก้ไข | `admin.component` (จำเป็น) ดู [ui](#ui) |
+| `join` | เมื่ออ่านเอกสารเดียว: เอกสารของ collection อื่นที่ชี้มาที่นี่ | `collection`, `on`, `sort`, `limit` ดู [join](#join) |
 
 ### select {#select}
 
@@ -243,6 +244,44 @@ field ที่ไม่เก็บค่าอะไร เป็น component
 ใน group, ในแถวของ array หรือ block, ในแผงด้านข้าง และใช้กับ `admin.condition` ได้ [component](/th/guide/plugins#admin-components)
 ได้รับสถานะของหน้าแก้ไข (เอกสารขณะที่กำลังพิมพ์) และตั้งค่า field อื่นได้ ถ้าไม่มี `label` จะแสดงแค่ component
 ตัวเลือกเกี่ยวกับค่า (`required`, `defaultValue`, `access`…) ใช้ไม่ได้ และ group หรือ array ต้องมี field ที่เก็บค่าอยู่ด้วย
+
+### join {#join}
+
+เอกสารของ collection อื่นที่มี relationship ชี้มาที่เอกสารนี้ แสดงบนหน้าของเอกสารนี้ เช่น กิจกรรมของดีล รายการในคำสั่งซื้อ
+หรืองานในโปรเจกต์ field นี้ไม่เก็บค่าเอง ลิงก์อยู่ที่ relationship ของอีก collection
+
+```ts
+// deals
+{ name: 'activities', type: 'join', collection: 'activities', on: 'deal' }
+// activities
+{ name: 'deal', type: 'relationship', to: 'deals', index: true }
+```
+
+- `collection`: collection ที่เอกสารชี้มาที่นี่ `on`: relationship ของมันที่ชี้มาที่ collection นี้ ต้องอยู่ระดับบนสุด ไม่ localized
+  จะเป็นค่าเดียวหรือ `hasMany` ก็ได้ และต้องชี้มาที่ collection นี้ collection เดียว ไม่ใช่[หลาย collection](#several-collections)
+- `sort`: ลำดับ แบบเดียวกับ `find` ค่าเริ่มต้น `-createdAt` คือใหม่สุดก่อน
+- `limit`: จำนวน 1 ถึง 100 ค่าเริ่มต้น 10
+
+เติมค่าเมื่ออ่านเอกสารเดียวที่ depth 1 ขึ้นไป: `findById` และ `GET <api>/<collection>/<id>`
+
+```ts
+const deal = await cms.findById('deals', 1)
+deal.activities // { docs: [...], hasNextPage: true, totalDocs: 14 }
+```
+
+- อ่านในนามผู้เรียกด้วยสิทธิ์ `read` ของอีก collection ดังนั้น `totalDocs` นับเฉพาะที่ผู้เรียกอ่านได้
+  คนที่อ่านกิจกรรมไม่ได้จะได้ `{ docs: [], hasNextPage: false, totalDocs: 0 }` และเอกสารที่ได้เป็น depth 0
+- `find`, รายการ และ depth 0 ไม่เติมค่านี้ เพราะรายการดีล 50 รายการจะ query เพิ่มอีก 50 ครั้ง ถ้าต้องการมากกว่า `limit`
+  ให้กรองที่อีก collection: `find('activities', { where: { deal: { equals: 1 } } })`
+- ค่าที่ส่งมาให้ field นี้ถูกตัดทิ้ง และใช้กรองหรือเรียงไม่ได้ GraphQL และ MCP ยังไม่มี field นี้
+- ใส่ `index: true` ให้ relationship ที่ `on` ระบุ เพราะทุกครั้งที่อ่านจะกรองด้วย field นั้น
+
+ในหน้า admin จะเป็นรายการตามตำแหน่งที่วางในฟอร์ม แต่ละแถวคือชื่อเอกสารและเวลาที่สร้าง คลิกแล้วไปที่เอกสารนั้น
+ปุ่ม **สร้าง** เปิดอีก collection ในแผงด้านข้างพร้อมตั้ง `on` เป็นเอกสารนี้ไว้ให้ ไม่มีปุ่มนี้สำหรับ collection ที่มี drafts,
+versions หรือ preview เหมือนปุ่ม **สร้าง** ของ relationship ส่วน **ดูทั้งหมด** เปิดรายการของอีก collection ที่กรองเฉพาะเอกสารนี้
+(`?where[deal][equals]=1`) ลิงก์รูปแบบนี้ใช้กรองรายการใดก็ได้
+
+join ใช้ได้เฉพาะ field ระดับบนสุดของ collection: ไม่อยู่ใน group, array หรือ blocks และใช้กับ global ไม่ได้
 
 ## วิธีจัดเก็บ field {#how-fields-are-stored}
 

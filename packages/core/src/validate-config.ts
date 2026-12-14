@@ -14,7 +14,14 @@ import { ADAPTER_API_VERSION } from './database.js'
 import { warnDeprecated } from './deprecation.js'
 import { hasEmail } from './email-providers.js'
 import type { ConfigIssue } from './errors.js'
-import { FIELD_TYPES, type Field, type RichTextBlock, type SelectOption } from './fields.js'
+import {
+  type Block,
+  FIELD_TYPES,
+  type Field,
+  JOIN_LIMIT_MAX,
+  type RichTextBlock,
+  type SelectOption,
+} from './fields.js'
 import { NAV_ID, navGroups, navIds } from './nav.js'
 import { fieldAt, SEARCHABLE_TYPES } from './search.js'
 import { turnstileKeyProblem } from './spam.js'
@@ -166,6 +173,7 @@ export function validateConfig(config: Config): ConfigIssue[] {
     })
     validateMenuItem(global.admin, `${path}.admin`, add)
   })
+  validateJoins(collections, globals, add)
 
   const plugins: unknown = config.plugins
   if (
@@ -1692,6 +1700,118 @@ function validateContainer(
   validateFields(container.fields, `${path}.fields`, reserved, collectionSlugs, add)
 }
 
+/** Field types a `join` can sort by: those stored in one column. */
+const SORTABLE_TYPES: ReadonlySet<string> = new Set([
+  'text',
+  'textarea',
+  'number',
+  'boolean',
+  'date',
+  'email',
+  'select',
+  'slug',
+  'relationship',
+  'upload',
+])
+
+/**
+ * `join` fields (ADR-0082): only a collection's top-level fields, and `on` a top-level, unlocalized
+ * relationship of `collection` that points at that collection and no other.
+ */
+function validateJoins(
+  collections: readonly CollectionConfig[],
+  globals: readonly GlobalConfig[],
+  add: Add,
+) {
+  // The lists of fields inside a field: a group's or array's, each block's.
+  const inner = (field: Field, here: string): [readonly Field[], string][] => {
+    if ((field.type === 'group' || field.type === 'array') && Array.isArray(field.fields))
+      return [[field.fields, `${here}.fields`]]
+    if (field.type === 'blocks' || field.type === 'richText') {
+      const blocks: readonly Block[] = Array.isArray(field.blocks) ? field.blocks : []
+      return blocks.map((block, i) => [block?.fields ?? [], `${here}.blocks[${i}].fields`])
+    }
+    return []
+  }
+  const nested = (fields: readonly Field[], at: string) => {
+    for (const field of Array.isArray(fields) ? fields : []) {
+      if (!field || typeof field !== 'object') continue
+      const here = `${at}.${field.name}`
+      if (field.type === 'join')
+        add(
+          here,
+          "a join field can't be inside a group, an array or blocks",
+          'put it at the top level',
+        )
+      for (const [list, path] of inner(field, here)) nested(list, path)
+    }
+  }
+  const containers = (fields: readonly Field[] | undefined, at: string) => {
+    for (const field of Array.isArray(fields) ? fields : []) {
+      if (!field || typeof field !== 'object') continue
+      for (const [list, path] of inner(field, `${at}.${field.name}`)) nested(list, path)
+    }
+  }
+  for (const global of globals) {
+    const at = `globals.${global?.slug}.fields`
+    for (const field of Array.isArray(global?.fields) ? global.fields : [])
+      if (field?.type === 'join')
+        add(`${at}.${field.name}`, "a global can't have a join field: nothing points at a global")
+    containers(global?.fields, at)
+  }
+  const bySlug = new Map(collections.map((c) => [c?.slug, c]))
+  for (const collection of collections) {
+    const at = `collections.${collection?.slug}.fields`
+    containers(collection?.fields, at)
+    for (const join of Array.isArray(collection?.fields) ? collection.fields : []) {
+      if (join?.type !== 'join') continue
+      const path = `${at}.${join.name}`
+      const target = bySlug.get(join.collection)
+      if (!target) {
+        add(
+          `${path}.collection`,
+          `unknown collection ${JSON.stringify(join.collection)}`,
+          `use one of: ${collections.map((c) => c?.slug).join(', ')}`,
+        )
+        continue
+      }
+      const fields = Array.isArray(target.fields) ? target.fields : []
+      const on = fields.find((f) => f?.name === join.on)
+      const example = `e.g. in "${target.slug}": { name: '${join.on}', type: 'relationship', to: '${collection.slug}' }`
+      if (!on)
+        add(
+          `${path}.on`,
+          `"${target.slug}" has no top-level field ${JSON.stringify(join.on)}`,
+          example,
+        )
+      else if (on.type !== 'relationship' || on.to !== collection.slug)
+        add(
+          `${path}.on`,
+          `must be a relationship of "${target.slug}" to "${collection.slug}" only (got ${on.type === 'relationship' ? `to ${JSON.stringify(on.to)}` : on.type})`,
+          example,
+        )
+      else if (on.localized)
+        add(`${path}.on`, `"${target.slug}.${on.name}" is localized: a join needs one value`)
+      const sort = typeof join.sort === 'string' ? join.sort.replace(/^-/, '') : undefined
+      if (sort && !SYSTEM_FIELD_NAMES.has(sort)) {
+        const by = fields.find((f) => f?.name === sort)
+        if (
+          !by ||
+          !SORTABLE_TYPES.has(by.type) ||
+          ('hasMany' in by && by.hasMany === true) ||
+          (by.type === 'relationship' && typeof by.to !== 'string') ||
+          by.computed?.mode === 'virtual'
+        )
+          add(
+            `${path}.sort`,
+            `"${target.slug}" has no top-level field ${JSON.stringify(sort)} to sort by`,
+            "e.g. sort: '-createdAt'",
+          )
+      }
+    }
+  }
+}
+
 function validateFields(
   fields: readonly Field[],
   path: string,
@@ -2171,6 +2291,34 @@ function validateField(
       for (const option of stored)
         if ((field as unknown as Record<string, unknown>)[option] !== undefined)
           add(`${path}.${option}`, 'has no effect on a ui field, which stores nothing')
+      break
+    }
+    case 'join': {
+      // The documents pointing here (ADR-0082): stores nothing. `collection` and `on` are checked
+      // with the whole config (`validateJoins`).
+      const stored = [
+        'required',
+        'unique',
+        'uniqueWithin',
+        'index',
+        'defaultValue',
+        'validate',
+        'hidden',
+        'localized',
+        'computed',
+      ] as const
+      for (const option of stored)
+        if ((field as unknown as Record<string, unknown>)[option] !== undefined)
+          add(`${path}.${option}`, 'has no effect on a join field, which stores nothing')
+      const limit: unknown = field.limit
+      if (
+        limit !== undefined &&
+        (!Number.isInteger(limit) || (limit as number) < 1 || (limit as number) > JOIN_LIMIT_MAX)
+      )
+        add(`${path}.limit`, `must be a whole number from 1 to ${JOIN_LIMIT_MAX}`)
+      const sort: unknown = field.sort
+      if (sort !== undefined && (typeof sort !== 'string' || sort.replace(/^-/, '') === ''))
+        add(`${path}.sort`, "must be a field name, with '-' first for the reverse order")
       break
     }
     case 'array':

@@ -47,6 +47,7 @@ import {
   applyComputed,
   type ComputeMode,
   hasComputed,
+  joinQueryMessage,
   virtualAlong,
   virtualQueryMessage,
   wherePaths,
@@ -101,7 +102,15 @@ import {
   UnauthorizedError,
   ValidationError,
 } from './errors.js'
-import { type Field, type FilterOptions, mimeAllowedBy, uniqueWithinOf } from './fields.js'
+import {
+  type Field,
+  type FilterOptions,
+  JOIN_LIMIT,
+  JOIN_SORT,
+  type JoinValue,
+  mimeAllowedBy,
+  uniqueWithinOf,
+} from './fields.js'
 import type {
   CollectionDocument,
   CollectionSlug,
@@ -147,7 +156,7 @@ import {
   realtimeRow,
   type Subscription,
 } from './realtime.js'
-import { resolveConfig } from './resolve-config.js'
+import { joinFieldsOf, resolveConfig } from './resolve-config.js'
 import { cacheTags } from './rest/http-cache.js'
 import { Roles } from './roles.js'
 import { encode, fromBase64Url, toBase64Url } from './runtime/bytes.js'
@@ -863,8 +872,55 @@ export class EasyCMS<C extends Config = Config> {
         ...options,
         draft,
       })
+      if (out) await this.fillJoins(config, out, guard, { ...options, draft })
       return (out ?? null) as Doc<C, S, L> | null
     })
+  }
+
+  /**
+   * Fills a document's `join` fields (ADR-0082) at depth ≥ 1: the documents pointing at it, read
+   * by `find` as the same caller, so read access (and `totalDocs`) is theirs. Single reads only.
+   */
+  private async fillJoins(
+    config: CollectionConfig,
+    doc: RawDocument,
+    guard: Guard,
+    options: ReadOptions & { readonly locale?: string },
+  ): Promise<void> {
+    const joins = joinFieldsOf(config)
+    if (joins.length === 0) return
+    const depth = Math.max(0, Math.min(MAX_DEPTH, Math.trunc(options.depth ?? DEFAULT_DEPTH)))
+    if (depth < 1) return
+    const read = await this.fieldChecker('read', guard, doc.id as ID, undefined)
+    await Promise.all(
+      joins.map(async (join) => {
+        if (read && !(await read.allows(join))) return
+        const empty: JoinValue = { docs: [], hasNextPage: false, totalDocs: 0 }
+        const found = await this.find(join.collection as Slug<C>, {
+          where: { [join.on]: { equals: doc.id } },
+          sort: join.sort ?? JOIN_SORT,
+          limit: join.limit ?? JOIN_LIMIT,
+          page: 1,
+          depth: 0,
+          draft: options.draft === true,
+          overrideAccess: !guard.enforce,
+          ...(guard.user ? { user: guard.user } : {}),
+          context: guard.context,
+          ...(options.locale ? { locale: options.locale } : {}),
+          ...(options.fallbackLocale !== undefined
+            ? { fallbackLocale: options.fallbackLocale }
+            : {}),
+        }).catch((error) => {
+          if (error instanceof ForbiddenError || error instanceof UnauthorizedError) return null
+          throw error
+        })
+        const page = found as PaginatedDocs<Data> | null
+        const value: JoinValue = page
+          ? { docs: page.docs, hasNextPage: page.hasNextPage, totalDocs: page.totalDocs }
+          : empty
+        ;(doc as Data)[join.name] = value
+      }),
+    )
   }
 
   /**
@@ -5408,8 +5464,17 @@ function loadSharp(): Promise<SharpFactory | undefined> {
   return sharpModule
 }
 
-/** Virtual computed fields have no column: filtering or sorting by one is refused (ADR-0075). */
+/**
+ * Virtual computed fields (ADR-0075) and joins (ADR-0082) have no column: filtering or sorting by
+ * one is refused.
+ */
 function checkVirtualQuery(config: CollectionConfig, paths: readonly string[]) {
+  const joins = joinFieldsOf(config)
+  if (joins.length > 0)
+    for (const path of paths) {
+      const name = path.split('.')[0]
+      if (joins.some((join) => join.name === name)) throw new QueryError(joinQueryMessage(path))
+    }
   if (!hasComputed(config.fields)) return
   for (const path of paths) {
     const field = virtualAlong(config.fields, path)

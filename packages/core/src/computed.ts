@@ -217,3 +217,8 @@ export function wherePaths(where: Where | undefined): string[] {
 export const virtualQueryMessage = (path: string, field: string) =>
   `"${path}" can't be filtered or sorted by: "${field}" is a virtual computed field (worked out ` +
   "when read, no column). Use computed: { mode: 'stored' } to filter and sort by it"
+
+/** The message for filtering or sorting by a `join` field (ADR-0082). */
+export const joinQueryMessage = (path: string) =>
+  `"${path}" can't be filtered or sorted by: it is a join field (the documents pointing here, ` +
+  'no column). Filter the other collection by its relationship instead'

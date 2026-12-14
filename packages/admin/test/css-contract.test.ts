@@ -113,8 +113,8 @@ describe('the data-ecms hooks in the guide (admin-theme.md)', () => {
   const hooks = firstColumn(hooksSection).map((cell) => cell.match(/data-ecms="([\w-]+)"/)?.[1])
   const inVue = new Set([...vue.matchAll(/\sdata-ecms="([\w-]+)"/g)].map((match) => match[1]))
 
-  it('reads the 12 hooks from the table', () => {
-    expect(hooks).toHaveLength(12)
+  it('reads the 13 hooks from the table', () => {
+    expect(hooks).toHaveLength(13)
     expect(hooks).not.toContain(undefined)
   })
 

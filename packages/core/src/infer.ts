@@ -1,6 +1,13 @@
 import type { ID } from './access.js'
 import type { CollectionConfig, Config, PluginTypes, TypedPlugin } from './config.js'
-import type { Block, CustomFieldTypes, Field, RichTextDocument, SelectOption } from './fields.js'
+import type {
+  Block,
+  CustomFieldTypes,
+  Field,
+  JoinValue,
+  RichTextDocument,
+  SelectOption,
+} from './fields.js'
 
 type Simplify<T> = { [K in keyof T]: T[K] } & {}
 
@@ -281,7 +288,13 @@ type OneLocaleValue<F extends Field, C extends Config, A extends boolean> = F ex
                             readonly blocks: infer B extends readonly Block[]
                           }
                         ? BlockValue<B[number], C, A>[]
-                        : CustomValue<F>
+                        : F extends { readonly type: 'join'; readonly collection: infer S }
+                          ? JoinValue<
+                              [CollectionBySlug<C, S>] extends [never]
+                                ? Record<string, unknown>
+                                : CollectionDocument<C, S & string, A>
+                            >
+                          : CustomValue<F>
 
 /** The value of a field of an added type (`CustomFieldTypes`). */
 type CustomValue<F> = F extends { readonly type: infer T extends keyof CustomFieldTypes }
@@ -450,8 +463,11 @@ type NeedsInput<F extends Field> = F extends { readonly required: true }
         : F
   : never
 
-/** The fields input may set: not computed ones (ADR-0075), which are worked out. */
-type Writable<Fs extends readonly Field[]> = Exclude<Visible<Fs>, { readonly computed: object }>
+/** The fields input may set: not computed ones (ADR-0075), which are worked out, nor joins. */
+type Writable<Fs extends readonly Field[]> = Exclude<
+  Visible<Fs>,
+  { readonly computed: object } | { readonly type: 'join' }
+>
 
 export type FieldsInput<Fs extends readonly Field[]> = Simplify<
   { -readonly [F in NeedsInput<Writable<Fs>> as F['name']]: InputValue<F> } & {
