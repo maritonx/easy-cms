@@ -153,6 +153,7 @@ system that is dark. Change dark colors in both:
 | `[data-ecms="edit-sidebar"]` | The side column of an edit page and a global. |
 | `[data-ecms="edit-header"]` | Your components beside Save (`admin.edit.header`). |
 | `[data-ecms="edit-component"]` | Your form in place of the admin's (`admin.edit.component`). |
+| `[data-ecms="join-field"]` | A `join` field's list of the documents pointing here, with its buttons. |
 | `[data-ecms="list-header"]` | Your components above a list (`admin.list.header`). |
 | `[data-ecms="list-layout"]` | A layout of the list in place of the table (`admin.list.layouts`); `data-layout` is its name. |
 | `[data-ecms="auth"]` | The login page and the other pages before login. `data-ecms-view`: `login`, `setup`, `forgot-password`, `reset-password`, `verify-email`. |

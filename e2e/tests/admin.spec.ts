@@ -3121,6 +3121,45 @@ test.describe('logged in as admin', () => {
     await expect(page.getByRole('link', { name: 'Travel' })).toBeVisible()
   })
 
+  test("lists a category's posts on its page, and all of them on the list (join, ADR-0082)", async ({
+    page,
+  }) => {
+    // The standalone app's categories have a `join` of their posts.
+    test.skip(!standalone(), 'the join is in the standalone example')
+    await page.goto('/admin/')
+    const me = (await (await page.request.get('/api/cms/auth/me')).json()) as { csrfToken: string }
+    const headers = { 'x-csrf-token': me.csrfToken, origin: new URL(page.url()).origin }
+    const category = (await (
+      await page.request.post('/api/cms/categories?depth=0', { headers, data: { name: 'Joined' } })
+    ).json()) as { id: number }
+    const posts: number[] = []
+    for (let n = 1; n <= 6; n++) {
+      const created = await page.request.post('/api/cms/posts?depth=0', {
+        headers,
+        data: { title: `Joined post ${n}`, category: category.id },
+      })
+      posts.push(((await created.json()) as { id: number }).id)
+    }
+
+    // On the category's page: the newest five, each a link to the post.
+    await page.goto(`/admin/collections/categories?edit=${category.id}`)
+    const list = page.getByRole('dialog').getByRole('group', { name: 'Posts' })
+    await expect(list.getByRole('listitem')).toHaveCount(5)
+    await expect(list.getByRole('listitem').first()).toContainText('Joined post 6')
+    await expect(list.getByRole('link', { name: 'Joined post 1' })).toHaveCount(0)
+    // Posts have drafts: created on their own page, not from here.
+    await expect(list.getByRole('button', { name: 'Create Post' })).toHaveCount(0)
+
+    // "See all": the posts list, filtered to this category.
+    await list.getByRole('link', { name: 'See all (6)' }).click()
+    await expect(page).toHaveURL(/\/admin\/collections\/posts\?/)
+    await expect(page.getByRole('list', { name: 'Filters' }).getByRole('listitem')).toHaveCount(1)
+    await expect(page.getByRole('row', { name: /Joined post/ })).toHaveCount(6)
+
+    for (const id of posts) await page.request.delete(`/api/cms/posts/${id}`, { headers })
+    await page.request.delete(`/api/cms/categories/${category.id}`, { headers })
+  })
+
   test('invites a user by email and resets forgotten passwords (password links)', async ({
     page,
     browser,

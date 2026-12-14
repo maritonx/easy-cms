@@ -98,6 +98,15 @@ export default defineConfig({
           presets: ['#2f6f5e', '#e8a33d', '#c2410c', '#2563eb', '#7c3aed'],
           label: { en: 'Color', th: 'สี' },
         },
+        // The posts in this category, newest first: stores nothing (ADR-0082).
+        {
+          name: 'posts',
+          type: 'join',
+          collection: 'posts',
+          on: 'category',
+          limit: 5,
+          label: { en: 'Posts', th: 'โพสต์' },
+        },
       ],
     },
     {

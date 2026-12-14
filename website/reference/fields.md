@@ -62,6 +62,7 @@ An `AdminComponent` is a custom element name (lowercase, with a `-`), or `{ tag,
 | `array` | rows with `id` and sub-fields | [`fields`, `minRows`, `maxRows`](#array) |
 | `group` | an object | [`fields`](#group) |
 | `blocks` | rows of several kinds, with `blockType` | [`blocks`, `minRows`, `maxRows`](#blocks) |
+| `join` | on single reads: `{ docs, hasNextPage, totalDocs }` | [`collection`, `on`, `sort`, `limit`](#join) |
 
 Packages add more types, e.g. `color` from `@easy-cms/fields`: see [Custom field types](/guide/field-types).
 
@@ -127,6 +128,19 @@ Packages add more types, e.g. `color` from `@easy-cms/fields`: see [Custom field
 | `fields` | `Field[]` | **Required**. The fields of each row. |
 | `minRows` | `number` | Fewest rows. |
 | `maxRows` | `number` | Most rows. |
+
+<!-- api: JoinField -->
+### join
+
+Stores nothing: the documents of `collection` pointing here, on single reads at depth 1 or more
+([guide](../guide/fields#join)).
+
+| Option | Type | |
+|---|---|---|
+| `collection` | `string` | **Required**. The collection whose documents point here. |
+| `on` | `string` | **Required**. Its relationship to this collection (and no other): top-level, not localized. |
+| `sort` | `string` | Their order, as in `find`. Default `-createdAt`. |
+| `limit` | `number` | How many, 1 to 100. Default 10. |
 
 <!-- api: GroupField -->
 ### group

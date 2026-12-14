@@ -286,8 +286,9 @@ type Query = Readonly<Record<string, unknown>>
 
 /**
  * The conditions in a list's URL: `where[and][<i>][<field>][<op>]=<value>` (lists comma-joined,
- * as the REST API reads them), then the older `?status=` and `?f_<field>=` links, which plugins
- * still make (e.g. a form's submissions: `?f_form=3`).
+ * as the REST API reads them), then `where[<field>][<op>]=` (a join's "See all"), then the older
+ * `?status=` and `?f_<field>=` links, which plugins still make (e.g. a form's submissions:
+ * `?f_form=3`).
  */
 export function readConditions(query: Query): Condition[] {
   const byIndex = new Map<number, { field: string; ops: Record<string, unknown> }>()
@@ -303,6 +304,19 @@ export function readConditions(query: Query): Condition[] {
   }
   const out: Condition[] = [...byIndex.entries()].sort(([a], [b]) => a - b).map(([, c]) => c)
   const has = (field: string) => out.some((c) => c.field === field)
+  // `where[<field>][<op>]=`, as the REST API reads it too: e.g. a join's "See all" (ADR-0082).
+  const plain = new Map<string, Record<string, unknown>>()
+  for (const [key, raw] of Object.entries(query)) {
+    if (key.startsWith(PREFIX) || typeof raw !== 'string') continue
+    const match = /^where\[([^\]]+)\]\[([a-z_]+)\]$/.exec(key)
+    if (!match) continue
+    const [, field, op] = match as unknown as [string, string, string]
+    if (field === 'and' || field === 'or' || has(field)) continue
+    const ops = plain.get(field) ?? {}
+    ops[op] = op === 'in' || op === 'not_in' ? (raw === '' ? [] : raw.split(',')) : raw
+    plain.set(field, ops)
+  }
+  for (const [field, ops] of plain) out.push({ field, ops })
   if (typeof query.status === 'string' && query.status && !has('status'))
     out.push({ field: 'status', ops: { equals: query.status } })
   for (const [key, raw] of Object.entries(query)) {
@@ -321,7 +335,7 @@ export function writeConditions(
 ): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {}
   for (const key of Object.keys(query))
-    if (key.startsWith(PREFIX) || key.startsWith('f_') || key === 'status') out[key] = undefined
+    if (key.startsWith('where[') || key.startsWith('f_') || key === 'status') out[key] = undefined
   conditions.forEach((condition, i) => {
     for (const [op, value] of Object.entries(condition.ops))
       out[`${PREFIX}${i}][${condition.field}][${op}]`] = Array.isArray(value)

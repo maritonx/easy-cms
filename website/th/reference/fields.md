@@ -62,6 +62,7 @@
 | `array` | แถวที่มี `id` และ field ย่อย | [`fields`, `minRows`, `maxRows`](#array) |
 | `group` | object | [`fields`](#group) |
 | `blocks` | แถวหลายชนิด มี `blockType` | [`blocks`, `minRows`, `maxRows`](#blocks) |
+| `join` | เมื่ออ่านเอกสารเดียว: `{ docs, hasNextPage, totalDocs }` | [`collection`, `on`, `sort`, `limit`](#join) |
 
 แพ็กเกจเพิ่มชนิดอื่นได้ เช่น `color` จาก `@easy-cms/fields` ดู[ชนิด field เพิ่มเติม](/th/guide/field-types)
 
@@ -127,6 +128,18 @@
 | `fields` | `Field[]` | **จำเป็น** field ของแต่ละแถว |
 | `minRows` | `number` | จำนวนแถวน้อยที่สุด |
 | `maxRows` | `number` | จำนวนแถวมากที่สุด |
+
+<!-- api: JoinField -->
+### join {#join}
+
+ไม่เก็บค่า: เอกสารของ `collection` ที่ชี้มาที่นี่ เติมค่าเมื่ออ่านเอกสารเดียวที่ depth 1 ขึ้นไป ([คู่มือ](../guide/fields#join))
+
+| ตัวเลือก | Type | |
+|---|---|---|
+| `collection` | `string` | **จำเป็น** collection ที่เอกสารชี้มาที่นี่ |
+| `on` | `string` | **จำเป็น** relationship ของมันที่ชี้มาที่ collection นี้ (collection เดียว) อยู่ระดับบนสุดและไม่ localized |
+| `sort` | `string` | ลำดับ แบบเดียวกับ `find` ค่าเริ่มต้น `-createdAt` |
+| `limit` | `number` | จำนวน 1 ถึง 100 ค่าเริ่มต้น 10 |
 
 <!-- api: GroupField -->
 ### group {#group}

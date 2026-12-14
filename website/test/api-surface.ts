@@ -51,6 +51,7 @@ export const FIELD_INTERFACES = [
   'ArrayField',
   'GroupField',
   'BlocksField',
+  'JoinField',
   'Block',
 ] as const
 

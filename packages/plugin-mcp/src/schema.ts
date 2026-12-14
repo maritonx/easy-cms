@@ -128,8 +128,9 @@ export function fieldSchema(field: Field): JsonSchema {
           }),
         },
       }
-    // Stores nothing (and is gone from a resolved config).
+    // Store nothing (and are gone from a resolved config); joins aren't in MCP (ADR-0082).
     case 'ui':
+    case 'join':
       return {}
   }
 }
@@ -137,7 +138,9 @@ export function fieldSchema(field: Field): JsonSchema {
 /** An object of fields. `required` lists required fields when `strict` (creating). */
 export function objectSchema(fields: readonly Field[], strict: boolean): JsonSchema {
   // Computed fields (ADR-0075) are worked out, never given.
-  const visible = fields.filter((f) => !f.hidden && f.type !== 'ui' && !f.computed)
+  const visible = fields.filter(
+    (f) => !f.hidden && f.type !== 'ui' && f.type !== 'join' && !f.computed,
+  )
   const required = strict
     ? visible
         .filter((f) => f.required && f.defaultValue === undefined && f.type !== 'slug')

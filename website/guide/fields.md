@@ -41,6 +41,7 @@ Every field has a `name` and a `type`. Common options:
 | `group` | nested object | `fields` |
 | `blocks` | list of rows of different kinds, each with `id` and `blockType` | `blocks`, `minRows`, `maxRows` |
 | `ui` | none: a component in the edit form | `admin.component` (required), see [ui](#ui) |
+| `join` | on single reads: the documents of another collection pointing here | `collection`, `on`, `sort`, `limit`, see [join](#join) |
 
 ### select
 
@@ -255,6 +256,50 @@ panel's fields, with `admin.condition`. Its [component](./plugins#admin-componen
 page's state (the document as it is being typed) and can set other fields. Without a `label`,
 the component shows alone. Value options (`required`, `defaultValue`, `access`…) are refused, and a
 group or array needs a field that stores a value beside it.
+
+### join
+
+The documents of another collection whose relationship points at this one, on this one's page:
+a deal's activities, an order's lines, a project's tasks. It stores nothing; the other
+collection's relationship holds the link.
+
+```ts
+// deals
+{ name: 'activities', type: 'join', collection: 'activities', on: 'deal' }
+// activities
+{ name: 'deal', type: 'relationship', to: 'deals', index: true }
+```
+
+- `collection`: the collection whose documents point here. `on`: its relationship to this
+  collection, top-level and not localized, single or `hasMany`. It must point at this collection
+  only, not [several](#several-collections).
+- `sort`: their order, as in `find`. Default `-createdAt`, newest first.
+- `limit`: how many, 1 to 100. Default 10.
+
+Single reads at depth 1 or more fill it: `findById` and `GET <api>/<collection>/<id>`.
+
+```ts
+const deal = await cms.findById('deals', 1)
+deal.activities // { docs: [...], hasNextPage: true, totalDocs: 14 }
+```
+
+- Its documents are read as the caller, with the other collection's `read` access, so `totalDocs`
+  counts only what the caller may read. Someone who can't read activities gets
+  `{ docs: [], hasNextPage: false, totalDocs: 0 }`. The documents come at depth 0.
+- `find`, lists and depth 0 don't fill it: a list of 50 deals would make 50 more queries. For more
+  than `limit`, filter the other collection: `find('activities', { where: { deal: { equals: 1 } } })`.
+- Values sent for it are dropped, and it can't be filtered or sorted by. GraphQL and MCP don't
+  have it yet.
+- Put `index: true` on the relationship `on` names: each read filters by it.
+
+In the admin it is a list where it is placed in the form. Each row is the document's title and
+when it was made, and links to it. **Create** opens the other collection in a panel with `on` set to
+this document; it isn't there for collections with drafts, versions or preview, as for a
+relationship's **Create**. **See all** opens the other collection's list filtered to this
+document (`?where[deal][equals]=1`). A link of that form filters any list.
+
+Only a collection's top-level fields can be joins: not in groups, arrays or blocks, nor on a
+global.
 
 ## How fields are stored
 

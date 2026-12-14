@@ -30,7 +30,14 @@ import type {
   LayoutNode,
   SidebarPanel,
 } from '../config.js'
-import { type AdminComponent, type Field, type Label, TRIGRAM_LIKE_MIN } from '../fields.js'
+import {
+  type AdminComponent,
+  type Field,
+  JOIN_LIMIT,
+  JOIN_SORT,
+  type Label,
+  TRIGRAM_LIKE_MIN,
+} from '../fields.js'
 import type { EasyCMS } from '../local-api.js'
 import { expandMimeTypes } from '../media.js'
 import {
@@ -168,6 +175,8 @@ export interface AdminField {
   width?: string
   /** Shown only when its siblings match (`admin.condition`). */
   condition?: FieldCondition
+  /** A `join` field (ADR-0082): the documents of `collection` whose `on` points here. */
+  join?: { collection: string; on: string; sort: string; limit: number }
 }
 
 export interface AdminCollection {
@@ -528,6 +537,17 @@ async function serializeFields(
       // A component alone: without a label of its own, none is shown.
       case 'ui':
         if (field.label === undefined) f.label = ''
+        break
+      // The documents pointing here (ADR-0082): the admin lists them itself.
+      case 'join':
+        f.join = {
+          collection: field.collection,
+          on: field.on,
+          sort: field.sort ?? JOIN_SORT,
+          limit: field.limit ?? JOIN_LIMIT,
+        }
+        f.readOnly = true
+        f.noFilter = true
         break
     }
     out.push(f)

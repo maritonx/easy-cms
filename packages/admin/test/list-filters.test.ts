@@ -132,6 +132,25 @@ describe('list filters (#88)', () => {
     ).toEqual([{ field: 'status', ops: { equals: 'published' } }])
   })
 
+  it('reads where[<field>][<op>]= as the REST API does, e.g. a join’s "See all" (ADR-0082)', () => {
+    expect(readConditions({ 'where[deal][equals]': '12', 'where[tags][in]': 'a,b' })).toEqual([
+      { field: 'deal', ops: { equals: '12' } },
+      { field: 'tags', ops: { in: ['a', 'b'] } },
+    ])
+    // `and` and `or` aren't fields; a condition in the panel's form wins.
+    expect(
+      readConditions({
+        'where[and][0][deal][equals]': '3',
+        'where[deal][equals]': '12',
+        'where[or][0]': 'x',
+      }),
+    ).toEqual([{ field: 'deal', ops: { equals: '3' } }])
+    // Written back in the panel's form, the plain key cleared.
+    expect(
+      writeConditions([{ field: 'deal', ops: { equals: '12' } }], { 'where[deal][equals]': '12' }),
+    ).toEqual({ 'where[deal][equals]': undefined, 'where[and][0][deal][equals]': '12' })
+  })
+
   it('reads a where from the config or a component as the panel’s conditions (#508)', () => {
     expect(
       conditionsOfWhere({

@@ -363,6 +363,43 @@ export interface UiField extends BaseField<'ui', never> {
   readonly admin: FieldAdmin & { readonly component: AdminComponent }
 }
 
+/**
+ * Stores nothing: on a document's page, the documents of `collection` whose relationship `on`
+ * points at it (ADR-0082), e.g. a deal's activities. Read on single-document reads at depth ≥ 1
+ * as `{ docs, hasNextPage, totalDocs }`, with the reader's access; values sent for it are dropped.
+ * A collection's top-level fields only.
+ *
+ * ```ts
+ * { name: 'activities', type: 'join', collection: 'activities', on: 'deal' }
+ * ```
+ */
+export interface JoinField extends BaseField<'join', never> {
+  /** The collection whose documents point here. */
+  readonly collection: string
+  /**
+   * The relationship in `collection` that points at this collection (and only this one): single
+   * or `hasMany`, top-level, not localized.
+   */
+  readonly on: string
+  /** Order of the documents, as in `find` (`-` for newest first). Default `-createdAt`. */
+  readonly sort?: string
+  /** How many documents a read gives, 1 to 100. Default 10. */
+  readonly limit?: number
+}
+
+/** The value of a `join` field (ADR-0082), on single-document reads at depth ≥ 1. */
+export interface JoinValue<TDoc = Record<string, unknown>> {
+  readonly docs: TDoc[]
+  readonly hasNextPage: boolean
+  readonly totalDocs: number
+}
+
+/** `limit` of a `join` field when it sets none, and the most it may set. */
+export const JOIN_LIMIT = 10
+export const JOIN_LIMIT_MAX = 100
+/** `sort` of a `join` field when it sets none. */
+export const JOIN_SORT = '-createdAt'
+
 export type Field =
   | CustomField
   | TextField
@@ -381,6 +418,7 @@ export type Field =
   | GroupField
   | BlocksField
   | UiField
+  | JoinField
 
 export type FieldType = Field['type']
 
@@ -407,4 +445,5 @@ export const FIELD_TYPES = [
   'group',
   'blocks',
   'ui',
+  'join',
 ] as const satisfies readonly FieldType[]

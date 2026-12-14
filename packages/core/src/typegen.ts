@@ -1,6 +1,7 @@
 import { INTERNAL_COLLECTIONS, MEDIA } from './builtins.js'
 import type { CollectionConfig, GlobalConfig, ResolvedConfig } from './config.js'
 import { type Field, isHasMany } from './fields.js'
+import { joinFieldsOf } from './resolve-config.js'
 
 const pascal = (name: string) =>
   name
@@ -106,13 +107,16 @@ function fieldType(field: Field, n: Names, indent: string): string {
     // Stores nothing (and is gone from a resolved config).
     case 'ui':
       return 'never'
+    // Filled on single reads at depth ≥ 1 (ADR-0082); its documents are read at depth 0.
+    case 'join':
+      return `{ docs: ${n.collections.get(field.collection) ?? 'Record<string, unknown>'}[]; hasNextPage: boolean; totalDocs: number }`
   }
 }
 
 function fieldLines(fields: readonly Field[], n: Names, indent: string): string[] {
   const lines: string[] = []
   for (const field of fields) {
-    if (field.hidden || field.type === 'ui') continue
+    if (field.hidden || field.type === 'ui' || field.type === 'join') continue
     const type = fieldType(field, n, indent)
     // Arrays and hasMany values are always arrays (possibly empty); groups are always objects.
     const alwaysPresent =
@@ -138,6 +142,9 @@ function collectionInterface(collection: CollectionConfig, name: string, n: Name
       ? collection.fields.filter((f) => f.name !== 'sizes')
       : collection.fields
   lines.push(...fieldLines(fields, n, '  '))
+  // Joins are gone from a resolved config's fields; only single reads have them.
+  for (const join of joinFieldsOf(collection))
+    if (!join.hidden) lines.push(`  ${key(join.name)}?: ${fieldType(join, n, '  ')}`)
   if (collection.drafts) lines.push(`  status: 'draft' | 'published'`)
   lines.push('  createdAt: string', '  updatedAt: string')
   return `export interface ${name} {\n${lines.join('\n')}\n}`

@@ -35,7 +35,7 @@ import { type Config, PLUGIN_API_VERSION, type ResolvedConfig } from './config.j
 import { hasEmail } from './email-providers.js'
 import { ConfigError } from './errors.js'
 import { applyFieldTypes, fieldTypeModules } from './field-types.js'
-import type { Field } from './fields.js'
+import type { Field, JoinField } from './fields.js'
 import { rolesCollection } from './roles.js'
 import { trimSlashes } from './slashes.js'
 import { withStateMachine } from './state-machine.js'
@@ -243,20 +243,28 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
   return final
 }
 
-/** A container's fields as the admin shows them: `ui` fields included (see `withoutUiFields`). */
+/**
+ * A container's fields as the admin shows them: `ui` and `join` fields included (see
+ * `withoutUiFields`).
+ */
 export const ADMIN_FIELDS = Symbol('easy-cms.adminFields')
 
 type WithAdminFields = { [ADMIN_FIELDS]?: readonly Field[] }
 
-/** The fields the admin shows: the stored ones and `ui` fields, in their order. */
+/** The fields the admin shows: the stored ones, `ui` and `join` fields, in their order. */
 export function adminFieldsOf(container: { readonly fields: readonly Field[] }): readonly Field[] {
   return (container as WithAdminFields)[ADMIN_FIELDS] ?? container.fields
 }
 
+/** A collection's `join` fields (ADR-0082): top-level only, so filled on single reads. */
+export function joinFieldsOf(container: { readonly fields: readonly Field[] }): JoinField[] {
+  return adminFieldsOf(container).filter((field): field is JoinField => field.type === 'join')
+}
+
 /**
- * Takes `ui` fields (which store nothing) out of every collection, global, group, array and block,
- * so the database, queries, validation and the API never see them. The admin's schema reads
- * them back with `adminFieldsOf`.
+ * Takes `ui` and `join` fields (which store nothing) out of every collection, global, group, array
+ * and block, so the database, queries, validation and the API never see them. The admin's schema
+ * reads them back with `adminFieldsOf`, and single reads fill joins from `joinFieldsOf`.
  */
 function withoutUiFields(config: ResolvedConfig): ResolvedConfig {
   const strip = (fields: readonly Field[]): { data: Field[]; admin: Field[]; changed: boolean } => {
@@ -264,7 +272,7 @@ function withoutUiFields(config: ResolvedConfig): ResolvedConfig {
     const admin: Field[] = []
     const data: Field[] = []
     for (const field of fields) {
-      if (field.type === 'ui') {
+      if (field.type === 'ui' || field.type === 'join') {
         changed = true
         admin.push(field)
         continue
