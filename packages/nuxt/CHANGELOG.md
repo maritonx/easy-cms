@@ -1,5 +1,16 @@
 # @easy-cms/nuxt
 
+## 1.65.0
+
+### Patch Changes
+
+- Updated dependencies [1d69280]
+- Updated dependencies [969e38c]
+- Updated dependencies [302c8bd]
+- Updated dependencies [e32ff12]
+  - @easy-cms/core@1.65.0
+  - @easy-cms/admin@1.65.0
+
 ## 1.64.4
 
 ### Patch Changes

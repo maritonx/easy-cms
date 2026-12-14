@@ -1,5 +1,25 @@
 # create-easy-cms
 
+## 1.65.0
+
+### Minor Changes
+
+- 1d69280: The Booking template (`--template booking`, and in Studio) moves bookings from requested to confirmed to done, or cancelled, with a state machine, and a staff member's time can't be booked twice.
+  
+  - Confirming holds the booking's time in a hidden `slot-holds` collection, a row per 15 minutes, unique per staff member. It runs in the transition's transaction, so of two overlapping confirms one wins and the other stays a request, with "This time is already booked for this staff member". Cancelling or deleting a booking gives the time back.
+  - A request for a staff member's time that is held already is refused when it is saved.
+  - `endsAt` is worked out from the service's minutes and is the calendar's end. Bookings start on the quarter hour, and services last a multiple of 15 minutes.
+  - Only the front desk (`reception`) and admins confirm, complete and cancel. A confirmed booking's time, staff member and service are locked: to move it, cancel it and book again.
+  
+  The guide [Build a booking system](https://easycms.dev/guide/build-a-booking-system) walks through it.
+- 302c8bd: The CRM template (`--template crm`, and in Studio) keeps the calls, meetings, notes and emails on each deal and contact, and a deal in proposal emails its quote.
+  
+  - `activities`: a call, meeting, note or email on a deal, a contact or both (one of them at least). A deal's page and a contact's page list theirs, newest first, with a `join` field, and **Create Activity** adds one with the deal or contact filled in. An activity on a deal is its contact's too.
+  - **Send quote** on a deal in proposal asks for a message, emails it to the deal's contact and logs it as an email activity. It can be sent again. Without a contact, or when the contact has no email address, the button is greyed out and says why.
+  - The template sets `email: consoleEmail()`, which prints emails in the server's log. The guide shows how to send them with SMTP.
+  
+  The guide [Build a CRM](https://easycms.dev/guide/build-a-crm) adds a step for each.
+
 ## 1.64.4
 
 No changes in this release.

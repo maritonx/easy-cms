@@ -1,5 +1,39 @@
 # @easy-cms/admin
 
+## 1.65.0
+
+### Minor Changes
+
+- 969e38c: A `join` field lists, on a document's page, the documents of another collection whose relationship points at it: a deal's activities, an order's lines (ADR-0082).
+  
+  ```ts
+  { name: 'activities', type: 'join', collection: 'activities', on: 'deal' }
+  ```
+  
+  - **Reads:** `findById` and `GET <api>/<collection>/<id>` at depth ≥ 1 give `{ docs, hasNextPage, totalDocs }`.
+    - The documents are newest first (`sort`, default `-createdAt`) and up to `limit` (default 10).
+    - They are read as the caller, with the other collection's `read` access, so `totalDocs` counts only what the caller may see.
+    - `find` and lists don't fill it.
+  - **Writes and queries:** it stores nothing. Values sent for it are dropped, and filtering or sorting by it is refused.
+  - **Config check:** only a collection's top-level fields can be joins. `on` must be a top-level, unlocalized relationship of `collection` that points at this collection only.
+  - **Admin:** it shows as a list in the form, with **Create** (`on` filled in) and **See all**.
+  - **Lists:** the list page now reads `?where[<field>][<op>]=` from the URL as filters, as the REST API does.
+- e32ff12: Admin components built with `easy-cms build:admin` can use Tailwind CSS v4 (#549).
+  
+  ```css
+  /* admin/components/acme-stock-badge.css, imported by the component */
+  @import "tailwindcss";
+  @import "@easy-cms/admin/tailwind.css";
+  ```
+  
+  - **Build:** with `tailwindcss` 4 or later and `@tailwindcss/vite` in the project, `build:admin` adds Tailwind's Vite plugin. With Tailwind 3 it warns and builds without it.
+  - **Theme:** `@easy-cms/admin/tailwind.css` makes the admin's 28 CSS variables Tailwind theme values: colors such as `bg-surface`, `text-muted`, `border-border`, `bg-brand/10`, and `rounded-ecms`, `shadow-ecms-sm`, `font-sans`, `font-mono`. They follow the admin's brand and dark mode. `dark:` matches nothing, since the variables already switch with the theme the user picks.
+  - **Styles:** a module's elements now share one stylesheet (`adoptedStyleSheets`, or a `<style>` in each where the browser has none). `@property` rules, which don't register inside a shadow root, go once into the page's `<head>` (`<style data-ecms-properties>`); a property another module put there first keeps its rule.
+
+### Patch Changes
+
+- 302c8bd: A `join` field's list reads its documents again when the page reloads the document, e.g. after an action that adds one of them (the CRM template's **Send quote** logs an activity): it no longer shows the list from before until the page is opened again.
+
 ## 1.64.4
 
 No changes in this release.
