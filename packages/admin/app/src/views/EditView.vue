@@ -206,6 +206,8 @@ const mainFields = computed(() =>
     (f) => f !== titleField.value && f !== slugField.value && f.position !== 'sidebar',
   ),
 )
+/** Reads of the document so far: a join's list reads again with each (after an action). */
+const loads = ref(0)
 // Components from admin modules read the form and may set any field.
 provide(FORM, {
   doc: form,
@@ -214,6 +216,7 @@ provide(FORM, {
   },
   collection: slug,
   id: computed(() => id ?? null),
+  loads,
 })
 const splitOpen = ref(false)
 
@@ -464,6 +467,7 @@ async function load() {
     docPermissions.value = permissions
     live.value = separateDrafts ? await isLive() : loaded.status === 'published'
     reset(toFormValues(collection.fields, loaded))
+    loads.value++
     localDraft.check()
     remember({
       to: `/collections/${slug}/${id}`,

@@ -3,7 +3,8 @@
 ::: info What you'll learn
 Build a small CRM from an empty config: companies, contacts and deals that move through a
 pipeline, a board for it, salespeople who see their own numbers, and a manager who sees them all.
-No code outside the config, about 30 minutes.
+Then the calls, meetings and notes on each deal and contact, and a button that emails a quote.
+No code outside the config, about 40 minutes.
 
 **Before this page:** [Getting started](./getting-started), or nothing if you follow along in
 [Studio](./studio), where the finished CRM is the [CRM template](https://studio.easycms.dev/?template=crm).
@@ -189,21 +190,178 @@ admin: {
 After signing in, salespeople land on the pipeline; the menu's Home still opens the dashboard.
 In Studio, **View as** shows the admin as each role.
 
+## 8. Calls, meetings and notes
+
+What happened with a customer belongs on their page. An `activities` collection holds each call,
+meeting, note or email, on a deal, a contact or both, and a [`join`](./fields#join) field lists
+them on the deal's and the contact's pages, newest first. A join stores nothing: the activity's
+relationship is the link.
+
+```ts
+const idOf = (value: unknown) =>
+  value && typeof value === 'object' ? (value as { id: string | number }).id : value
+
+// on contacts, and on deals with on: 'deal':
+fields: [
+  // …
+  { name: 'activities', type: 'join', collection: 'activities', on: 'contact' },
+],
+
+// a collection of its own:
+{
+  slug: 'activities',
+  useAsTitle: 'subject',
+  labels: { singular: 'Activity', plural: 'Activities' },
+  admin: { group: 'sales', icon: 'message-square' },
+  fields: [
+    {
+      name: 'type',
+      type: 'select',
+      required: true,
+      defaultValue: 'note',
+      options: ['call', 'meeting', 'note', 'email'],
+    },
+    { name: 'subject', type: 'text', required: true },
+    {
+      name: 'deal',
+      type: 'relationship',
+      to: 'deals',
+      index: true,
+      validate: (value, { data }) =>
+        value != null || data.contact != null || 'Choose a deal, a contact or both',
+    },
+    { name: 'contact', type: 'relationship', to: 'contacts', index: true },
+    { name: 'notes', type: 'textarea' },
+  ],
+  hooks: {
+    // An activity on a deal is its contact's too, so it shows on both pages.
+    beforeChange: [
+      async ({ data, cms }) => {
+        if (!data.deal || data.contact) return data
+        const deal = await cms.findById('deals', idOf(data.deal) as string | number)
+        return deal?.contact ? { ...data, contact: idOf(deal.contact) } : data
+      },
+    ],
+  },
+},
+```
+
+A deal's page now lists its activities under **Activities**. **Create Activity** opens a panel with
+the deal filled in, and **See all** opens the activities list filtered to the deal once there are
+more than ten. `index: true` keeps each page's query fast. The `validate` on `deal` sees the whole
+document, so an activity saved with neither a deal nor a contact is refused.
+
+## 9. Send a quote
+
+A deal in proposal gets a **Send quote** button: it asks for a message, emails it to the deal's
+contact and logs the email as an activity. It is an [action](./actions), not an `effect` of the
+`propose` transition, because a quote may go more than once, e.g. after a call.
+
+```ts
+import { ActionError, consoleEmail, defineConfig, type EasyCMS } from '@easy-cms/core'
+
+/** Who a deal's quote goes to: its contact, or why it can't go. */
+async function quoteTo(cms: EasyCMS, deal: Record<string, unknown>) {
+  if (!deal.contact) return 'Add a contact to send the quote to'
+  const contact = await cms.findById('contacts', idOf(deal.contact) as string | number)
+  if (!contact?.email) return `${contact?.name ?? 'The contact'} has no email address`
+  return contact as { id: string | number; name: string; email: string }
+}
+
+export default defineConfig({
+  // Emails are printed in the server's log: send them with smtp() from @easy-cms/email-smtp.
+  email: consoleEmail(),
+  collections: [
+    {
+      slug: 'deals',
+      // …
+      actions: [
+        {
+          name: 'send-quote',
+          label: 'Send quote',
+          on: ['document'],
+          primary: true,
+          when: ({ doc }) => doc.stage === 'proposal',
+          disabled: async ({ doc, cms }) => {
+            const to = await quoteTo(cms, doc)
+            return typeof to === 'string' ? to : false
+          },
+          fields: [{ name: 'message', type: 'textarea', required: true }],
+          confirm: { text: "Emails the quote to the deal's contact and logs it in its activities." },
+          run: async ({ doc, cms, input, user }) => {
+            const contact = await quoteTo(cms, doc)
+            if (typeof contact === 'string') throw new ActionError(contact)
+            const message = String(input.message)
+            await cms.sendEmail({ to: contact.email, subject: `Quote: ${doc.name}`, text: message })
+            await cms.create(
+              'activities',
+              { type: 'email', subject: `Quote sent: ${doc.name}`, deal: doc.id, contact: contact.id, notes: message },
+              { user },
+            )
+            return { message: `Quote sent to ${contact.name}` }
+          },
+        },
+      ],
+    },
+  ],
+})
+```
+
+- `when` shows the button only in proposal. Without a contact, or when the contact has no email,
+  `disabled` greys it out and says why; the server refuses it with the same reason over REST.
+- `run` gets the deal at depth 0: `doc.contact` is an id, so it reads the contact. The activity is
+  made as the person who pressed the button (`{ user }`).
+- `cms.sendEmail()` queues the email and retries it if sending fails.
+
+`consoleEmail()` prints each email in the server's log (in Studio, its console) instead of sending
+it. To send for real, install `@easy-cms/email-smtp` and use `smtp()` with your server's settings
+in `.env`:
+
+```ts
+import { smtp } from '@easy-cms/email-smtp'
+
+email: process.env.SMTP_HOST ? smtp({ from: 'Northwind Sales <sales@example.com>' }) : consoleEmail(),
+```
+
+```bash [.env]
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=465
+SMTP_USER=resend
+SMTP_PASSWORD=re_…
+```
+
+[Email](./email) has the options, and providers you can pick in the admin instead.
+
 ## The whole config {#the-whole-config}
 
 ::: details easy-cms.config.ts
 
 <!-- template: crm -->
 ```ts
-import { defineConfig } from '@easy-cms/core'
+import { ActionError, consoleEmail, defineConfig, type EasyCMS } from '@easy-cms/core'
 import { sqlite } from '@easy-cms/db-sqlite'
 
 // A small CRM: companies, the people in them, and deals moving through a pipeline (a state
-// machine, on a board). Salespeople open on the board and see their own numbers; managers see
-// the whole pipeline. View the admin as each role with "View as".
+// machine, on a board), with the calls, meetings, notes and emails on each. A deal in proposal
+// emails its quote to its contact. Salespeople open on the board and see their own numbers;
+// managers see the whole pipeline. View the admin as each role with "View as".
+
+const idOf = (value: unknown) =>
+  value && typeof value === 'object' ? (value as { id: string | number }).id : value
+
+/** Who a deal's quote goes to: its contact, or why it can't go. */
+async function quoteTo(cms: EasyCMS, deal: Record<string, unknown>) {
+  if (!deal.contact) return 'Add a contact to send the quote to'
+  const contact = await cms.findById('contacts', idOf(deal.contact) as string | number)
+  if (!contact?.email) return `${contact?.name ?? 'The contact'} has no email address`
+  return contact as { id: string | number; name: string; email: string }
+}
+
 export default defineConfig({
   secret: process.env.EASY_CMS_SECRET ?? '',
   db: sqlite({ url: 'file:./cms.db' }),
+  // Emails are printed in the server's log: send them with smtp() from @easy-cms/email-smtp.
+  email: consoleEmail(),
   auth: { roles: ['admin', 'manager', 'sales'] },
   admin: {
     brand: { name: 'Northwind CRM', color: '#1d4ed8' },
@@ -282,6 +440,8 @@ export default defineConfig({
         { name: 'email', type: 'email' },
         { name: 'company', type: 'relationship', to: 'companies' },
         { name: 'title', type: 'text' },
+        // Their calls, meetings, notes and emails, newest first: stored on the activities.
+        { name: 'activities', type: 'join', collection: 'activities', on: 'contact' },
       ],
     },
     {
@@ -294,6 +454,7 @@ export default defineConfig({
         { name: 'value', type: 'number', min: 0 },
         { name: 'closeDate', type: 'date' },
         { name: 'owner', type: 'relationship', to: 'users', admin: { position: 'sidebar' } },
+        { name: 'activities', type: 'join', collection: 'activities', on: 'deal' },
       ],
       hooks: {
         // A new deal is its maker's unless they pick someone.
@@ -321,6 +482,52 @@ export default defineConfig({
           reopen: { from: 'lost', to: 'lead' },
         },
       },
+      actions: [
+        {
+          // Not an effect of `propose`: a quote may be sent again, e.g. after a call.
+          name: 'send-quote',
+          label: { en: 'Send quote', th: 'ส่งใบเสนอราคา' },
+          on: ['document'],
+          primary: true,
+          when: ({ doc }) => doc.stage === 'proposal',
+          disabled: async ({ doc, cms }) => {
+            const to = await quoteTo(cms, doc)
+            return typeof to === 'string' ? to : false
+          },
+          fields: [
+            {
+              name: 'message',
+              type: 'textarea',
+              required: true,
+              label: { en: 'Message', th: 'ข้อความ' },
+            },
+          ],
+          confirm: {
+            text: {
+              en: "Emails the quote to the deal's contact and logs it in its activities.",
+              th: 'ส่งใบเสนอราคาทางอีเมลถึงผู้ติดต่อของดีล และบันทึกไว้ในกิจกรรม',
+            },
+          },
+          run: async ({ doc, cms, input, user }) => {
+            const contact = await quoteTo(cms, doc)
+            if (typeof contact === 'string') throw new ActionError(contact)
+            const message = String(input.message)
+            await cms.sendEmail({ to: contact.email, subject: `Quote: ${doc.name}`, text: message })
+            await cms.create(
+              'activities',
+              {
+                type: 'email',
+                subject: `Quote sent: ${doc.name}`,
+                deal: doc.id,
+                contact: contact.id,
+                notes: message,
+              },
+              { user },
+            )
+            return { message: `Quote sent to ${contact.name}` }
+          },
+        },
+      ],
       admin: {
         group: 'sales',
         icon: 'briefcase',
@@ -331,6 +538,51 @@ export default defineConfig({
             label: { en: 'Mine', th: 'ของฉัน' },
             where: { owner: { equals: '$me' } },
             board: true,
+          },
+        ],
+      },
+    },
+    {
+      // A call, meeting, note or email: on a deal, a contact or both, and listed on their pages.
+      slug: 'activities',
+      useAsTitle: 'subject',
+      labels: {
+        singular: { en: 'Activity', th: 'กิจกรรม' },
+        plural: { en: 'Activities', th: 'กิจกรรม' },
+      },
+      admin: { group: 'sales', icon: 'message-square' },
+      fields: [
+        {
+          name: 'type',
+          type: 'select',
+          required: true,
+          defaultValue: 'note',
+          options: [
+            { value: 'call', label: { en: 'Call', th: 'โทร' } },
+            { value: 'meeting', label: { en: 'Meeting', th: 'ประชุม' } },
+            { value: 'note', label: { en: 'Note', th: 'บันทึก' } },
+            { value: 'email', label: { en: 'Email', th: 'อีเมล' } },
+          ],
+        },
+        { name: 'subject', type: 'text', required: true },
+        {
+          name: 'deal',
+          type: 'relationship',
+          to: 'deals',
+          index: true,
+          validate: (value, { data }) =>
+            value != null || data.contact != null || 'Choose a deal, a contact or both',
+        },
+        { name: 'contact', type: 'relationship', to: 'contacts', index: true },
+        { name: 'notes', type: 'textarea' },
+      ],
+      hooks: {
+        // An activity on a deal is its contact's too, so it shows on both pages.
+        beforeChange: [
+          async ({ data, cms }) => {
+            if (!data.deal || data.contact) return data
+            const deal = await cms.findById('deals', idOf(data.deal) as string | number)
+            return deal?.contact ? { ...data, contact: idOf(deal.contact) } : data
           },
         ],
       },

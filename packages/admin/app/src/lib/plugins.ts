@@ -91,6 +91,11 @@ export interface FormContext {
   readonly collection?: string
   readonly global?: string
   readonly id: Readonly<Ref<string | number | null>>
+  /**
+   * How many times the page has read the document: again after an action runs, so what reads
+   * other documents (a join's list) reads them again too.
+   */
+  readonly loads?: Readonly<Ref<number>>
 }
 
 export const FORM: InjectionKey<FormContext> = Symbol('easy-cms-form')

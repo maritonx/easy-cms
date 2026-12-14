@@ -260,6 +260,30 @@ const crm: Samples = {
       owner: '@role:sales',
     },
   ],
+  // Oldest first, so each page lists them newest first.
+  activities: [
+    {
+      type: 'call',
+      subject: 'Intro call',
+      deal: '@deals:0',
+      contact: '@contacts:0',
+      notes: 'Wants the new store live before the summer sale.',
+    },
+    {
+      type: 'meeting',
+      subject: 'Scoping workshop',
+      deal: '@deals:0',
+      contact: '@contacts:0',
+      notes: 'Agreed on checkout, stock sync and a loyalty tab.',
+    },
+    {
+      type: 'note',
+      subject: 'Asked for references',
+      deal: '@deals:1',
+      contact: '@contacts:1',
+    },
+    { type: 'call', subject: 'Catch-up', contact: '@contacts:2' },
+  ],
 }
 
 const jobs: Samples = {
