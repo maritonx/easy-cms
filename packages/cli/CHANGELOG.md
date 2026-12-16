@@ -1,5 +1,12 @@
 # easy-cms
 
+## 1.66.0
+
+### Patch Changes
+
+- @easy-cms/admin@1.66.0
+  - @easy-cms/core@1.66.0
+
 ## 1.65.0
 
 ### Minor Changes
