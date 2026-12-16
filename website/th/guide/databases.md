@@ -207,7 +207,9 @@ runner แต่ละเครื่องไม่เท่ากัน reques
   ([`httpCache`](./deployment#http-caching)) ประหยัดการส่งข้อมูล ไม่ได้ลดงาน เพราะ Easy CMS ยังต้องอ่านเอกสารนั้น
 - **หน้าลึกแบบระบุเลขหน้าคือส่วนที่แพง** ไม่นับยอดรวมก็ช้าเท่ากัน แปลว่าเวลาหมดไปกับการข้ามแถว ไม่ใช่การนับ ใช้ `cursor`
   กับหน้า archive และ feed และตั้ง `maxPage` ไม่ให้ API client ไปหน้าลึก ถ้ายังต้องใช้เลขหน้าอยู่
-  ให้[เลือก id ของหน้าก่อน](./escape-hatches#deep-pages)
+  ให้[เลือก id ของหน้าก่อน](./escape-hatches#deep-pages) ถ้าเรียงตามค่าเริ่มต้น (`-createdAt`) ตั้งแต่ 1.66
+  `find` ทำแบบนี้ให้เอง เพราะ index ของ `created_at` มี `id` อยู่ด้วย (และ `status` ใน collection ที่มี drafts)
+  แถวก่อนหน้าจึงข้ามได้ใน index และอ่านทั้งแถวเฉพาะเอกสารในหน้านั้น ตารางด้านบนวัดไว้ก่อนเวอร์ชันนี้
 - **กรองด้วย relationship นับจาก index ได้** ใน collection ที่มี drafts field ที่มี index (relationship, upload, `index: true`)
   จะได้ index คู่กับ `status` ซึ่ง read สาธารณะใช้กรอง การนับยอดรวมจึงอ่านแค่ index บน Postgres ยังได้สถิติของคู่นี้ด้วย
   ค่าที่เอกสารเป็น draft ทั้งหมด (เช่น author ที่ยังไม่เคย publish) จึงรู้ทันทีว่าไม่มีผล ไม่ต้องอ่านทั้ง index ก่อน

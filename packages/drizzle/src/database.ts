@@ -294,14 +294,37 @@ class DrizzleDatabase implements Database {
     const model = this.model(args.collection)
     const condition = this.where(args.collection, args.where)
     const orderBy = this.builder(args.collection).orderBy(model.root, args.sort)
-    let query = this.db
-      .select()
-      .from(model.root.table)
+    const offset = args.limit > 0 ? (args.page - 1) * args.limit : 0
+    if (offset === 0) {
+      let query = this.db
+        .select()
+        .from(model.root.table)
+        .where(condition)
+        .orderBy(...orderBy)
+        .$dynamic()
+      if (args.limit > 0) query = query.limit(take)
+      return { model, rows: (await query) as Record<string, unknown>[] }
+    }
+    // A deferred join: the rows before the page are skipped by id alone, which an index holding
+    // the sort, `id` and the filter can do without reading the table; then only the page's rows
+    // are read whole.
+    const table = model.root.table as AnyTable
+    const columns = getTableColumns(table as never) as Record<string, AnyColumn>
+    const id = columns.id as AnyColumn
+    const page = this.db
+      .select({ id })
+      .from(table as never)
       .where(condition)
       .orderBy(...orderBy)
-      .$dynamic()
-    if (args.limit > 0) query = query.limit(take).offset((args.page - 1) * args.limit)
-    return { model, rows: (await query) as Record<string, unknown>[] }
+      .limit(take)
+      .offset(offset)
+      .as('page')
+    const rows = await this.db
+      .select(columns as never)
+      .from(table as never)
+      .innerJoin(page, eq(id, page.id))
+      .orderBy(...orderBy)
+    return { model, rows: rows as Record<string, unknown>[] }
   }
 
   async findById(args: { collection: string; id: ID }): Promise<RawDocument | null> {
