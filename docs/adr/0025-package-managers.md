@@ -55,6 +55,9 @@ CLI และเว็บ docs ใช้ไฟล์เดียวกัน ค
 - Yarn 4.10 ขึ้นไปไม่ติดตั้งเวอร์ชันที่อายุไม่ถึง 1 วัน (`npmMinimalAgeGate`) จึงต้องปิดใน smoke test
 - smoke test จึง publish ด้วยเวอร์ชัน `x.y.z-smoke.<เวลา>` ที่ npmjs ไม่มี และตรวจว่าเวอร์ชันที่ติดตั้งตรงกัน
   ถ้า package manager ตัวไหนอ่าน registry ผิดจะล้มทันที แต่ละรอบใช้ cache ใหม่
+- แต่ละรอบใช้ home ของตัวเองด้วย (`HOME` และ `USERPROFILE` บน Windows) เหมือนเครื่องที่ยังไม่เคยใช้ package manager
+  ไม่มี `~/.npmrc`, `~/.yarnrc` หรือ `~/.bunfig.toml` ของ runner ติดมา และ smoke ตรวจว่า npm อ่าน user config จาก home ใหม่จริง
+  ส่วนเครื่องมือยังเป็นของ runner ตาม PATH และ `COREPACK_HOME` ยังชี้ที่เดิม Yarn จึงเป็นเวอร์ชันที่ matrix เลือก
 - ถ้าขั้นไหนล้ม จะส่ง log ท้ายออกเป็น annotation ของ GitHub เพราะ log ของ job ต้อง login ถึงจะอ่านได้
 
 ## ผลที่ตามมา
