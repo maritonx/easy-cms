@@ -1,9 +1,14 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { type Config, createEasyCMS, type EasyCMS } from '@easy-cms/core'
-import { afterAll, afterEach, describe, expect, it } from 'vitest'
+import { type Config, createEasyCMS, defineConfig, type EasyCMS } from '@easy-cms/core'
+import { sqlite } from '@easy-cms/db-sqlite'
+// What the templates' configs import besides, loaded with this file rather than in a test.
+import '@easy-cms/plugin-multi-tenant'
+import '@easy-cms/plugin-seo'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { readStudioTemplates } from '../scripts/sync-studio-templates.js'
 import { type IO, run, TEMPLATES } from '../src/index.js'
 import { seedFile } from '../src/studio-templates.js'
@@ -84,6 +89,42 @@ describe("each template's seed file", () => {
     }
   })
   process.env.EASY_CMS_SECRET ??= 'a-test-secret-that-is-at-least-32-characters'
+  // What a seed prints goes to the lines of the test that runs it, through its async context, not
+  // to whichever test replaced console last: one that timed out goes on in the background, and
+  // must not take the next test's lines or put back a console over its.
+  const output = new AsyncLocalStorage<string[]>()
+  const { log, warn } = console
+  beforeAll(() => {
+    console.log = (line: string, ...rest: unknown[]) => {
+      const lines = output.getStore()
+      if (lines) lines.push(line)
+      else log(line, ...rest)
+    }
+    console.warn = (line: string, ...rest: unknown[]) => {
+      const lines = output.getStore()
+      if (lines) lines.push(`warn: ${line}`)
+      else warn(line, ...rest)
+    }
+  })
+  afterAll(() => {
+    console.log = log
+    console.warn = warn
+  })
+  // The first CMS in this file loads libsql and drizzle-kit (for `schema: 'push'`). Beside every
+  // other package's tests on the 3-core macOS runner, that and loading the packages took the
+  // first template 20–30 s of its 60, and at times all of them. Make one here, with time for it,
+  // so each template's test times its own seed.
+  beforeAll(async () => {
+    const dir = join(root, 'warm-up')
+    mkdirSync(dir, { recursive: true })
+    const config = defineConfig({
+      secret: process.env.EASY_CMS_SECRET ?? '',
+      db: sqlite({ url: 'file:./cms.db' }),
+      collections: [],
+    })
+    const cms = await createEasyCMS(config, { cwd: dir, schema: 'push', scheduler: false })
+    await cms.destroy()
+  }, 180_000)
 
   it.each(TEMPLATES.map((t) => [t.id, t] as const))(
     '%s: seeds every sample',
@@ -101,12 +142,8 @@ describe("each template's seed file", () => {
       // Its own database: file:./cms.db, in `dir`.
       const cms = await createEasyCMS(config, { cwd: dir, schema: 'push', scheduler: false })
       const logs: string[] = []
-      const log = console.log
-      const warn = console.warn
-      console.log = (line: string) => logs.push(line)
-      console.warn = (line: string) => logs.push(`warn: ${line}`)
       try {
-        await seed(cms)
+        await output.run(logs, () => seed(cms))
         const samples = Object.values(t.samples).flat().length
         expect(logs.filter((l) => l.startsWith('warn'))).toEqual([])
         expect(logs).toContain(`Added ${samples} sample documents.`)
@@ -116,11 +153,9 @@ describe("each template's seed file", () => {
           ).toBe(1)
         // Again: nothing more.
         logs.length = 0
-        await seed(cms)
+        await output.run(logs, () => seed(cms))
         expect(logs).toEqual(['Added 0 sample documents.'])
       } finally {
-        console.log = log
-        console.warn = warn
         await cms.destroy()
       }
     },
