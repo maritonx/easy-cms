@@ -47,14 +47,23 @@ function call(path: string, who: string, method = 'GET', body?: unknown) {
 
 type Operation = { id: number; state: string; total: number; done: number; skipped: number }
 
-/** Asks for progress (which moves it on) until the operation finished. */
-async function finished(id: number, who = 'admin'): Promise<Operation> {
-  for (let i = 0; i < 200; i++) {
+/**
+ * Asks for progress (which moves it on) until the operation finished. By the clock, not a number
+ * of asks: a step of 100 documents takes milliseconds here, but on a slow CI runner more than the
+ * 4 s that 200 asks used to wait.
+ */
+async function finished(id: number, who = 'admin', ms = 60_000): Promise<Operation> {
+  const until = Date.now() + ms
+  for (;;) {
     const op = (await (await call(`/posts/bulk/${id}`, who)).json()) as Operation
     if (!['pending', 'running', 'cancelling'].includes(op.state)) return op
+    // Stuck (a step that never let go) or slow: how far it got tells them apart.
+    if (Date.now() > until)
+      throw new Error(
+        `the operation did not finish in ${ms / 1000} s: ${op.state}, ${op.done + op.skipped} of ${op.total}`,
+      )
     await new Promise((r) => setTimeout(r, 20))
   }
-  throw new Error('the operation did not finish')
 }
 
 async function seed(count: number, locked = (_n: number) => false) {
