@@ -49,7 +49,7 @@ jobs:
           runtimes='{"os":"ubuntu-24.04","pm":"bun","runtime":"bun"},{"os":"ubuntu-24.04","pm":"npm","runtime":"deno"},{"os":"ubuntu-24.04","pm":"npm","runtime":"workers"}'
           all='[{"os":"ubuntu-24.04","pm":"npm"},{"os":"ubuntu-24.04","pm":"pnpm"},{"os":"ubuntu-24.04","pm":"yarn","yarn":"stable"},{"os":"ubuntu-24.04","pm":"yarn","yarn":"1.22.22"},{"os":"ubuntu-24.04","pm":"bun"},{"os":"windows-latest","pm":"npm"},{"os":"windows-latest","pm":"pnpm"},'"$runtimes"']'
           some='[{"os":"ubuntu-24.04","pm":"pnpm"},{"os":"windows-latest","pm":"npm"},'"$runtimes"']'
-          echo "smoke=$all" >> "$GITHUB_OUTPUT"
+          echo "smoke=$([[ -n "$PR" ]] && echo "$some" || echo "$all")" >> "$GITHUB_OUTPUT"
 
   # The packages, built once (JavaScript only, the same on every OS) for the jobs that test them.
   # Not the examples (e2e builds the ones it starts) or the site (the Docs workflow).
