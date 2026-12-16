@@ -258,6 +258,11 @@ function buildTable(
     trigram?: boolean
     /** Together with `status`: public reads filter by it, and their counts read only the index. */
     withStatus?: boolean
+    /**
+     * Then `id`, and `status` in a collection with drafts: the default order (`-createdAt`, then
+     * `id`) with what public reads filter on, so a deep page skips its rows in the index alone.
+     */
+    inOrder?: boolean
   }[] = []
 
   const add = (column: string, builderColumn: ColumnBuilder, desc: unknown) => {
@@ -283,7 +288,7 @@ function buildTable(
       // Public reads filter by status, and their counts scan the whole table without it.
       indexes.push({ column: 'status', unique: false })
     }
-    indexes.push({ column: 'created_at', unique: false })
+    indexes.push({ column: 'created_at', unique: false, inOrder: true })
   } else {
     const parentKind = options.parentIdKind ?? 'integer'
     add(
@@ -442,8 +447,14 @@ function buildTable(
   walk(fields, [], true)
 
   const table = dialect.table(name, columns, (t: Record<string, AnyColumn>) =>
-    indexes.flatMap(({ column, unique, within, trigram, withStatus }) => {
+    indexes.flatMap(({ column, unique, within, trigram, withStatus, inOrder }) => {
       const col = t[column] as AnyColumn
+      if (inOrder) {
+        const status = options.drafts ? ['status'] : []
+        return dialect
+          .index(`${name}_${[column, 'id', ...status].join('_')}_idx`)
+          .on(col, t.id as AnyColumn, ...status.map((s) => t[s] as AnyColumn))
+      }
       // SQLite has no index for substrings: nothing to make there.
       if (trigram)
         return dialect.trigramIndex ? [dialect.trigramIndex(`${name}_${column}_trgm`).on(col)] : []

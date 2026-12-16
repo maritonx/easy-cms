@@ -56,6 +56,17 @@ describe('indexes in collections with drafts (#257)', () => {
     await cms.destroy()
   })
 
+  it('index the default order with id and status, so deep pages skip rows in the index', async () => {
+    const cms = await open(config)
+    const posts = await indexes(cms.cwd, 'posts')
+    expect(posts.created_at_id_status_idx).toEqual(['created_at', 'id', 'status'])
+    expect(posts.created_at_idx).toBeUndefined()
+    const notes = await indexes(cms.cwd, 'notes')
+    expect(notes.created_at_id_idx).toEqual(['created_at', 'id'])
+    expect(notes.created_at_idx).toBeUndefined()
+    await cms.destroy()
+  })
+
   it('index a stored computed field the same way: the recipe for queries inside blocks (#509)', async () => {
     const pages = defineConfig({
       secret: SECRET,

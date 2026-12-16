@@ -225,7 +225,12 @@ faster or slower from one run to the next, so compare numbers from the same run.
 - **Deep pages by number are the cost.** Without totals they are just as slow, so the time goes to
   skipping rows, not to counting them. Use `cursor` for archives and feeds, and `maxPage` to keep
   API clients from paging deep. Where you need page numbers anyway,
-  [pick the page's ids first](./escape-hatches#deep-pages).
+  [pick the page's ids first](./escape-hatches#deep-pages). In the default order (`-createdAt`),
+  `find` does that itself since 1.66: the index on `created_at` holds `id` too (and `status` in a
+  collection with drafts), so the rows before the page are skipped in the index and only the
+  page's own are read whole. The table above is from before: on the Perf runner, base against
+  head in the same run, a random page went from p95 4.7–5.0 s to 1.2–1.3 s, and the same without
+  totals from 4.4 s to 1.1 s.
 - **Filters on relationships count from the index.** In a collection with drafts, indexed fields
   (relationships, uploads, `index: true`) are indexed together with `status`, which public reads
   filter on, so their totals read only the index. On Postgres they also get statistics on the

@@ -71,7 +71,9 @@ What each kind of request costs at 1,000,000 posts is in [Databases](./databases
 
 Where you need page numbers deep in a large collection anyway, such as a report or a list in an
 app of your own, the database reads and steps over every document before the page. Pick the
-page's ids from an index first, in SQL, and then read those documents with `find`:
+page's ids from an index first, in SQL, and then read those documents with `find`. In the default
+order (`-createdAt`), `find` already does this (1.66); the steps below are for another order, such
+as by date of publishing:
 
 1. In a migration of your own (`easy-cms migrate:create deep-pages --empty`), add an index in the
    list's order, with `id` last, for the documents the list shows:
