@@ -10,7 +10,7 @@
 // AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY.
 // Against a release on npmjs instead (#82), e.g. the release candidate:
 //   SMOKE_TAG=rc SMOKE_VERSION=1.0.0-rc.0 node smoke/scaffold.ts npm https://registry.npmjs.org
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { readFileSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { createServer } from 'node:net'
@@ -62,6 +62,23 @@ const run = (command: string, args: string[], cwd: string, extra: NodeJS.Process
   runIn(env, command, args, cwd, extra)
 reportFailures(NAME)
 
+// The home of its own must not change the package manager: with a new home, Corepack forgets the
+// Yarn the job prepared and runs its default, Yarn 1, and the job for current Yarn passes anyway.
+const version = (environment: NodeJS.ProcessEnv) =>
+  execFileSync(PM, ['--version'], {
+    cwd: root,
+    env: environment,
+    encoding: 'utf8',
+    shell: windows,
+  }).trim()
+const pmVersion = version(env)
+const runnerVersion = version(process.env)
+if (pmVersion !== runnerVersion)
+  throw new Error(
+    `${PM} ${pmVersion} runs in the smoke test's environment, ${runnerVersion} outside it: its home changed the package manager`,
+  )
+console.log(`${PM} ${pmVersion}`)
+
 // 1. `npm create easy-cms`, `pnpm create easy-cms`…: the package manager runs create-easy-cms,
 //    which then installs with it (it sees which one in npm_config_user_agent).
 // biome-ignore lint/suspicious/noUndeclaredEnvVars: set by whoever runs the smoke test, not Turborepo
@@ -75,17 +92,9 @@ const create: Record<typeof PM, [string, string[]]> = {
 }
 // Yarn 1's `yarn create` can't take a version or tag: it runs a binary named `create-easy-cms@rc`.
 // Its users try a tagged release through npx, telling create-easy-cms to install with Yarn.
-if (PM === 'yarn' && TAG && (await yarnMajor()) === 1)
+if (PM === 'yarn' && TAG && pmVersion.startsWith('1.'))
   create.yarn = ['npx', ['--yes', `create-easy-cms@${TAG}`, 'my-cms', '--yes', '--pm', 'yarn']]
 
-async function yarnMajor() {
-  const { execFileSync } = await import('node:child_process')
-  return Number(
-    execFileSync('yarn', ['--version'], { cwd: root, env, shell: windows })
-      .toString()
-      .split('.')[0],
-  )
-}
 await run(...create[PM], root)
 
 const lockfiles: Record<typeof PM, string[]> = {

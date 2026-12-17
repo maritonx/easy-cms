@@ -58,6 +58,8 @@ CLI และเว็บ docs ใช้ไฟล์เดียวกัน ค
 - แต่ละรอบใช้ home ของตัวเองด้วย (`HOME` และ `USERPROFILE` บน Windows) เหมือนเครื่องที่ยังไม่เคยใช้ package manager
   ไม่มี `~/.npmrc`, `~/.yarnrc` หรือ `~/.bunfig.toml` ของ runner ติดมา และ smoke ตรวจว่า npm อ่าน user config จาก home ใหม่จริง
   ส่วนเครื่องมือยังเป็นของ runner ตาม PATH และ `COREPACK_HOME` ยังชี้ที่เดิม Yarn จึงเป็นเวอร์ชันที่ matrix เลือก
+  smoke เทียบ `<pm> --version` ใน environment ของตัวเองกับข้างนอกด้วย ถ้าไม่ตรงจะล้ม เพราะถ้า Corepack หาเวอร์ชันที่ job เตรียมไว้ไม่เจอ
+  จะใช้ Yarn 1 ซึ่งเป็น default ของมันแทน และ job ของ Yarn รุ่นปัจจุบันก็ยังผ่าน
 - ถ้าขั้นไหนล้ม จะส่ง log ท้ายออกเป็น annotation ของ GitHub เพราะ log ของ job ต้อง login ถึงจะอ่านได้
 
 ## ผลที่ตามมา
