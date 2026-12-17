@@ -32,6 +32,8 @@ export function registryRoot(name: string, registry: string) {
     ...process.env,
     HOME: home,
     USERPROFILE: home, // Windows: npm, pnpm and Bun find the home here, not in HOME
+    // The Yarn the job prepared: the matrix's version, not Corepack's default.
+    COREPACK_HOME: corepackHome(),
     npm_config_registry: registry,
     NPM_CONFIG_REGISTRY: registry,
     BUN_CONFIG_REGISTRY: registry,
