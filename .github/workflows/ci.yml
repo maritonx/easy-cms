@@ -199,6 +199,7 @@ jobs:
   postgres:
     needs: build
     # The shared integration suites against a real Postgres server (SQLite and PGlite run in "test").
+    # One of them runs the app as a role that can only read and write data (postgres-dml-role).
     runs-on: ubuntu-24.04
     services:
       postgres:

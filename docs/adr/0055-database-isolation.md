@@ -31,6 +31,9 @@
   2. ทีหลัง: ตัวเลือก `schema` ใน `@easy-cms/db-postgres` ใช้ `pgSchema()` ให้ชื่อตารางระบุ schema เสมอ ไม่ขึ้นกับ `search_path` พร้อมคำสั่ง CLI ย้ายตารางของระบบที่ติดตั้งแล้ว (`ALTER TABLE … SET SCHEMA`)
 - **ตัวเลือกของ pool:** `statementTimeoutMs`, `idleTimeoutMs`, `connectTimeoutMs` (มิลลิวินาที เหมือน `busyTimeoutMs` ของ SQLite), `applicationName` (ค่าปริยาย `'easy-cms'`) และ `prepare` ส่วน `statementTimeoutMs` ไม่มีค่าปริยาย เพราะ migration และ backup อาจใช้เวลานาน เอกสารให้สูตร: instance × `max` ไม่เกิน 10–20% ของ `max_connections` และบน serverless ให้ใช้ pooler
 - **role แยกสำหรับ migration:** runtime ใช้ role ที่มีแค่ DML ได้ โดย `verify()` ต้องตรวจตาราง migrations โดยไม่ใช้ DDL ส่วน `easy-cms migrate` รันด้วย role เจ้าของ schema (connection string อีกตัว)
+  - อัปเดต 2026-12-22 ([#173](https://github.com/maritonx/easy-cms/issues/173)): `verify()` และ `migrationStatus()` (ที่ `/readyz` ใช้) อ่านอย่างเดียว ไม่มีตารางถือว่ายังไม่มี migration ไหนถูกรัน
+  - ไม่เพิ่ม `migrationUrl` ใน config: สลับ `DATABASE_URL` ตอนรัน `migrate` แทน เพราะ config ชวนให้รหัสของเจ้าของไปอยู่ใน environment ของแอป ซึ่งทำให้การแยก role ไม่มีผล
+  - role ของแอปต้องได้ `ALTER DEFAULT PRIVILEGES` ไม่อย่างนั้นตารางที่ migration รอบหลังสร้างจะใช้ไม่ได้
 
 ## ผลที่ตามมา
 

@@ -36,6 +36,9 @@ one is rolled back and not recorded.
 
 A database set up by development push can't take migrations; run them against a fresh database.
 
+On Postgres, migrations can run as one role and the app as another that can't change tables: see
+[A role that only reads and writes data](./database-isolation#a-role-that-only-reads-and-writes-data).
+
 ## Environment variables
 
 `create-easy-cms` puts `EASY_CMS_SECRET` (and `DATABASE_URL`, if you use one) in `.env`. That file

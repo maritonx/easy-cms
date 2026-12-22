@@ -82,8 +82,51 @@ owner:
 CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA easy_cms;
 ```
 
-A `schema` option for `postgres()`, independent of `search_path`, and running with a role that
-can only read and write data are planned.
+A `schema` option for `postgres()`, independent of `search_path`, is planned.
+
+## A role that only reads and writes data
+
+In production the app never changes its tables: `easy-cms migrate` does. So the app can connect
+as a role that reads and writes rows but can't create, alter or drop a table. If something goes
+wrong in the app, the structure of the database stays as it is.
+
+Keep `cms`, which owns the schema, for migrations, and add a role for the app:
+
+```sql
+-- as a superuser, or the database owner
+CREATE ROLE cms_app LOGIN PASSWORD '…';
+ALTER ROLE cms_app SET search_path = easy_cms;
+GRANT USAGE ON SCHEMA easy_cms TO cms_app;
+
+-- the tables there are now
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA easy_cms TO cms_app;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA easy_cms TO cms_app;
+
+-- the tables later migrations add
+ALTER DEFAULT PRIVILEGES FOR ROLE cms IN SCHEMA easy_cms
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cms_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE cms IN SCHEMA easy_cms
+  GRANT USAGE ON SEQUENCES TO cms_app;
+```
+
+Don't leave out `ALTER DEFAULT PRIVILEGES`: without it, the next migration that adds a table
+leaves the app without rights to it. It applies to tables made by the role it names, so always
+migrate as that role.
+
+The app's `DATABASE_URL` is `cms_app`'s. Where you deploy, run the migrations with the owner's
+connection string, before starting the new version:
+
+```sh
+DATABASE_URL="$DATABASE_OWNER_URL" npx easy-cms migrate
+```
+
+This works when your config reads `DATABASE_URL`; a variable set on the command line wins over
+`.env`. Keep the owner's connection string out of the app's own environment: an app that knows it
+gains nothing from the second role.
+
+- **`permission denied` from `easy-cms migrate`**: it ran as the app's role.
+- **Development** pushes the schema on start, so it needs the owner's role.
+- **`easy-cms copy`** into this database sets its id sequences too: run it as the owner.
 
 ## Moving an existing install to L1
 
