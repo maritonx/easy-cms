@@ -243,6 +243,13 @@ export interface AudienceQuery {
   readonly locale?: string | undefined
 }
 
+/** One of the plugin's tables for raw SQL, with its schema when the config names one. */
+export function tableName(cms: EasyCMS, name: string): string {
+  const { tablePrefix = 'ecms_', tableSchema } = cms.db
+  const quoted = (part: string) => `"${part.replace(/"/g, '')}"`
+  return `${tableSchema ? `${quoted(tableSchema)}.` : ''}${quoted(`${tablePrefix}${name}`)}`
+}
+
 /** Views and uniques per dimension and value, added up by the database when it can. */
 export function audienceSums(cms: EasyCMS, query: AudienceQuery): Promise<AudienceSum[]> {
   if (query.collections.length === 0) return Promise.resolve([])
@@ -252,7 +259,7 @@ export function audienceSums(cms: EasyCMS, query: AudienceQuery): Promise<Audien
 async function sqlAudience(cms: EasyCMS, query: AudienceQuery): Promise<AudienceSum[]> {
   const run = cms.db.query
   if (!run) throw new Error('The database adapter has no raw SQL')
-  const table = `"${(cms.db.tablePrefix ?? 'ecms_').replace(/"/g, '')}analytics_audience_counts"`
+  const table = tableName(cms, 'analytics_audience_counts')
   const strings: string[] = []
   const values: unknown[] = []
   let text = `select "dimension", "value", sum("views") as "views", sum("uniques") as "uniques" from ${table} where "day" >= `

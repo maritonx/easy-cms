@@ -16,6 +16,7 @@ import {
   index,
   integer,
   jsonb,
+  pgSchema,
   pgTable,
   serial,
   text,
@@ -29,6 +30,13 @@ export { DEFAULT_MIGRATION_DIR, DEFAULT_TABLE_PREFIX } from '@easy-cms/drizzle'
 export interface PostgresAdapterOptions extends DrizzleAdapterOptions {
   /** Connection string, e.g. `postgres://user:pass@host:5432/db`. Uses postgres.js. */
   readonly url?: string
+  /**
+   * The Postgres schema for every table, e.g. `'easy_cms'`: each query names it, whatever the
+   * role's `search_path`. `easy-cms migrate` makes the schema when there is none and the role may.
+   * Default: none, so tables go where `search_path` says (`public`). To move an existing install,
+   * run `easy-cms migrate:schema`.
+   */
+  readonly schema?: string
   /** Maximum connections in the pool. Default 10. */
   readonly max?: number
   /**
@@ -89,6 +97,19 @@ const cast = (text: SQL, type: JsonValueType) =>
 const onlyArray = (array: unknown) =>
   sql`case when jsonb_typeof(${array}) = 'array' then ${array} end`
 
+// Both take the table's name quoted, with its schema when it has one.
+/** The next id is one past the largest copied one (1 for an empty table). */
+const resetSequence = (table: string, column: string) =>
+  `SELECT setval(pg_get_serial_sequence('${table}', '${column}'), COALESCE((SELECT MAX("${column}") FROM ${table}), 0) + 1, false)`
+const migrationsTable = (table: string) =>
+  `CREATE TABLE IF NOT EXISTS ${table} (
+      "id" serial PRIMARY KEY NOT NULL,
+      "name" text NOT NULL UNIQUE,
+      "hash" text,
+      "snapshot" text,
+      "applied_at" text NOT NULL
+    )`
+
 export const postgresDialect: Dialect = {
   name: 'postgres',
   table: (name, columns, indexes) => pgTable(name, columns, indexes),
@@ -114,9 +135,7 @@ export const postgresDialect: Dialect = {
     return sql`exists (select 1 from jsonb_array_elements(${onlyArray(array)}) as ${el}(value)${where ? sql` where ${where}` : sql``})`
   },
   jsonContains: (column, pattern) => sql`${column} @> ${JSON.stringify(pattern)}::jsonb`,
-  // The next id is one past the largest copied one (1 for an empty table).
-  resetSequenceSQL: (table, column) =>
-    `SELECT setval(pg_get_serial_sequence('"${table}"', '${column}'), COALESCE((SELECT MAX("${column}") FROM "${table}"), 0) + 1, false)`,
+  resetSequenceSQL: (table, column) => resetSequence(`"${table}"`, column),
   firstElementValue: (array, lists, path, type) => {
     // Nested lists join to the element before them (functions in FROM are lateral); rows are
     // ordered by position at each level.
@@ -140,16 +159,37 @@ export const postgresDialect: Dialect = {
     return sql`(select ${cast(text, type)} from ${sql.join(from, sql`, `)} where ${text} is not null order by ${order} limit 1)`
   },
   param: (n) => `$${n}`,
-  migrationsTableSQL: (name) =>
-    `CREATE TABLE IF NOT EXISTS "${name}" (
-      "id" serial PRIMARY KEY NOT NULL,
-      "name" text NOT NULL UNIQUE,
-      "hash" text,
-      "snapshot" text,
-      "applied_at" text NOT NULL
-    )`,
+  migrationsTableSQL: (name) => migrationsTable(`"${name}"`),
   snapshot: async (tables) => (await kit()).generateDrizzleJson({ ...tables }),
   migration: async (prev, cur) => (await kit()).generateMigration(prev as never, cur as never),
+}
+
+/** The dialect with every table in `schema`; migration files are made without it. */
+function dialectIn(schema: string): Dialect {
+  const tables = pgSchema(schema)
+  const inSchema = (name: string) => `"${schema}"."${name}"`
+  return {
+    ...postgresDialect,
+    schema,
+    unqualified: postgresDialect,
+    table: (name, columns, indexes) => tables.table(name, columns, indexes),
+    resetSequenceSQL: (table, column) => resetSequence(inSchema(table), column),
+    migrationsTableSQL: (name) => migrationsTable(inSchema(name)),
+  }
+}
+
+/** Refuses names that can't be a schema of its own, so it is safe to quote in SQL. */
+function checkSchema(schema: string) {
+  const problem = !/^[\p{L}_][\p{L}\p{N}_$-]*$/u.test(schema)
+    ? 'use letters, digits and _'
+    : Buffer.byteLength(schema) > 63
+      ? 'Postgres allows 63 bytes'
+      : /^pg_/i.test(schema)
+        ? 'names starting with pg_ are reserved'
+        : schema === 'public'
+          ? '`public` is where tables go without the option; leave it out'
+          : undefined
+  if (problem) throw new Error(`@easy-cms/db-postgres: schema "${schema}": ${problem}`)
 }
 
 /** PostgreSQL database adapter (postgres.js, or PGlite for local use). */
@@ -157,6 +197,9 @@ export function postgres(options: PostgresAdapterOptions): DatabaseAdapter {
   if (!options.url && !options.pglite) {
     throw new Error('@easy-cms/db-postgres: pass `url` (a connection string) or `pglite`')
   }
+  const { schema } = options
+  if (schema !== undefined) checkSchema(schema)
+  const dialect = schema === undefined ? postgresDialect : dialectIn(schema)
   return {
     name: 'postgres',
     apiVersion: 1,
@@ -164,7 +207,7 @@ export function postgres(options: PostgresAdapterOptions): DatabaseAdapter {
       const connection = options.pglite
         ? await pgliteConnection(options.pglite, args.cwd)
         : postgresJsConnection(options.url as string, options)
-      return connectDatabase(postgresDialect, connection, args, options)
+      return connectDatabase(dialect, connection, args, options)
     },
   }
 }

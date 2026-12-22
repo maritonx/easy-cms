@@ -29,6 +29,11 @@
 - **L1 ทำสองขั้น:**
   1. ตอนนี้: เอกสาร `CREATE SCHEMA` + `ALTER ROLE … SET search_path` (ใช้ได้หลัง PgBouncer เพราะค่าอยู่ที่ role ไม่ใช่ startup parameter) และเทสต์ใน CI ว่าตารางทั้งหมดไปอยู่ใน schema นั้น
   2. ทีหลัง: ตัวเลือก `schema` ใน `@easy-cms/db-postgres` ใช้ `pgSchema()` ให้ชื่อตารางระบุ schema เสมอ ไม่ขึ้นกับ `search_path` พร้อมคำสั่ง CLI ย้ายตารางของระบบที่ติดตั้งแล้ว (`ALTER TABLE … SET SCHEMA`)
+  - อัปเดต 2026-12-22 ([#172](https://github.com/maritonx/easy-cms/issues/172)): ขั้นที่ 2 เสร็จแล้ว
+    - **ไฟล์ migration ไม่มีชื่อ schema:** สร้างตารางจาก config สองชุด ชุดที่ใช้ `pgSchema()` สำหรับ query และชุดที่ไม่มี schema สำหรับ drizzle-kit แล้ว `migrate` รันไฟล์โดยตั้ง `SET LOCAL search_path` เป็น schema นั้น, `public` และ schema ของ `pg_trgm` ใน transaction เดียวกัน ไฟล์เดิมจึงใช้ต่อได้และเปลี่ยน schema ได้โดยไม่ต้องแก้ไฟล์
+    - **ไม่สร้างตารางชุดใหม่ซ้อน:** ถ้าตั้ง `schema` แต่ตารางยังอยู่ใน `public` ทั้ง `verify`, push และ `migrate` จะหยุดและบอกให้รัน `easy-cms migrate:schema`
+    - **ย้ายโดยไม่หยุดเว็บ:** เพิ่ม schema ใหม่ใน `search_path` ของ role ของแอปก่อน แล้วย้ายใน transaction เดียวโดยมี `lock_timeout` 5 วินาที แล้วจึง deploy config ใหม่ คำสั่งย้ายเฉพาะตารางใน snapshot ของ migration ล่าสุด และเตือนถ้ามี role ที่จะหาตารางไม่เจอหรือไม่มี `USAGE`
+    - `cms.sql` ต้องระบุ schema เอง (`Database.tableSchema` บอกชื่อ) เพราะเราไม่แก้ SQL ของผู้ใช้
 - **ตัวเลือกของ pool:** `statementTimeoutMs`, `idleTimeoutMs`, `connectTimeoutMs` (มิลลิวินาที เหมือน `busyTimeoutMs` ของ SQLite), `applicationName` (ค่าปริยาย `'easy-cms'`) และ `prepare` ส่วน `statementTimeoutMs` ไม่มีค่าปริยาย เพราะ migration และ backup อาจใช้เวลานาน เอกสารให้สูตร: instance × `max` ไม่เกิน 10–20% ของ `max_connections` และบน serverless ให้ใช้ pooler
 - **role แยกสำหรับ migration:** runtime ใช้ role ที่มีแค่ DML ได้ โดย `verify()` ต้องตรวจตาราง migrations โดยไม่ใช้ DDL ส่วน `easy-cms migrate` รันด้วย role เจ้าของ schema (connection string อีกตัว)
   - อัปเดต 2026-12-22 ([#173](https://github.com/maritonx/easy-cms/issues/173)): `verify()` และ `migrationStatus()` (ที่ `/readyz` ใช้) อ่านอย่างเดียว ไม่มีตารางถือว่ายังไม่มี migration ไหนถูกรัน

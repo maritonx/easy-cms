@@ -1,7 +1,7 @@
 import { defineConfig } from '@easy-cms/core'
 import postgresJs from 'postgres'
 import { describe, expect, it } from 'vitest'
-import { DIALECT, db, open, rawQuery, SECRET, table, tempProject } from './helpers.js'
+import { DIALECT, db, open, rawQuery, SECRET, tableRef, tempProject } from './helpers.js'
 
 // Through PgBouncer, pg_stat_activity shows the pooler's server connections instead.
 describe.runIf(DIALECT === 'postgres' && process.env.POSTGRES_PREPARE !== 'false')(
@@ -47,7 +47,7 @@ describe.runIf(DIALECT === 'postgres' && process.env.POSTGRES_PREPARE !== 'false
         locked = resolve
       })
       const lock = locker.begin(async (sql) => {
-        await sql.unsafe(`lock table "${table(cwd, 'notes')}" in access exclusive mode`)
+        await sql.unsafe(`lock table ${tableRef(cwd, 'notes')} in access exclusive mode`)
         locked()
         await released
       })
@@ -121,7 +121,7 @@ describe.runIf(DIALECT === 'postgres' && process.env.POSTGRES_PREPARE !== 'false
           locked = resolve
         })
         const done = locker.begin(async (sql) => {
-          await sql.unsafe(`lock table "${table(cwd, slug)}" in access exclusive mode`)
+          await sql.unsafe(`lock table ${tableRef(cwd, slug)} in access exclusive mode`)
           locked()
           await new Promise((resolve) => setTimeout(resolve, ms))
         })

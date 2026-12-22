@@ -2,6 +2,7 @@
 // per day and per document, and the same as CSV. Sums come from the database (`GROUP BY`), or,
 // for an adapter without raw SQL, from reading the rows.
 import type { AuthUser, Config, EasyCMS, Label, RequestContext, Where } from '@easy-cms/core'
+import { tableName } from './audience.js'
 import { ALL, dayOf, daysUpTo, ID, VIEWS } from './views.js'
 
 type Dim = 'collection' | 'doc' | 'locale' | 'day'
@@ -41,7 +42,7 @@ export function sums(cms: EasyCMS, query: SumQuery): Promise<Sum[]> {
 export async function sqlSums(cms: EasyCMS, query: SumQuery): Promise<Sum[]> {
   const run = cms.db.query
   if (!run) throw new Error('The database adapter has no raw SQL')
-  const table = `"${(cms.db.tablePrefix ?? 'ecms_').replace(/"/g, '')}analytics_views"`
+  const table = tableName(cms, 'analytics_views')
   const strings: string[] = []
   const values: unknown[] = []
   let text = ''

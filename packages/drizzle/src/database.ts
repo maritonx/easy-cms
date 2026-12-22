@@ -103,7 +103,8 @@ export async function connectDatabase(
     const migrator = new Migrator({
       dialect,
       runner: connection.runner,
-      schema,
+      schema: dialect.unqualified ? buildSchema(args.config, prefix, dialect.unqualified) : schema,
+      prefix,
       table: migrationsTableName(prefix),
       dir: resolvePath(args.cwd, options.migrationDir ?? DEFAULT_MIGRATION_DIR),
       logger: args.logger,
@@ -602,6 +603,14 @@ class DrizzleDatabase implements Database {
 
   migrationStatus() {
     return this.migrator.status()
+  }
+
+  get tableSchema(): string | undefined {
+    return this.dialect.schema
+  }
+
+  planSchemaMove(from?: string) {
+    return this.migrator.planMove(from)
   }
 
   get backup(): ((file: string, options?: BackupOptions) => Promise<void>) | undefined {

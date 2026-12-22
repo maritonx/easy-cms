@@ -133,6 +133,7 @@ SQLite ที่คอมไพล์เป็น WebAssembly (sql.js) เก็
 
 | ตัวเลือก | ค่าเริ่มต้น | |
 |---|---|---|
+| `schema` | — | schema ของ Postgres สำหรับทุกตาราง เช่น `'easy_cms'` (ดู [แยกฐานข้อมูลจากแอป](./database-isolation#a-schema-of-its-own-l1)) |
 | `tablePrefix` | `ecms_` | prefix ของทุกตารางที่ Easy CMS สร้าง |
 | `migrationDir` | `easy-cms/migrations` | ตำแหน่งเก็บไฟล์ migration |
 

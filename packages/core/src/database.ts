@@ -253,8 +253,38 @@ export interface Database {
   readonly transfer?: DatabaseTransfer | undefined
   /** The prefix of its tables (`tablePrefix`), so a copy (a backup) can use the same. */
   readonly tablePrefix?: string | undefined
+  /**
+   * The Postgres schema its tables are in, when the config names one (`schema` of `postgres()`):
+   * raw SQL then has to name it (`"easy_cms"."ecms_posts"`), whatever the role's `search_path`.
+   */
+  readonly tableSchema?: string | undefined
+  /**
+   * What moving an existing install's tables from schema `from` (default `public`) into
+   * `tableSchema` would do (`easy-cms migrate:schema`). `null` when they are there already.
+   * Only with a `tableSchema`.
+   */
+  planSchemaMove?(from?: string): Promise<SchemaMove | null>
 
   destroy(): Promise<void>
+}
+
+/** An install's tables about to move to another Postgres schema (`Database.planSchemaMove`). */
+export interface SchemaMove {
+  readonly from: string
+  readonly to: string
+  /** The tables that move: those the database's last migration has, and the migrations table. */
+  readonly tables: readonly string[]
+  /** Other tables starting with the prefix (yours, or a plugin's of before): they stay. */
+  readonly others: readonly string[]
+  /**
+   * Roles that can read the tables but whose `search_path` doesn't have `to`: an app connected as
+   * one of them, still without `schema` in its config, would lose the tables.
+   */
+  readonly withoutPath: readonly string[]
+  /** Roles that can read the tables but have no `USAGE` on `to`: they would lose them for good. */
+  readonly withoutUsage: readonly string[]
+  /** Moves them in one transaction, making the schema when there is none. */
+  run(): Promise<void>
 }
 
 /** How `Database.backup()` writes its copy. */

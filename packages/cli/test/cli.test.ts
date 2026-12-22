@@ -1,5 +1,6 @@
 import {
   copyFileSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -522,5 +523,80 @@ export default defineConfig({
     const unknown = await cli('posts:nope', '--cwd', dir)
     expect(unknown.code).toBe(1)
     expect(unknown.err).toContain('posts:hello')
+  })
+})
+
+describe('easy-cms migrate:schema', () => {
+  // The move itself runs against Postgres in the integration and upgrade tests.
+  function movable(plan: string) {
+    const dir = project()
+    writeFileSync(
+      join(dir, 'easy-cms.config.ts'),
+      `import { writeFileSync } from 'node:fs'
+import { defineConfig } from '@easy-cms/core'
+import { sqlite } from '@easy-cms/db-sqlite'
+
+const adapter = sqlite({ url: 'file:./cms.db' })
+export default defineConfig({
+  secret: '${'s'.repeat(32)}',
+  db: {
+    ...adapter,
+    init: async (args) =>
+      Object.create(await adapter.init(args), {
+        tableSchema: { value: 'easy_cms' },
+        planSchemaMove: { value: async (from = 'public') => ${plan} },
+      }),
+  },
+  collections: [{ slug: 'posts', fields: [{ name: 'title', type: 'text' }] }],
+})
+`,
+    )
+    return { dir, moved: join(dir, 'moved') }
+  }
+  const PLAN = (dir: string) => `({
+    from, to: 'easy_cms', tables: ['ecms_posts', 'ecms_migrations'], others: ['ecms_mine'],
+    withoutPath: ['cms'], withoutUsage: ['cms_app'],
+    run: async () => writeFileSync(${JSON.stringify(join(dir, 'moved'))}, from),
+  })`
+
+  it('lists the tables, warns about roles, and moves only after a yes', async () => {
+    const { dir, moved } = movable('null')
+    const config = join(dir, 'easy-cms.config.ts')
+    writeFileSync(config, readFileSync(config, 'utf8').replace('=> null', `=> ${PLAN(dir)}`))
+
+    const unasked = await cli('migrate:schema', '--cwd', dir)
+    expect(unasked.code).toBe(1)
+    expect(unasked.out).toContain('2 table(s) move from schema public to easy_cms')
+    expect(unasked.out).toContain('stay in public: ecms_mine')
+    expect(unasked.err).toMatch(/GRANT USAGE[\s\S]*ALTER ROLE[\s\S]*--yes/)
+    expect(existsSync(moved)).toBe(false)
+
+    const answer = (text: string) =>
+      run(['migrate:schema', '--cwd', dir], {
+        out: () => {},
+        err: () => {},
+        interactive: true,
+        prompt: async () => text,
+      })
+    expect(await answer('')).toBe(1)
+    expect(existsSync(moved)).toBe(false)
+    expect(await answer('y')).toBe(0)
+    expect(existsSync(moved)).toBe(true)
+
+    const yes = await cli('migrate:schema', '--yes', '--from', 'cms_old', '--cwd', dir)
+    expect(yes).toMatchObject({ code: 0, out: expect.stringContaining('Moved 2 table(s)') })
+    expect(readFileSync(moved, 'utf8')).toBe('cms_old')
+  })
+
+  it('does nothing when they were moved, and refuses SQLite', async () => {
+    const { dir } = movable('null')
+    expect(await cli('migrate:schema', '--cwd', dir)).toMatchObject({
+      code: 0,
+      out: expect.stringContaining('Nothing to move'),
+    })
+    expect(await cli('migrate:schema', '--cwd', project())).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('only Postgres'),
+    })
   })
 })

@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { type Config, defineConfig } from '@easy-cms/core'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
-import { db, open, SECRET, table } from './helpers.js'
+import { db, open, SECRET, tableRef } from './helpers.js'
 
 // cms.transaction and cms.sql (#439, ADR-0072): writes that commit or roll back together, after
 // hooks and events only after the commit, and raw SQL with bound parameters.
@@ -193,7 +193,7 @@ describe('cms.sql (#439)', () => {
     const cms = await open(config())
     await cms.create('accounts', { name: 'a', balance: 100 })
     await cms.create('accounts', { name: 'b', balance: 50 })
-    const accounts = table(cms.cwd, 'accounts')
+    const accounts = tableRef(cms.cwd, 'accounts')
 
     const [sum] = await cms.sql<{ total: number }>(
       [

@@ -1,3 +1,4 @@
+import type { EasyCMS } from '@easy-cms/core'
 import { describe, expect, it } from 'vitest'
 import {
   browserOf,
@@ -9,6 +10,7 @@ import {
   OTHER_SITES,
   osOf,
   sourceOf,
+  tableName,
 } from '../src/audience.js'
 import { cardRows } from '../src/format.js'
 
@@ -162,5 +164,15 @@ describe('the cards', () => {
     expect(localeOfLang('fr', ['en'])).toBe('')
     expect(localeOfLang(42, ['en'])).toBe('')
     expect(localeOfLang('th', [])).toBe('')
+  })
+})
+
+describe('tableName', () => {
+  it('names the schema only when the config has one', () => {
+    const cms = (db: object) => ({ db }) as unknown as EasyCMS
+    expect(tableName(cms({}), 'analytics_views')).toBe('"ecms_analytics_views"')
+    expect(tableName(cms({ tablePrefix: 'x_', tableSchema: 'easy_cms' }), 'analytics_views')).toBe(
+      '"easy_cms"."x_analytics_views"',
+    )
   })
 })

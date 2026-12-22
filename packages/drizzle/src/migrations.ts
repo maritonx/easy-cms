@@ -5,7 +5,14 @@ import {
   type MigrationTransaction,
   SchemaError,
 } from '@easy-cms/core'
-import type { Dialect, RunInTransaction, Snapshot, SqlRunner, Statement } from './dialect.js'
+import type {
+  Dialect,
+  RunInTransaction,
+  Snapshot,
+  SqlRunner,
+  Statement,
+  TransactionStep,
+} from './dialect.js'
 import { fileExists, joinPath, listDir, makeDir, readUtf8, writeText } from './runtime.js'
 import {
   type SchemaLocalization,
@@ -14,6 +21,7 @@ import {
   snake,
   tableModels,
 } from './schema.js'
+import { planSchemaMove, type SchemaMovePlan } from './schema-move.js'
 
 const BREAKPOINT = '--> statement-breakpoint'
 const TABLE_PARTS = [
@@ -109,7 +117,10 @@ export default migrate
 export interface MigratorOptions {
   readonly dialect: Dialect
   readonly runner: SqlRunner
+  /** The tables, without the dialect's `schema`: what migrations are made from. */
   readonly schema: SchemaModel
+  /** The prefix of the tables. Default `ecms_`. */
+  readonly prefix?: string
   readonly table: string
   readonly dir: string
   readonly logger: Logger
@@ -128,6 +139,78 @@ export class Migrator {
 
   private q(name: string) {
     return this.options.dialect.name === 'postgres' ? `"${name}"` : `\`${name}\``
+  }
+
+  /** The migrations table, with the schema when there is one. */
+  private get migrationsTable() {
+    const { schema } = this.options.dialect
+    return `${schema ? `${this.q(schema)}.` : ''}${this.q(this.options.table)}`
+  }
+
+  /**
+   * Runs the steps in one transaction. With a `schema`, unqualified names (all of a migration's)
+   * mean that schema: set for the transaction only, so it holds behind a pooler and whatever the
+   * role's own `search_path`. `public` comes after it, and the schema pg_trgm is in, for the
+   * extension's operators.
+   */
+  private async transaction(steps: readonly TransactionStep[]) {
+    const { schema } = this.options.dialect
+    if (!schema) return this.runner.transaction(steps)
+    const [trgm] = await this.runner.query(
+      "SELECT nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace WHERE extname = 'pg_trgm'",
+    )
+    const path = new Set([schema, 'public', ...(trgm ? [String(trgm.nspname)] : [])])
+    return this.runner.transaction([
+      { sql: `SET LOCAL search_path = ${[...path].map((s) => this.q(s)).join(', ')}` },
+      ...steps,
+    ])
+  }
+
+  /**
+   * With a `schema` that has no migrations table: refuses when `public` has one, since the
+   * install's tables are still there and a new, empty set would be made beside them.
+   */
+  private async refuseUnmoved() {
+    const { dialect, table } = this.options
+    if (!dialect.schema) return
+    const found = await this.runner.query(
+      'SELECT schemaname FROM pg_tables WHERE tablename = $1 AND schemaname IN ($2, $3)',
+      [table, 'public', dialect.schema],
+    )
+    if (found.length !== 1 || found[0]?.schemaname !== 'public') return
+    throw new SchemaError(
+      `The config says schema "${dialect.schema}", but Easy CMS's tables are still in "public".\n    → run \`easy-cms migrate:schema\` to move them (if they belong to another install, give this one its own \`tablePrefix\`)`,
+    )
+  }
+
+  /** What `easy-cms migrate:schema` does: see `planSchemaMove`. */
+  async planMove(from = 'public'): Promise<SchemaMovePlan | null> {
+    const { dialect, table, prefix = 'ecms_', schema } = this.options
+    if (dialect.name !== 'postgres')
+      throw new SchemaError('SQLite has no schemas to move tables between: only Postgres does.')
+    if (!dialect.schema)
+      throw new SchemaError(
+        "The config has no `schema` to move the tables to.\n    → add it: postgres({ url, schema: 'easy_cms' })",
+      )
+    return planSchemaMove({
+      runner: this.runner,
+      from,
+      to: dialect.schema,
+      migrationsTable: table,
+      prefix,
+      // What the database has now, not the config: it may be ahead by a migration.
+      owned: async () => {
+        const rows = await this.applied(`${this.q(from)}.${this.q(table)}`)
+        const dev = rows.find((r) => r.name === DEV_PUSH)
+        const snapshot = await this.currentSnapshot(dev ? [dev] : rows)
+        const stored = Object.values(snapshot.tables ?? {}) as Snapshot[]
+        return {
+          tables:
+            stored.length > 0 ? stored.map((t) => String(t.name)) : Object.keys(schema.tables),
+          statistics: (metaOf(snapshot)?.statistics ?? []).map((s) => s.name),
+        }
+      },
+    })
   }
 
   private async snapshotOf(schema: SchemaModel | null): Promise<Snapshot> {
@@ -299,6 +382,23 @@ export class Migrator {
   }
 
   async ensureTable() {
+    const { schema } = this.options.dialect
+    if (schema) {
+      await this.refuseUnmoved()
+      // Looked up first: CREATE SCHEMA IF NOT EXISTS needs the right to create one even when it
+      // is there.
+      const found = await this.runner.query('SELECT 1 FROM pg_namespace WHERE nspname = $1', [
+        schema,
+      ])
+      if (found.length === 0)
+        await this.runner
+          .query(`CREATE SCHEMA IF NOT EXISTS ${this.q(schema)}`)
+          .catch((error: unknown) => {
+            // Another instance made it at the same moment, which IF NOT EXISTS doesn't cover.
+            const { code } = error as { code?: unknown }
+            if (code !== '23505' && code !== '42P06') throw error
+          })
+    }
     await this.runner.query(this.options.dialect.migrationsTableSQL(this.options.table))
   }
 
@@ -309,7 +409,7 @@ export class Migrator {
     upsert: boolean,
   ): Statement {
     const p = (n: number) => this.options.dialect.param(n)
-    const table = this.q(this.options.table)
+    const table = this.migrationsTable
     const conflict = upsert
       ? ' ON CONFLICT(name) DO UPDATE SET hash = excluded.hash, snapshot = excluded.snapshot, applied_at = excluded.applied_at'
       : ''
@@ -319,10 +419,8 @@ export class Migrator {
     }
   }
 
-  private async applied(): Promise<MigrationRow[]> {
-    const rows = await this.runner.query(
-      `SELECT name, hash, snapshot FROM ${this.q(this.options.table)} ORDER BY id`,
-    )
+  private async applied(table = this.migrationsTable): Promise<MigrationRow[]> {
+    const rows = await this.runner.query(`SELECT name, hash, snapshot FROM ${table} ORDER BY id`)
     return rows.map((r) => ({
       name: String(r.name),
       hash: r.hash === null ? null : String(r.hash),
@@ -338,10 +436,13 @@ export class Migrator {
     try {
       return await this.applied()
     } catch (error) {
-      if (isMissingTable(error)) return []
+      if (isMissingTable(error)) {
+        await this.refuseUnmoved()
+        return []
+      }
       if (isDenied(error))
         throw new SchemaError(
-          `${(error as Error).message}.\n    → grant this database role its rights, at least: GRANT SELECT ON ${this.q(this.options.table)} TO <role>`,
+          `${(error as Error).message}.\n    → grant this database role its rights, at least: GRANT SELECT ON ${this.migrationsTable} TO <role>`,
         )
       throw error
     }
@@ -375,7 +476,7 @@ export class Migrator {
       this.options.logger.warn('Schema push drops tables or columns; data in them is lost.')
     }
     try {
-      await this.runner.transaction([
+      await this.transaction([
         ...statements.map((sql) => ({ sql })),
         this.record(DEV_PUSH, this.options.schema.hash, cur, true),
       ])
@@ -510,7 +611,7 @@ export class Migrator {
       try {
         // One transaction per migration, its data step after its SQL: a failure is rolled back
         // and not recorded.
-        await this.runner.transaction([
+        await this.transaction([
           ...migration.statements.map((sql) => ({ sql })),
           ...(data
             ? [(run: RunInTransaction) => Promise.resolve(data(this.transactionFor(run)))]

@@ -5,7 +5,11 @@ import { sqlite } from '@easy-cms/db-sqlite'
 
 const db =
   process.env.UPGRADE_DB === 'postgres'
-    ? postgres({ url: process.env.POSTGRES_URL })
+    ? postgres({
+        url: process.env.POSTGRES_URL,
+        // Set only after the move to a schema of its own.
+        ...(process.env.UPGRADE_SCHEMA ? { schema: process.env.UPGRADE_SCHEMA } : {}),
+      })
     : process.env.UPGRADE_DB === 'pglite'
       ? postgres({ pglite: './pgdata' })
       : sqlite({ url: 'file:./cms.db' })
