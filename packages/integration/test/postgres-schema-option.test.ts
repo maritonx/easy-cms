@@ -165,11 +165,17 @@ describe.runIf(DIALECT === 'postgres' && !process.env.POSTGRES_SCHEMA)('the sche
     const db = names()
     const { schema, tablePrefix } = db
     await installed({ tablePrefix, url: as(owner) }, cwd)
-    await admin.unsafe(
-      `CREATE TABLE public.${tablePrefix}mine (id int);
-       GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${app};
-       GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO ${app}`,
-    )
+    await admin.unsafe(`CREATE TABLE public.${tablePrefix}mine (id int)`)
+    // Only this install's: ALL TABLES IN SCHEMA public takes in those of the test files running
+    // beside this one, and removing the role then deadlocks with them dropping theirs.
+    for (const { relname, relkind } of await admin`
+      select relname, relkind from pg_class
+      where relnamespace = 'public'::regnamespace and relkind in ('r', 'S') and starts_with(relname, ${tablePrefix})`)
+      await admin.unsafe(
+        relkind === 'S'
+          ? `GRANT USAGE ON SEQUENCE public."${relname}" TO ${app}`
+          : `GRANT SELECT, INSERT, UPDATE, DELETE ON public."${relname}" TO ${app}`,
+      )
     const before = await tables(tablePrefix)
     const statistics = async () =>
       (
