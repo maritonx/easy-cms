@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { AdminSso } from '@easy-cms/core'
-import { Check, ChevronRight, Copy, Lock, TriangleAlert } from '@lucide/vue'
+import { ArrowUp, Check, ChevronRight, Copy, Lock, Plus, Trash2, TriangleAlert } from '@lucide/vue'
 import { computed, onMounted, ref } from 'vue'
 import PanelSkeleton from '../components/PanelSkeleton.vue'
 import ProviderIcon from '../components/ProviderIcon.vue'
@@ -24,6 +24,16 @@ const signUpOn = ref(false)
 const domains = ref('')
 const role = ref('')
 const saving = ref(false)
+/** Roles from groups, one form per provider that sends groups (#164). */
+interface RoleForm {
+  provider: string
+  name: string
+  source: 'code' | 'admin'
+  on: boolean
+  groups: { group: string; name: string; role: string }[]
+  fallback: string
+}
+const roleForms = ref<RoleForm[]>([])
 
 function fill(value: AdminSso) {
   sso.value = value
@@ -32,6 +42,14 @@ function fill(value: AdminSso) {
   signUpOn.value = !!value.signUp
   domains.value = value.signUp?.domains.join(', ') ?? ''
   role.value = value.signUp?.role ?? value.signUpRoles[0]?.key ?? ''
+  roleForms.value = value.roleRules.map((r) => ({
+    provider: r.provider,
+    name: r.name,
+    source: r.source,
+    on: !!r.rule,
+    groups: (r.rule?.groups ?? []).map((g) => ({ ...g, name: g.name ?? '' })),
+    fallback: r.rule?.default ?? '',
+  }))
 }
 
 async function load() {
@@ -86,6 +104,45 @@ function saveSignUp() {
     .filter(Boolean)
   void save({ signUp: signUpOn.value && list.length ? { domains: list, role: role.value } : null })
 }
+
+function addGroup(form: RoleForm) {
+  // The least powerful role as a start: `admin` is first in the list.
+  form.groups.push({ group: '', name: '', role: sso.value?.roles.at(-1)?.key ?? '' })
+}
+function turnRoles(form: RoleForm, on: boolean) {
+  form.on = on
+  if (on && form.groups.length === 0) addGroup(form)
+}
+function moveUp(form: RoleForm, index: number) {
+  const [row] = form.groups.splice(index, 1)
+  if (row) form.groups.splice(index - 1, 0, row)
+}
+async function saveRoles(form: RoleForm) {
+  const rule = form.on
+    ? { groups: form.groups, ...(form.fallback ? { default: form.fallback } : {}) }
+    : null
+  const change = { roles: { [form.provider]: rule } }
+  saving.value = true
+  try {
+    const { roleAccounts } = await api<{ roleAccounts?: number }>(
+      'PUT',
+      '/admin/sign-in/rules?dryRun=1',
+      change,
+    )
+    if (
+      roleAccounts &&
+      !window.confirm(t('sso.confirmRoles', { count: roleAccounts, name: form.name }))
+    )
+      return
+  } catch (e) {
+    notify('error', messageOf(e))
+    return
+  } finally {
+    saving.value = false
+  }
+  await save(change)
+}
+const roleName = (key: string) => sso.value?.roles.find((r) => r.key === key)?.name || key
 
 async function copy(text: string) {
   try {
@@ -177,6 +234,16 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
               </template>
               <template v-else>{{ t('sso.signUpNone') }}</template>
             </dd>
+            <template v-for="form in roleForms" :key="form.provider">
+              <dt>{{ t('sso.roles', { name: form.name }) }}</dt>
+              <dd v-if="!form.on">{{ t('sso.rolesOff') }}</dd>
+              <dd v-else>
+                <ol class="given">
+                  <li v-for="g in form.groups" :key="g.group">{{ t('sso.rolesGive', { group: g.name || g.group, role: roleName(g.role) }) }}</li>
+                </ol>
+                {{ t('sso.rolesDefault') }}: {{ form.fallback ? roleName(form.fallback) : t('sso.rolesRefuse') }}
+              </dd>
+            </template>
           </dl>
         </template>
 
@@ -230,6 +297,42 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
             <div class="actions">
               <button type="button" class="btn btn-primary btn-sm" :disabled="signUpOn && !sso.signUpRoles.length" @click="saveSignUp">{{ t('sso.save') }}</button>
               <button v-if="sso.sources.signUp === 'admin'" type="button" class="btn btn-sm btn-ghost" @click="save({ signUp: 'code' })">{{ t('sso.useCode') }}</button>
+            </div>
+          </fieldset>
+
+          <fieldset v-for="form in roleForms" :key="form.provider" class="rule" :disabled="saving">
+            <legend>
+              {{ t('sso.roles', { name: form.name }) }}
+              <span class="badge">{{ t(form.source === 'admin' ? 'sso.changedInAdmin' : 'sso.fromCode') }}</span>
+            </legend>
+            <label class="choice"><input type="radio" :name="`roles-${form.provider}`" :checked="!form.on" @change="turnRoles(form, false)" /> {{ t('sso.rolesOff') }}</label>
+            <label class="choice"><input type="radio" :name="`roles-${form.provider}`" :checked="form.on" @change="turnRoles(form, true)" /> {{ t('sso.rolesOn', { name: form.name }) }}</label>
+            <div v-if="form.on" class="nested">
+              <p class="muted">{{ t('sso.rolesHint', { name: form.name }) }}</p>
+              <ol class="groups">
+                <li v-for="(row, i) in form.groups" :key="i">
+                  <input v-model="row.group" class="input" type="text" required :placeholder="t('sso.rolesGroup')" :aria-label="t('sso.rolesGroup')" />
+                  <input v-model="row.name" class="input" type="text" :placeholder="t('sso.rolesName')" :aria-label="t('sso.rolesName')" />
+                  <select v-model="row.role" class="input" :aria-label="t('sso.rolesRole')">
+                    <option v-for="r in sso.roles" :key="r.key" :value="r.key">{{ r.name || r.key }}</option>
+                  </select>
+                  <button type="button" class="btn btn-sm btn-ghost btn-icon" :disabled="i === 0" :aria-label="t('sso.rolesUp', { group: row.name || row.group })" @click="moveUp(form, i)"><ArrowUp :size="14" aria-hidden="true" /></button>
+                  <button type="button" class="btn btn-sm btn-ghost btn-icon" :aria-label="t('sso.rolesRemove', { group: row.name || row.group })" @click="form.groups.splice(i, 1)"><Trash2 :size="14" aria-hidden="true" /></button>
+                </li>
+              </ol>
+              <button type="button" class="btn btn-sm" @click="addGroup(form)"><Plus :size="14" aria-hidden="true" /> {{ t('sso.rolesAdd') }}</button>
+              <label class="field">
+                <span>{{ t('sso.rolesDefault') }}</span>
+                <select v-model="form.fallback" class="input">
+                  <option value="">{{ t('sso.rolesRefuse') }}</option>
+                  <option v-for="r in sso.signUpRoles" :key="r.key" :value="r.key">{{ r.name || r.key }}</option>
+                </select>
+              </label>
+              <p v-if="sso.password === 'everyone'" class="muted">{{ t('sso.rolesPasswords') }}</p>
+            </div>
+            <div class="actions">
+              <button type="button" class="btn btn-primary btn-sm" @click="saveRoles(form)">{{ t('sso.save') }}</button>
+              <button v-if="form.source === 'admin'" type="button" class="btn btn-sm btn-ghost" @click="save({ roles: { [form.provider]: 'code' } })">{{ t('sso.useCode') }}</button>
             </div>
           </fieldset>
         </template>
@@ -367,7 +470,30 @@ code {
   gap: 0.5rem;
   margin-top: 0.5rem;
 }
+.groups,
+.given {
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+}
+.groups li {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr) auto auto;
+  gap: 0.35rem;
+  align-items: center;
+  margin-bottom: 0.4rem;
+}
 @media (max-width: 640px) {
+  .groups li {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    margin-bottom: 0.9rem;
+  }
+  .groups li .input {
+    grid-column: 1 / -1;
+  }
+  .groups li select.input {
+    grid-column: 1;
+  }
   dl {
     grid-template-columns: minmax(0, 1fr);
   }

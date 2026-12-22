@@ -62,6 +62,63 @@ Turning providers on adds the `user-identities` table: create a migration
 To add someone, create their user in **Settings → Users** (with their work email) and invite them;
 they link the provider from their account page, or sign in with it at once with `linkByEmail`.
 
+## Roles from groups {#roles-from-groups}
+
+With many people, give roles to groups at Microsoft Entra ID, Okta, Keycloak or another OpenID
+Connect provider instead of one person at a time:
+
+```ts
+auth: {
+  providers: [microsoft()],
+  password: false, // or { breakGlass: [...] }: see below
+  providerRoles: {
+    microsoft: { // the provider's id
+      groups: [
+        { group: '6f9619ff-8b86-d011-b42d-00c04fc964ff', role: 'admin', name: 'CMS admins' },
+        { group: '1b4e28ba-2fa1-11d2-883f-0016d3cca427', role: 'editor', name: 'Newsroom' },
+      ],
+      default: 'viewer', // optional: people in none of these groups; never 'admin'
+    },
+  },
+},
+```
+
+`group` is what the provider sends: Entra ID sends the group's **Object ID**, most others its name
+(compared exactly). `name` is a note for you.
+
+- **At each sign-in** with that provider, the person gets the role of the first group in the list
+  that they are in. The [audit log](./audit-log) records each change as `sso.role`, with the group.
+- **In none of the groups**, they get `default`. Without a default they can't sign in, and the
+  sessions they still had end.
+- **When the provider doesn't send their groups**, or they are in more than it can send, they can't
+  sign in, `default` or not. Their role and sessions stay as they are. The server log and the audit
+  log (`sso.failed`) say which it was.
+- **The role can't be changed in the admin** for people linked to that provider: it would last until
+  their next sign-in. Everything else about the account can, and deactivating it works at once.
+- **Groups give roles, not accounts.** New people still need an account or a
+  [sign-up domain](#who-gets-in); they then start with their group's role.
+- **The last active admin** keeps the role, but can't sign in with groups that give another one.
+
+::: warning Taking someone out of a group works at their next sign-in
+The CMS asks the provider only when someone signs in. Until then their session keeps its role, up to
+`tokenExpiration` (7 days). To stop someone now, deactivate their account in Settings → Users, which
+ends their API keys' access too. And turn passwords off (`password`), or people taken out of every
+group can still sign in with theirs.
+:::
+
+Keep an admin who doesn't depend on the groups, such as a
+[break-glass account](#single-sign-on-for-everyone) that never signs in with the provider. The log
+and Settings → Single sign-on warn when there is none. On a site with many tenants, groups give
+only the role of the whole site, not roles in a tenant.
+
+Admins can set the same in **Settings → Single sign-on** ([who can sign in](#who-can-sign-in)). How
+to make a provider send groups:
+
+- **[Microsoft Entra ID](#entra-groups)**
+- **[Any OpenID Connect provider](#oidc-groups)**
+- **Google** sends no groups when people sign in, so roles can't come from Google Workspace groups.
+- **GitHub** teams aren't supported.
+
 ## Passwords
 
 By default people can sign in either way. To make everyone use the provider:
@@ -150,7 +207,8 @@ It forgets what admins turned on and off: sign-in is as the config sets it again
 ### Who can sign in {#who-can-sign-in}
 
 In **Settings → Single sign-on**, admins also choose who uses a password and who signs themselves up,
-over `auth.password` and `auth.providerSignUp`. The config's values stay the default: each rule
+over `auth.password` and `auth.providerSignUp`, and which groups give which role
+(`auth.providerRoles`). The config's values stay the default: each rule
 says whether it comes from the code or was changed there, and **Use the code's value** goes back.
 Changes apply to every server within 30 seconds and are in the audit log (`sign-in.rules`).
 
@@ -165,6 +223,11 @@ Changes apply to every server within 30 seconds and are in the audit log (`sign-
   so are roles that can change other accounts. The same in `auth.providerSignUp` is warned about at
   start and on that page, and will be refused from 2.0. Without a provider on, the rule has no
   effect.
+
+- **Roles from groups:** for each provider that can send groups, which group gives which role,
+  [as in the config](#roles-from-groups). The admin is told how many linked accounts it affects.
+  Saving is refused when no admin would have a way to sign in that doesn't depend on groups. It
+  applies from each person's next sign-in.
 
 `easy-cms reset-sign-in` forgets these too.
 
@@ -201,6 +264,29 @@ auth: { providers: [google()], locked: true }
 Entra ID doesn't mark emails as verified; your organization manages them, so they count as
 verified. Only the `email` claim is used, never the user principal name.
 
+#### Groups from Entra ID {#entra-groups}
+
+For [roles from groups](#roles-from-groups), Entra ID has to be told to send them:
+
+1. In the app registration, **Token configuration** → **Add groups claim**, and choose **Security
+   groups**, or **Groups assigned to the application**.
+2. Copy each group's **Object ID** (**Groups** → the group → **Overview**) into the config or
+   Settings → Single sign-on.
+
+::: warning People in more than 200 groups
+Entra ID then sends no groups at all, nested ones counted, and they can't sign in. **Groups assigned
+to the application** sends only the groups you assign to the app under **Enterprise applications** →
+the app → **Users and groups**. It needs a paid plan (Entra ID P1) and counts only direct members.
+:::
+
+**App roles** instead of groups: create them under **App roles** in the app registration, assign
+people or groups to them, and use `microsoft({ groupsClaim: 'roles' })`. `group` is then the app
+role's **Value**.
+
+This was built from [Microsoft's documentation](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims)
+and tested with a simulated provider, not yet with a real Entra ID organization: try it with one
+account before you turn passwords off.
+
 ### GitHub
 
 1. In GitHub, **Settings** → **Developer settings** → **OAuth Apps** → **New OAuth App**, with the
@@ -228,6 +314,23 @@ oidc({
 
 The provider's `/.well-known/openid-configuration` is read for its endpoints. Its ID token needs
 `email` and `email_verified` (the `email` scope).
+
+#### Groups {#oidc-groups}
+
+For [roles from groups](#roles-from-groups), the groups are read from the `groups` claim of the ID
+token, or of the userinfo endpoint when the ID token has none. Most providers need to be told to send
+it, and some to be asked with a scope:
+
+```ts
+oidc({
+  // …
+  scopes: ['openid', 'email', 'profile', 'groups'], // e.g. Okta
+  groupsClaim: 'groups', // the default; e.g. Auth0: 'https://example.com/groups'
+})
+```
+
+`groupsClaim` is the name of a claim at the top of the token, not a path into one. **Test sign-in** in
+Settings → Integrations says how many groups came.
 
 The `id` can't be one of the sign-in actions under `/auth/` (`login`, `logout`, `me`, `init`,
 `signup`, `verify-email`, `forgot-password`, `reset-password`, `first-register`), `identities`

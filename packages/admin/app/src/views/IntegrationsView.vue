@@ -583,14 +583,28 @@ onMounted(async () => {
   const integration = typeof q.integration === 'string' ? q.integration : null
   // Back from testing a sign-in connection at its provider.
   if (integration && typeof q.sso === 'string') {
-    if (q.sso === 'tested')
+    if (q.sso === 'tested') {
+      // How many groups came, for roles from groups (Settings → Single sign-on).
+      const groups =
+        typeof q.groups !== 'string'
+          ? ''
+          : q.groups === 'none'
+            ? t('integrations.signInTestedNoGroups')
+            : q.groups === 'too-many'
+              ? t('integrations.signInTestedTooManyGroups')
+              : t('integrations.signInTestedGroups', { count: q.groups })
       notify(
         'success',
-        typeof q.email === 'string'
-          ? t('integrations.signInTested', { email: q.email })
-          : t('integrations.signInTestedNoEmail'),
+        [
+          typeof q.email === 'string'
+            ? t('integrations.signInTested', { email: q.email })
+            : t('integrations.signInTestedNoEmail'),
+          groups,
+        ]
+          .filter(Boolean)
+          .join(' '),
       )
-    else
+    } else
       notify(
         'error',
         q.sso === 'cancelled' || q.sso === 'expired'

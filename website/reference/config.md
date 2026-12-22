@@ -190,6 +190,7 @@ The other entries of `admin.dashboard`:
 | `providers` | `AuthProvider[]` | `[]` | Signing in to the admin with outside accounts, e.g. `[google()]` from `@easy-cms/auth-oauth`. [Single sign-on](/guide/sso) |
 | `locked` | `boolean` | `false` | Sign-in as the code sets it: admins can't turn on providers in Integrations → Sign-in or turn off `providers`. [In the admin](/guide/sso#in-the-admin) |
 | `providerSignUp` | `{ domains, role? }` | — | With `providers`: people from these email domains get an account on their first sign-in, with `role` (not `admin`). |
+| `providerRoles` | `Record<id, { groups, default? }>` | — | Roles from the groups people are in at a provider, set at each sign-in: `{ okta: { groups: [{ group: 'editors', role: 'editor' }] } }`. [Roles from groups](/guide/sso#roles-from-groups) |
 | `password` | `boolean \| { breakGlass }` | `true` | `false`: only admins sign in with a password; `{ breakGlass: [emails] }`: only those accounts ([single sign-on for everyone](/guide/sso#single-sign-on-for-everyone)). Everyone else uses `providers`. |
 | `setupCode` | `string` | `EASY_CMS_SETUP_CODE` | The code the first admin must enter on `/admin`, so nobody else claims a fresh site. Without one, no code is asked, and in production the server warns while no admin exists. [One-click deploy](/guide/one-click-deploy) |
 | `tokenExpiration` | `number` | `604800` (7 days) | Session lifetime in seconds. |

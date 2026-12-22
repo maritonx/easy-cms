@@ -176,9 +176,17 @@ const draftOnly = computed(() => !!collection?.drafts && !canPublish.value)
 const readOnly = computed(() => !canSave.value)
 // Media file metadata is shown above; only editable fields go in the form.
 const mediaFields = computed(() => collection?.fields.filter((f) => !f.readOnly) ?? [])
+/** The provider whose groups give this user their role. */
+const roleFrom = ref<string>()
 /** The fields, read-only where the document's state locks them (ADR-0076). */
 const formFields = computed(() => {
-  const all = collection?.fields ?? []
+  // A role that comes from groups at a provider is changed there (`auth.providerRoles`).
+  const from = roleFrom.value
+  const all = (collection?.fields ?? []).map((f) =>
+    from && f.name === 'role'
+      ? { ...f, readOnly: true, description: t('users.roleFromGroups', { name: from }) }
+      : f,
+  )
   const locked = docPermissions.value?.locked
   if (!locked || (Array.isArray(locked) && locked.length === 0)) return all
   return all.map((f) =>
@@ -917,7 +925,7 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
           <span class="field-hint">{{ t('users.sendLinkHint') }}</span>
         </div>
         <!-- Admins: the outside accounts this user signs in with (`auth.providers`). -->
-        <IdentitiesPanel v-if="isUsers && id && isSystemAdmin(session.user)" :user-id="id" class="identities" />
+        <IdentitiesPanel v-if="isUsers && id && isSystemAdmin(session.user)" :user-id="id" class="identities" @loaded="(list) => (roleFrom = list.find((i) => i.setsRole)?.name)" />
       </div>
 
       <LivePreview

@@ -49,6 +49,11 @@ export type {
   PasswordEmailFn,
 } from './auth/emails.js'
 export type {
+  NoRoleReason,
+  ProviderGroupRole,
+  ProviderRoleRule,
+} from './auth/provider-roles.js'
+export type {
   AuthProvider,
   AuthProviderProfile,
   AuthProviderRequest,

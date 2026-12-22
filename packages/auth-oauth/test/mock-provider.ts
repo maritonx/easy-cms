@@ -12,6 +12,10 @@ export interface MockAccount {
   email: string
   verified?: boolean
   name?: string
+  /** More claims in the ID token, e.g. `{ groups: ['editors'] }`. */
+  claims?: Record<string, unknown>
+  /** More claims from the userinfo endpoint only. */
+  userInfo?: Record<string, unknown>
 }
 
 export interface MockProvider {
@@ -70,6 +74,7 @@ export async function startMockProvider(port = 0): Promise<MockProvider> {
         iat: now,
         exp: now + 300,
         ...(nonce ? { nonce } : {}),
+        ...account.claims,
       }),
     )
     const signature = createSign('RSA-SHA256').update(`${header}.${payload}`).sign(privateKey)
@@ -127,6 +132,7 @@ export async function startMockProvider(port = 0): Promise<MockProvider> {
       return res.end(`<!doctype html><title>Mock provider</title><form method="post" action="/approve?${searchParams}">
 <label>Email <input name="email" type="email" required></label>
 <label><input name="verified" type="checkbox" checked> Verified</label>
+<label>Groups <input name="groups"></label>
 <input type="hidden" name="github" value="${github ? '1' : ''}">
 <button>Continue</button></form>`)
     }
@@ -136,7 +142,14 @@ export async function startMockProvider(port = 0): Promise<MockProvider> {
       return approve(
         res,
         searchParams,
-        { sub: `sub-${email}`, email, verified: form.has('verified') },
+        {
+          sub: `sub-${email}`,
+          email,
+          verified: form.has('verified'),
+          ...(form.get('groups')
+            ? { claims: { groups: String(form.get('groups')).split(',') } }
+            : {}),
+        },
         form.get('github') === '1',
       )
     }
@@ -174,6 +187,7 @@ export async function startMockProvider(port = 0): Promise<MockProvider> {
         sub: account.sub,
         email: account.email,
         email_verified: account.verified !== false,
+        ...account.userInfo,
       })
     }
     // GitHub's API (`server.api` = `<url>/api`).

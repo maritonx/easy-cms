@@ -33,6 +33,7 @@ describe('resolveConfig', () => {
       rbac: false,
       providers: [],
       providerSignUp: { domains: [] },
+      providerRoles: {},
       locked: false,
       password: true,
       setupCode: '',

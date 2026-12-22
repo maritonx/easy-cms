@@ -5,10 +5,12 @@ import type { RawDocument } from '../database.js'
 import type { FieldError } from '../errors.js'
 import { ForbiddenError, ValidationError } from '../errors.js'
 import type { EasyCMS } from '../local-api.js'
+import { groupKey, type ProviderRoleRule, sameRoleRule } from './provider-roles.js'
 
-// Who may sign in, set in the admin (#409, ADR-0068): who uses a password, and who gets an account
-// the first time they sign in with a provider. The config's `auth.password` and
-// `auth.providerSignUp` stay the default; `auth.locked` keeps them.
+// Who may sign in, set in the admin (#409, ADR-0068): who uses a password, who gets an account the
+// first time they sign in with a provider, and which groups give which role (#164, ADR-0083). The
+// config's `auth.password`, `auth.providerSignUp` and `auth.providerRoles` stay the default;
+// `auth.locked` keeps them.
 
 /** Who signs in with a password now. */
 export interface PasswordPolicyNow {
@@ -31,6 +33,10 @@ export interface SignInRulesNow {
   passwordSource: 'code' | 'admin'
   signUp: SignUpRule | null
   signUpSource: 'code' | 'admin'
+  /** Roles from groups, by provider id. */
+  roles: Readonly<Record<string, ProviderRoleRule>>
+  /** Providers whose rule an admin set, or turned off. */
+  rolesFromAdmin: string[]
 }
 
 /** Who uses a password, as an admin sets it: break-glass accounts by user id. */
@@ -40,23 +46,31 @@ export type PasswordRule = 'everyone' | 'admins' | { breakGlass: ID[] }
 export interface SignInRulesChange {
   password?: PasswordRule | 'code'
   signUp?: SignUpRule | null | 'code'
+  /** Roles from groups, for the providers named; `null` turns them off. */
+  roles?: Record<string, ProviderRoleRule | null | 'code'>
 }
 
 /** What a change does to people: accounts that can no longer use a password, sessions ended. */
 export interface SignInRulesImpact {
   passwordLost: number
   sessionsEnded: number
+  /** Accounts linked to a provider whose groups start to set their role, when they next sign in. */
+  roleAccounts?: number
 }
 
 /** Stored as admin setting `sign-in-rules`: only what differs from the config. */
 interface Stored {
   password?: 'everyone' | 'admins' | { breakGlass: string[] }
   signUp?: SignUpRule | null
+  /** By provider id; `null`: the config's rule is off. */
+  roles?: Record<string, ProviderRoleRule | null>
 }
 
 const SETTING = 'sign-in-rules'
 /** Each server reads the admin's rules again after this long. */
 const CACHE_MS = 30_000
+/** Groups one provider's rule may list. */
+const MAX_GROUPS = 500
 
 /**
  * Email domains anyone can get an address at: signing up "everyone from gmail.com" lets the whole
@@ -138,26 +152,53 @@ export class SignInRules {
       : null
   }
 
+  /** The config's roles from groups for a provider. */
+  codeRole(provider: string): ProviderRoleRule | null {
+    const rules = this.cms.config.auth.providerRoles
+    return Object.hasOwn(rules, provider) ? (rules[provider] ?? null) : null
+  }
+
   /** What admins changed; nothing with `auth.locked`. */
   private async stored(): Promise<Stored> {
+    return this.read().catch(() => ({}))
+  }
+
+  private async read(): Promise<Stored> {
     if (this.locked) return {}
-    const saved = await getSetting<Stored | null>(this.cms, SETTING).catch(() => undefined)
+    const saved = await getSetting<Stored | null>(this.cms, SETTING)
     return saved && typeof saved === 'object' ? saved : {}
   }
 
+  /**
+   * The rule that gives roles from a provider's groups, or `null`. Throws when the admin's rules
+   * can't be read, rather than letting people in with the role they had. @internal
+   */
+  async roleRule(provider: string): Promise<ProviderRoleRule | null> {
+    const { roles } = await this.current(false, true)
+    return Object.hasOwn(roles, provider) ? (roles[provider] ?? null) : null
+  }
+
   /** The rules that apply now. Read again every 30 seconds, so every server follows a change. */
-  async current(fresh = false): Promise<SignInRulesNow> {
+  async current(fresh = false, strict = false): Promise<SignInRulesNow> {
     const now = Date.now()
     if (!fresh && this.cached && now - this.cached.at < CACHE_MS) return this.cached.now
-    const stored = await this.stored()
+    let failed = false
+    const stored = await this.read().catch((error: unknown): Stored => {
+      if (strict) throw error
+      failed = true
+      return {}
+    })
     const value: SignInRulesNow = {
       password:
         stored.password === undefined ? this.codePassword() : this.passwordOf(stored.password),
       passwordSource: stored.password === undefined ? 'code' : 'admin',
       signUp: stored.signUp === undefined ? this.codeSignUp() : stored.signUp,
       signUpSource: stored.signUp === undefined ? 'code' : 'admin',
+      roles: this.rolesOf(stored),
+      rolesFromAdmin: Object.keys(stored.roles ?? {}),
     }
-    this.cached = { at: now, now: value }
+    // Rules that couldn't be read are not kept: the next sign-in reads them again.
+    if (!failed) this.cached = { at: now, now: value }
     return value
   }
 
@@ -201,9 +242,9 @@ export class SignInRules {
    * Settings → Single sign-on (errors from 2.0).
    */
   async warnings(): Promise<string[]> {
+    const out = await this.roleWarnings()
     const signUp = this.codeSignUp()
-    if (!signUp) return []
-    const out: string[] = []
+    if (!signUp) return out
     const open = signUp.domains.filter((d) => PUBLIC_EMAIL_DOMAINS.includes(d))
     if (open.length)
       out.push(
@@ -231,7 +272,8 @@ export class SignInRules {
       throw new ValidationError('sign-in', [
         { field: 'rules', message: 'are set in the code (auth.locked)' },
       ])
-    const before = await this.stored()
+    // Not `stored()`: saving over rules that couldn't be read would lose them.
+    const before = await this.read()
     const next: Stored = { ...before }
     const errors: FieldError[] = []
     if (change.password !== undefined) {
@@ -248,15 +290,25 @@ export class SignInRules {
         if (signUp !== undefined) next.signUp = signUp
       }
     }
+    if (change.roles !== undefined) next.roles = await this.checkRoles(change.roles, before, errors)
     if (errors.length) throw new ValidationError('sign-in', errors)
+    if (next.roles && Object.keys(next.roles).length === 0) delete next.roles
     // The same as the config: not kept, so a later change in the code takes effect.
     if (next.password !== undefined && this.sameAsCode(next.password)) delete next.password
     if (next.signUp !== undefined && sameSignUp(next.signUp, this.codeSignUp())) delete next.signUp
 
     const was = (await this.current(true)).password
     const will = next.password === undefined ? this.codePassword() : this.passwordOf(next.password)
-    if (policyName(was) !== policyName(will)) await this.guard(user, was, will)
-    const impact = await this.impact(was, will)
+    const rolesWere = this.rolesOf(before)
+    const rolesWill = this.rolesOf(next)
+    if (policyName(was) !== policyName(will) || change.roles !== undefined)
+      await this.guard(user, was, will, rolesWere, rolesWill)
+    const impact: SignInRulesImpact = {
+      ...(await this.impact(was, will)),
+      ...(change.roles !== undefined
+        ? { roleAccounts: await this.roleAccounts(rolesWere, rolesWill) }
+        : {}),
+    }
     if (options.dryRun) return impact
 
     await setSetting(this.cms, SETTING, Object.keys(next).length ? next : null)
@@ -275,6 +327,16 @@ export class SignInRules {
                 from: before.signUp === undefined ? this.codeSignUp() : before.signUp,
                 to: next.signUp === undefined ? this.codeSignUp() : next.signUp,
               },
+            }
+          : {}),
+        ...(change.roles !== undefined
+          ? {
+              roles: Object.fromEntries(
+                Object.keys(change.roles).map((id) => [
+                  id,
+                  { from: rolesWere[id] ?? null, to: rolesWill[id] ?? null },
+                ]),
+              ),
             }
           : {}),
       },
@@ -333,7 +395,174 @@ export class SignInRules {
     ])
   }
 
+  /**
+   * Refuses to change by hand a role that comes from groups: it would last until the next sign-in.
+   * @internal
+   */
+  async guardRole(id: ID): Promise<void> {
+    if (!this.cms.signIn.possible) return
+    const { roles } = await this.current()
+    const mapped = (await this.cms.signIn.providers()).filter((p) => Object.hasOwn(roles, p.id))
+    if (mapped.length === 0) return
+    const { docs } = await this.cms.db.find({
+      collection: USER_IDENTITIES,
+      where: { and: [{ provider: { in: mapped.map((p) => p.id) } }, { user: { equals: id } }] },
+      sort: ['id'],
+      limit: 1,
+      page: 1,
+    })
+    if (!docs[0]) return
+    const name = mapped.find((p) => p.id === docs[0]?.provider)?.name
+    throw new ValidationError(USERS, [
+      {
+        field: 'role',
+        message: `comes from their groups at ${name}: change their groups there`,
+      },
+    ])
+  }
+
+  /**
+   * The providers an admin surely stays an admin with: not those whose groups set the role.
+   * @internal
+   */
+  withoutRoles(
+    providers: Iterable<string>,
+    roles: Readonly<Record<string, ProviderRoleRule>>,
+  ): Set<string> {
+    return new Set([...providers].filter((id) => !Object.hasOwn(roles, id)))
+  }
+
   // -------------------------------------------------------------------------
+
+  /** The config's roles from groups with the admin's changes over them. */
+  private rolesOf(stored: Stored): Record<string, ProviderRoleRule> {
+    const out = new Map(Object.entries(this.cms.config.auth.providerRoles))
+    for (const [id, rule] of Object.entries(stored.roles ?? {}))
+      if (rule) out.set(id, rule)
+      else out.delete(id)
+    return Object.fromEntries(out)
+  }
+
+  /** What of an admin's change to roles from groups is stored: only what differs from the code. */
+  private async checkRoles(
+    change: unknown,
+    before: Stored,
+    errors: FieldError[],
+  ): Promise<Record<string, ProviderRoleRule | null>> {
+    const next = new Map(Object.entries(before.roles ?? {}))
+    if (typeof change !== 'object' || change === null || Array.isArray(change)) {
+      errors.push({ field: 'roles', message: 'must be rules by provider id' })
+      return {}
+    }
+    const providers = await this.cms.signIn.providers()
+    for (const [id, value] of Object.entries(change as Record<string, unknown>)) {
+      if (value === 'code') {
+        next.delete(id)
+        continue
+      }
+      const provider = providers.find((p) => p.id === id)
+      if (!provider || (value !== null && provider.groups !== true)) {
+        errors.push({
+          field: 'roles',
+          message: provider ? `${provider.name} doesn't send groups` : `no provider "${id}" is on`,
+        })
+        continue
+      }
+      const rule = value === null ? null : await this.checkRoleRule(value, errors)
+      if (rule === undefined) continue
+      if (sameRoleRule(rule, this.codeRole(id))) next.delete(id)
+      else next.set(id, rule)
+    }
+    return Object.fromEntries(next)
+  }
+
+  private async checkRoleRule(
+    value: unknown,
+    errors: FieldError[],
+  ): Promise<ProviderRoleRule | undefined> {
+    const rule = (value ?? {}) as { groups?: unknown; default?: unknown }
+    const count = errors.length
+    if (!Array.isArray(rule.groups) || rule.groups.length === 0) {
+      errors.push({ field: 'groups', message: 'add at least one group' })
+      return undefined
+    }
+    if (rule.groups.length > MAX_GROUPS) {
+      errors.push({ field: 'groups', message: `at most ${MAX_GROUPS} groups` })
+      return undefined
+    }
+    const groups: { group: string; role: string; name?: string }[] = []
+    const seen = new Set<string>()
+    for (const entry of rule.groups as unknown[]) {
+      const g = (entry ?? {}) as { group?: unknown; role?: unknown; name?: unknown }
+      const group = typeof g.group === 'string' ? g.group.trim() : ''
+      const role = typeof g.role === 'string' ? g.role : ''
+      const name = typeof g.name === 'string' ? g.name.trim() : ''
+      if (!group) errors.push({ field: 'groups', message: 'a group is empty' })
+      else if (group.length > 500 || name.length > 500)
+        errors.push({ field: 'groups', message: 'a group is too long' })
+      else if (seen.has(groupKey(group)))
+        errors.push({ field: 'groups', message: `"${group}" is listed twice` })
+      if (!(await this.cms.roles.exists(role)))
+        errors.push({ field: 'groups', message: `no role "${role}"` })
+      seen.add(groupKey(group))
+      groups.push({ group, role, ...(name ? { name } : {}) })
+    }
+    const fallback = rule.default
+    if (fallback !== undefined && fallback !== null && fallback !== '') {
+      if (typeof fallback !== 'string' || !(await this.cms.roles.exists(fallback)))
+        errors.push({ field: 'default', message: `no role "${String(fallback)}"` })
+      else if (await this.managesUsers(fallback))
+        errors.push({
+          field: 'default',
+          message: `"${fallback}" can change other accounts: give it to a group instead`,
+        })
+      else if (errors.length === count) return { groups, default: fallback }
+    }
+    return errors.length === count ? { groups } : undefined
+  }
+
+  /** Accounts linked to the providers whose groups start to set the role. */
+  private async roleAccounts(
+    were: Readonly<Record<string, ProviderRoleRule>>,
+    will: Readonly<Record<string, ProviderRoleRule>>,
+  ): Promise<number> {
+    const started = Object.keys(will).filter((id) => !Object.hasOwn(were, id))
+    if (started.length === 0) return 0
+    const { docs } = await this.cms.db.find({
+      collection: USER_IDENTITIES,
+      where: { provider: { in: started } },
+      sort: [],
+      limit: 0,
+      page: 1,
+    })
+    return new Set(docs.map((d) => String(d.user))).size
+  }
+
+  /** Problems with roles from groups: roles that are gone or too much, and no sure way in. */
+  private async roleWarnings(): Promise<string[]> {
+    const { roles, password } = await this.current()
+    const out: string[] = []
+    for (const [id, rule] of Object.entries(roles)) {
+      const names = [...rule.groups.map((g) => g.role), ...(rule.default ? [rule.default] : [])]
+      for (const role of new Set(names))
+        if (!(await this.cms.roles.exists(role)))
+          out.push(
+            `Roles from groups (${id}): the role "${role}" doesn't exist, so people who should get it can't sign in.`,
+          )
+      if (rule.default && (await this.managesUsers(rule.default)))
+        out.push(
+          `Roles from groups (${id}): the default role "${rule.default}" can change other accounts, too much for people in none of the groups.`,
+        )
+    }
+    if (Object.keys(roles).length > 0 && (await this.cms.auth.hasUsers())) {
+      const ids = (await this.cms.signIn.providers()).map((p) => p.id)
+      if (!(await this.adminsCanSignIn(password, this.withoutRoles(ids, roles))))
+        out.push(
+          'Roles from groups: no admin can sign in another way. If the groups are changed by mistake, nobody could fix it here: keep an admin with a password.',
+        )
+    }
+    return out
+  }
 
   private passwordOf(stored: NonNullable<Stored['password']>): PasswordPolicyNow {
     if (stored === 'everyone' || stored === 'admins') return { kind: stored, emails: [], ids: [] }
@@ -450,19 +679,27 @@ export class SignInRules {
     user: AuthUser,
     was: PasswordPolicyNow,
     will: PasswordPolicyNow,
+    rolesWere: Readonly<Record<string, ProviderRoleRule>>,
+    rolesWill: Readonly<Record<string, ProviderRoleRule>>,
   ): Promise<void> {
     const providers = new Set((await this.cms.signIn.providers()).map((p) => p.id))
-    if (
-      (await this.adminsCanSignIn(was, providers)) &&
-      !(await this.adminsCanSignIn(will, providers))
-    )
+    const couldBefore = await this.adminsCanSignIn(was, this.withoutRoles(providers, rolesWere))
+    // An admin whose role comes from groups may not be one the next time.
+    if (couldBefore && !(await this.adminsCanSignIn(will, this.withoutRoles(providers, rolesWill))))
       throw new ValidationError('sign-in', [
-        {
-          field: 'password',
-          message:
-            'No admin could sign in after this: an admin needs a password or an account linked to a provider that is on',
-        },
+        policyName(was) === policyName(will)
+          ? {
+              field: 'roles',
+              message:
+                'No admin could sign in another way if the groups are wrong: keep an admin with a password, or linked to a provider without roles from groups',
+            }
+          : {
+              field: 'password',
+              message:
+                'No admin could sign in after this: an admin needs a password or an account linked to a provider that is on',
+            },
       ])
+    if (policyName(was) === policyName(will)) return
     const me = await this.cms.db.findById({ collection: USERS, id: user.id })
     if (me && !(await this.canSignIn(me, will, providers)))
       throw new ValidationError('sign-in', [

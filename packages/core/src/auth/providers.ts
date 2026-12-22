@@ -13,6 +13,8 @@ export interface AuthProviderRequest {
   readonly codeVerifier: string
   /** For OpenID Connect: must come back in the ID token. */
   readonly nonce: string
+  /** On `callback`: roles come from groups, so the provider should look for them everywhere. */
+  readonly groups?: boolean
 }
 
 /** Who signed in, as the provider says. */
@@ -23,6 +25,13 @@ export interface AuthProviderProfile {
   /** The provider vouches for the email. Only verified emails are matched to users. */
   readonly emailVerified: boolean
   readonly name?: string | undefined
+  /**
+   * The groups the account is in, for `auth.providerRoles`: `[]` when it is in none, left out
+   * when the provider didn't say.
+   */
+  readonly groups?: readonly string[] | undefined
+  /** The account is in more groups than the provider sends (Entra ID: over 200). */
+  readonly groupsTruncated?: boolean | undefined
 }
 
 export interface AuthProvider {
@@ -52,4 +61,6 @@ export interface AuthProvider {
    * controls (e.g. its Google Workspace). Default `false`; site members are always matched.
    */
   readonly linkByEmail?: boolean
+  /** It can say which groups people are in, so `auth.providerRoles` works with it. */
+  readonly groups?: boolean
 }

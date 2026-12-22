@@ -1,5 +1,5 @@
 import { type AuthUser, type ID, isSystemAdmin } from '../access.js'
-import { USER_IDENTITIES, USERS } from '../builtins.js'
+import { SESSIONS, USER_IDENTITIES, USERS } from '../builtins.js'
 import type { PasswordPolicy } from '../config.js'
 import type { RawDocument } from '../database.js'
 import { ForbiddenError, NotFoundError, QueryError, ValidationError } from '../errors.js'
@@ -9,6 +9,7 @@ import { hmac, randomBytes } from '../runtime/crypto.js'
 import { trimSlashes } from '../slashes.js'
 import { trimChar } from '../trim.js'
 import type { Session } from './auth.js'
+import { type NoRoleReason, type ProviderRoleRule, roleFromGroups } from './provider-roles.js'
 import type { AuthProvider, AuthProviderProfile } from './providers.js'
 import type { SignInConnection } from './sign-in-providers.js'
 import { passwordAllowedBy, type SignUpRule } from './sign-in-rules.js'
@@ -59,6 +60,17 @@ export interface AdminSso {
   warnings: string[]
   /** Roles people who sign themselves up may get: not `admin`, nor roles that change accounts. */
   signUpRoles: { key: string; name: string }[]
+  /** Roles from groups (`auth.providerRoles`): the providers that can send groups. */
+  roleRules: {
+    provider: string
+    name: string
+    rule: ProviderRoleRule | null
+    source: 'code' | 'admin'
+    /** The config's rule. */
+    code: ProviderRoleRule | null
+  }[]
+  /** Roles a group may give. */
+  roles: { key: string; name: string }[]
   /** Without `serverURL`, sign-in only works in development. */
   serverURL: boolean
 }
@@ -72,6 +84,8 @@ export interface UserIdentity {
   email: string | null
   createdAt: string
   lastUsedAt: string | null
+  /** The user's role comes from their groups at this provider, so it can't be changed here. */
+  setsRole?: boolean
 }
 
 /** Why a sign-in did not work, as `?sso=` on the page it ends on. */
@@ -85,6 +99,10 @@ export type SsoOutcome =
   | 'unverified'
   | 'inactive'
   | 'taken'
+  /** Their groups give no role. */
+  | 'no-role'
+  /** The provider didn't send their groups. */
+  | 'no-groups'
   | 'tested'
 
 interface Pending {
@@ -237,12 +255,16 @@ export class SingleSignOn {
       this.config.admin.enabled ? `${admin}/${name}?${query}` : `${this.home()}?${query}`
     const pending = unseal(secretsOf(this.config), options.cookie)
     let email: string | null = null
-    const back = async (name: 'login' | 'account' | 'integrations', outcome: SsoOutcome) => {
+    const back = async (
+      name: 'login' | 'account' | 'integrations',
+      outcome: SsoOutcome,
+      detail: Record<string, unknown> = {},
+    ) => {
       await this.cms.audit.record({
         action: 'sso.failed',
         target: 'auth',
         ...(name === 'login' ? { user: null, email } : {}),
-        detail: { provider: providerId, outcome },
+        detail: { provider: providerId, outcome, ...detail },
       })
       const extra =
         name === 'integrations' && pending?.t ? `&integration=${pending.t.split(':')[0]}` : ''
@@ -263,7 +285,10 @@ export class SingleSignOn {
     }
     const redirectUri = this.callbackURL(provider.id, options.origin)
     let profile: AuthProviderProfile
+    let rule: ProviderRoleRule | null = null
     try {
+      // Throws when the rules can't be read: letting people in with an old role would be worse.
+      if (!test && !pending.u) rule = await this.cms.signIn.rules.roleRule(provider.id)
       if (!redirectUri) throw new Error('no callback URL')
       profile = await provider.callback({
         redirectUri,
@@ -271,6 +296,7 @@ export class SingleSignOn {
         codeVerifier: pending.v,
         nonce: pending.n,
         url: options.url,
+        ...(rule || test ? { groups: true } : {}),
       })
     } catch (error) {
       this.cms.logger.warn(
@@ -290,6 +316,16 @@ export class SingleSignOn {
         sso: 'tested',
         integration: test.integration,
         ...(email ? { email } : {}),
+        // How many groups came, to see that roles from groups would work.
+        ...(provider.groups
+          ? {
+              groups: profile.groupsTruncated
+                ? 'too-many'
+                : profile.groups
+                  ? String(profile.groups.length)
+                  : 'none',
+            }
+          : {}),
       })
       return { redirect: pageURL('integrations', String(query)) }
     }
@@ -323,6 +359,27 @@ export class SingleSignOn {
       // shouldn't open an admin's account.
       if (user && !this.isMember(user) && provider.linkByEmail !== true)
         return await back('login', 'link-first')
+    }
+    if (user?.active === false) return await back('login', 'inactive')
+
+    // The role their groups give (`auth.providerRoles`), before anything is saved.
+    const decision = rule ? roleFromGroups(rule, profile) : null
+    if (decision && 'refused' in decision)
+      return await back(
+        'login',
+        decision.refused === 'no-group' ? 'no-role' : 'no-groups',
+        await this.refuseRole(provider, user, decision.refused, email),
+      )
+    if (decision && !(await this.cms.roles.exists(decision.role))) {
+      this.cms.logger.error(
+        `auth.providerRoles: "${decision.group ?? 'default'}" gives the role "${decision.role}", which doesn't exist`,
+      )
+      return await back('login', 'no-role', { reason: 'no-such-role', role: decision.role })
+    }
+
+    if (!identity) {
+      // Always there: without an email it ended above.
+      if (!email) return await back('login', 'no-account')
       if (user && user.emailVerified === false) {
         // A sign-up still waiting for its email: the provider confirms the email now, and a
         // password chosen before that (maybe by someone else) goes.
@@ -333,12 +390,37 @@ export class SingleSignOn {
           data: { ...rest, emailVerified: true, passwordHash: null },
         })) as RawDocument
       }
-      if (!user) user = await this.signUp(email, profile.name)
+      if (!user) {
+        user = await this.signUp(email, profile.name, decision?.role)
+        if (user && decision)
+          await this.recordRole(user, provider.id, null, decision.role, decision.group)
+      }
       if (!user) return await back('login', 'no-account')
       await this.addIdentity(user.id, provider.id, subject, email)
     }
     if (!user) return await back('login', 'no-account')
-    if (user.active === false) return await back('login', 'inactive')
+    if (decision && user.role !== decision.role) {
+      const from = String(user.role ?? '')
+      try {
+        await this.cms.update(USERS, user.id, { role: decision.role })
+      } catch (error) {
+        if (!(error instanceof ValidationError)) throw error
+        // E.g. the last admin, or the last break-glass one: they keep the role but don't get in
+        // with one their groups no longer give.
+        const why = error.errors.map((e) => e.message).join('; ')
+        this.cms.logger.error(
+          `${email ?? user.email} should become "${decision.role}" by their groups at ${provider.name}, but the account ${why}`,
+        )
+        return await back('login', 'no-role', {
+          reason: 'role-not-changed',
+          from,
+          to: decision.role,
+          why,
+          sessionsEnded: await this.endAll(user.id),
+        })
+      }
+      await this.recordRole(user, provider.id, from, decision.role, decision.group)
+    }
     const found = identity ?? (await this.identity(provider.id, subject))
     if (found) {
       const { id, ...rest } = found
@@ -362,7 +444,10 @@ export class SingleSignOn {
   async identities(userId: ID): Promise<UserIdentity[]> {
     if (!this.enabled) return []
     const names = new Map(this.config.auth.providers.map((p) => [p.id, p.name]))
-    for (const p of await this.cms.signIn.providers()) names.set(p.id, p.name)
+    const active = await this.cms.signIn.providers()
+    for (const p of active) names.set(p.id, p.name)
+    const { roles } = await this.cms.signIn.rules.current()
+    const setsRole = new Set(active.filter((p) => Object.hasOwn(roles, p.id)).map((p) => p.id))
     const { docs } = await this.cms.db.find({
       collection: USER_IDENTITIES,
       where: { user: { equals: userId } },
@@ -377,6 +462,7 @@ export class SingleSignOn {
       email: typeof row.email === 'string' ? row.email : null,
       createdAt: String(row.createdAt),
       lastUsedAt: typeof row.lastUsedAt === 'string' ? row.lastUsedAt : null,
+      ...(setsRole.has(String(row.provider)) ? { setsRole: true } : {}),
     }))
   }
 
@@ -446,6 +532,16 @@ export class SingleSignOn {
       locked: rules.locked,
       warnings: await rules.warnings(),
       signUpRoles: await rules.signUpRoles(),
+      roleRules: (await this.cms.signIn.providers())
+        .filter((p) => p.groups === true)
+        .map((p) => ({
+          provider: p.id,
+          name: p.name,
+          rule: Object.hasOwn(now.roles, p.id) ? (now.roles[p.id] ?? null) : null,
+          source: now.rolesFromAdmin.includes(p.id) ? 'admin' : 'code',
+          code: rules.codeRole(p.id),
+        })),
+      roles: await this.cms.roles.options(),
       breakGlassCandidates: await rules.breakGlassCandidates(),
       serverURL: !!this.config.serverURL,
     }
@@ -457,6 +553,52 @@ export class SingleSignOn {
     const provider = await this.cms.signIn.provider(id)
     if (!provider) throw new NotFoundError('auth providers', id)
     return provider
+  }
+
+  /**
+   * A sign-in whose groups give no role: says why in the log, for the admin. In none of the groups,
+   * the person is out everywhere at once; when the provider didn't say, nothing else changes.
+   */
+  private async refuseRole(
+    provider: AuthProvider,
+    user: RawDocument | null,
+    reason: NoRoleReason,
+    email: string | null,
+  ): Promise<Record<string, unknown>> {
+    if (reason === 'no-group')
+      return { reason, ...(user ? { sessionsEnded: await this.endAll(user.id) } : {}) }
+    this.cms.logger.warn(
+      reason === 'groups-overage'
+        ? `${email ?? 'Someone'} is in more groups than ${provider.name} sends, so they have no role: send only the groups assigned to the app, or use app roles`
+        : `${provider.name} sent no groups for ${email ?? 'someone'}, so they have no role: check that it sends a groups claim`,
+    )
+    return { reason }
+  }
+
+  /** Signs a user out everywhere; how many sessions ended. */
+  private async endAll(user: ID): Promise<number> {
+    const sessions = await this.cms.db.count({
+      collection: SESSIONS,
+      where: { user: { equals: user } },
+    })
+    await this.cms.auth.revokeSessions(user)
+    return sessions
+  }
+
+  private async recordRole(
+    user: RawDocument,
+    provider: string,
+    from: string | null,
+    to: string,
+    group: string | null,
+  ): Promise<void> {
+    await this.cms.audit.record({
+      action: 'sso.role',
+      target: USERS,
+      doc: user.id,
+      title: typeof user.email === 'string' ? user.email : null,
+      detail: { provider, from, to, group },
+    })
   }
 
   /** The connection a test is for, from `integration:connection`. */
@@ -520,14 +662,19 @@ export class SingleSignOn {
   }
 
   /** A new account for people from the sign-up domains (`auth.providerSignUp`, or the admin's). */
-  private async signUp(email: string, name: string | undefined): Promise<RawDocument | null> {
+  private async signUp(
+    email: string,
+    name: string | undefined,
+    role?: string,
+  ): Promise<RawDocument | null> {
     const rule: SignUpRule | null = (await this.cms.signIn.rules.current()).signUp
     if (!rule) return null
     const domain = email.slice(email.lastIndexOf('@') + 1)
     if (!rule.domains.some((d) => d.toLowerCase() === domain)) return null
     const created = await this.cms.create(USERS, {
       email,
-      role: rule.role,
+      // Their groups' role, when roles come from groups.
+      role: role ?? rule.role,
       active: true,
       ...(name ? { name } : {}),
     })

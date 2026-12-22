@@ -1,4 +1,5 @@
 import type { Where } from './access.js'
+import { groupKey } from './auth/provider-roles.js'
 import { CREATED_BY_FIELD } from './builtins.js'
 import { COMPUTED_TYPES, virtualAlong, virtualQueryMessage, wherePaths } from './computed.js'
 import { conditionIssues } from './conditions.js'
@@ -786,6 +787,7 @@ function validateAuth(config: Config, add: Add) {
       add('auth.providerSignUp.role', 'must be one of auth.roles')
     if (!signsIn) add('auth.providerSignUp', 'needs auth.providers or a sign-in plugin')
   }
+  validateProviderRoles(config, signsIn, add)
   if (auth.password !== undefined && auth.password !== true && !signsIn)
     add(
       'auth.password',
@@ -860,6 +862,62 @@ const LOCALIZABLE = new Set([
   'blocks',
   'array',
 ])
+
+/** `auth.providerRoles`: roles from a provider's groups. */
+function validateProviderRoles(config: Config, signsIn: boolean, add: Add) {
+  const auth = config.auth ?? {}
+  const rules: unknown = auth.providerRoles
+  if (rules === undefined) return
+  const at = 'auth.providerRoles'
+  if (typeof rules !== 'object' || rules === null || Array.isArray(rules)) {
+    add(
+      at,
+      'must be an object',
+      "e.g. { okta: { groups: [{ group: 'editors', role: 'editor' }] } }",
+    )
+    return
+  }
+  if (!signsIn) add(at, 'needs auth.providers or a sign-in plugin')
+  const known = (role: unknown) =>
+    typeof role === 'string' &&
+    role !== '' &&
+    (auth.rbac === true || (auth.roles ?? ['admin', 'editor']).includes(role))
+  const providers = Array.isArray(auth.providers) ? auth.providers : []
+  // A provider turned on in the admin isn't known here.
+  const inAdmin = (config.integrations ?? []).some((i) => (i as { signIn?: unknown }).signIn)
+  for (const [id, value] of Object.entries(rules)) {
+    const path = `${at}.${id}`
+    const provider = providers.find((p) => p?.id === id)
+    if (provider ? provider.groups !== true : !inAdmin && signsIn)
+      add(
+        path,
+        provider ? "this provider doesn't send groups" : 'must be the id of a provider',
+        provider
+          ? 'use Microsoft Entra ID or an OpenID Connect provider'
+          : `one of: ${providers.map((p) => p?.id).join(', ')}`,
+      )
+    const rule = (value ?? {}) as { groups?: unknown; default?: unknown }
+    if (!Array.isArray(rule.groups) || rule.groups.length === 0) {
+      add(`${path}.groups`, 'must list groups', "e.g. [{ group: 'editors', role: 'editor' }]")
+    } else {
+      const seen = new Set<string>()
+      rule.groups.forEach((entry: unknown, i) => {
+        const g = (entry ?? {}) as { group?: unknown; role?: unknown }
+        const where = `${path}.groups[${i}]`
+        if (typeof g.group !== 'string' || g.group.trim() === '')
+          add(`${where}.group`, 'must be the group as the provider sends it')
+        else if (seen.has(groupKey(g.group)))
+          add(`${where}.group`, `"${g.group}" is listed twice`, 'the first one decides')
+        else seen.add(groupKey(g.group))
+        if (!known(g.role)) add(`${where}.role`, 'must be one of auth.roles')
+      })
+    }
+    if (rule.default === 'admin')
+      add(`${path}.default`, 'can\'t be "admin"', 'give admin to a group of its own')
+    else if (rule.default !== undefined && !known(rule.default))
+      add(`${path}.default`, 'must be one of auth.roles')
+  }
+}
 
 function validateMembers(members: unknown, roles: readonly string[], add: Add) {
   if (members === undefined) return
