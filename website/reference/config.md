@@ -192,6 +192,7 @@ The other entries of `admin.dashboard`:
 | `providerSignUp` | `{ domains, role? }` | — | With `providers`: people from these email domains get an account on their first sign-in, with `role` (not `admin`). |
 | `providerRoles` | `Record<id, { groups, default? }>` | — | Roles from the groups people are in at a provider, set at each sign-in: `{ okta: { groups: [{ group: 'editors', role: 'editor' }] } }`. [Roles from groups](/guide/sso#roles-from-groups) |
 | `password` | `boolean \| { breakGlass }` | `true` | `false`: only admins sign in with a password; `{ breakGlass: [emails] }`: only those accounts ([single sign-on for everyone](/guide/sso#single-sign-on-for-everyone)). Everyone else uses `providers`. |
+| `totp` | `{ requiredRoles? }` | `{ requiredRoles: [] }` | Roles that also need a code from an authenticator app to sign in with a password, e.g. `['admin']`. Anyone else can turn it on. [Authenticator app](/guide/auth#authenticator-app) |
 | `setupCode` | `string` | `EASY_CMS_SETUP_CODE` | The code the first admin must enter on `/admin`, so nobody else claims a fresh site. Without one, no code is asked, and in production the server warns while no admin exists. [One-click deploy](/guide/one-click-deploy) |
 | `tokenExpiration` | `number` | `604800` (7 days) | Session lifetime in seconds. |
 | `maxLoginAttempts` | `number` | `5` | Failed logins allowed per email (and IP) within `lockWindow`. |
@@ -199,7 +200,7 @@ The other entries of `admin.dashboard`:
 | `trustedOrigins` | `string[]` | `[]` | Other origins that may send cookie-authenticated requests. |
 | `resetPasswordExpiration` | `number` | `3600` | Seconds a "forgot password" link works. Links need `email`, and `serverURL` in production. [Forgotten passwords](/guide/auth#forgotten-passwords-and-invitations) |
 | `inviteExpiration` | `number` | `604800` | Seconds an invitation link works. |
-| `emails` | `{ resetPassword?, invite?, passwordChanged? }` | — | Functions `({ user, url, locale, expiresAt }) => { subject, text, html? }` for your own email text. |
+| `emails` | `{ resetPassword?, invite?, passwordChanged?, totp? }` | — | Functions `({ user, url, locale, expiresAt }) => { subject, text, html? }` for your own email text. `totp` gets `change` too: `'on'`, `'off'`, `'reset'` or `'recovery-used'`. |
 | `members` | `MembersConfig` | — | People who sign in on the site, not the admin, e.g. customers. See [members](#members). |
 
 <!-- api: MembersConfig -->

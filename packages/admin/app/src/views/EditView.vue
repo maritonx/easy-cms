@@ -30,6 +30,7 @@ import ScheduleControl from '../components/ScheduleControl.vue'
 import StateDiagram from '../components/StateDiagram.vue'
 import StateHistory from '../components/StateHistory.vue'
 import StatusBadges from '../components/StatusBadges.vue'
+import TotpPanel from '../components/TotpPanel.vue'
 import TransferDialog from '../components/TransferDialog.vue'
 import VersionHistory from '../components/VersionHistory.vue'
 import FieldLayout from '../fields/FieldLayout.vue'
@@ -924,6 +925,8 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
           </button>
           <span class="field-hint">{{ t('users.sendLinkHint') }}</span>
         </div>
+        <!-- Admins: their authenticator app, to reset when they lost it. -->
+        <TotpPanel v-if="isUsers && id && isSystemAdmin(session.user)" :user-id="id" :email="String(form.email ?? '')" class="identities" />
         <!-- Admins: the outside accounts this user signs in with (`auth.providers`). -->
         <IdentitiesPanel v-if="isUsers && id && isSystemAdmin(session.user)" :user-id="id" class="identities" @loaded="(list) => (roleFrom = list.find((i) => i.setsRole)?.name)" />
       </div>

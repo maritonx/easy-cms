@@ -2,6 +2,7 @@
 import { ref } from 'vue'
 import ApiKeysPanel from '../components/ApiKeysPanel.vue'
 import IdentitiesPanel from '../components/IdentitiesPanel.vue'
+import TotpPanel from '../components/TotpPanel.vue'
 import { ApiError, api } from '../lib/api'
 import { locale, setLocale, t } from '../lib/i18n'
 import { loadSession, session } from '../lib/session'
@@ -85,6 +86,8 @@ async function save() {
       <button type="submit" class="btn btn-primary" :disabled="saving">{{ t('account.save') }}</button>
     </div>
   </form>
+
+  <TotpPanel class="account" />
 
   <IdentitiesPanel class="account" />
 

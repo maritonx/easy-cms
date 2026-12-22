@@ -47,6 +47,7 @@ const RESERVED_SLUGS = new Set([
   'database-backups',
   'user-roles',
   'user-identities',
+  'user-totp',
   'audit-logs',
   'api-keys',
   'jobs',
@@ -788,6 +789,7 @@ function validateAuth(config: Config, add: Add) {
     if (!signsIn) add('auth.providerSignUp', 'needs auth.providers or a sign-in plugin')
   }
   validateProviderRoles(config, signsIn, add)
+  validateTotp(config, add)
   if (auth.password !== undefined && auth.password !== true && !signsIn)
     add(
       'auth.password',
@@ -862,6 +864,31 @@ const LOCALIZABLE = new Set([
   'blocks',
   'array',
 ])
+
+/** `auth.totp`: roles that must use an authenticator app. */
+function validateTotp(config: Config, add: Add) {
+  const auth = config.auth ?? {}
+  const totp: unknown = auth.totp
+  if (totp === undefined) return
+  const at = 'auth.totp.requiredRoles'
+  if (typeof totp !== 'object' || totp === null || Array.isArray(totp)) {
+    add('auth.totp', 'must be an object', "e.g. { requiredRoles: ['admin'] }")
+    return
+  }
+  const roles = (totp as { requiredRoles?: unknown }).requiredRoles
+  if (roles === undefined) return
+  if (!Array.isArray(roles) || roles.some((r) => typeof r !== 'string' || r === '')) {
+    add(at, 'must be an array of roles', "e.g. ['admin']")
+    return
+  }
+  const members: unknown = auth.members?.roles
+  for (const role of roles as string[]) {
+    if (auth.rbac !== true && !(auth.roles ?? ['admin', 'editor']).includes(role))
+      add(at, `"${role}" must be one of auth.roles`)
+    else if (Array.isArray(members) && members.includes(role))
+      add(at, `"${role}" is a role of auth.members, who don't use an authenticator app`)
+  }
+}
 
 /** `auth.providerRoles`: roles from a provider's groups. */
 function validateProviderRoles(config: Config, signsIn: boolean, add: Add) {
@@ -2558,6 +2585,7 @@ export const RESERVED_PROVIDER_IDS: ReadonlySet<string> = new Set([
   'first-register',
   'identities',
   'test',
+  'totp',
 ])
 
 function validateCommands(config: Config, add: Add) {

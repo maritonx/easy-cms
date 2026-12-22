@@ -66,6 +66,7 @@ GET /api/cms/posts?where={"or":[{"featured":{"equals":true}},{"views":{"gt":100}
 | Method | Path | |
 |---|---|---|
 | POST | `/auth/login` | `{ email, password }` → session cookie, `{ user, exp, csrfToken }` |
+| POST | `/auth/totp` | `{ token, code }` → จบการ login ที่ตอบ `401` พร้อม `totp` (ดูด้านล่าง) |
 | POST | `/auth/logout` | ยุติ session |
 | GET | `/auth/me` | `{ user, csrfToken }` ของ session ปัจจุบัน |
 | GET | `/auth/init` | `{ hasUsers }` |
@@ -76,6 +77,11 @@ GET /api/cms/posts?where={"or":[{"featured":{"equals":true}},{"views":{"gt":100}
 | POST | `/auth/forgot-password` | `{ email }` → ส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ทางอีเมล ([ผู้ใช้และการยืนยันตัวตน](./auth)) |
 | GET | `/auth/reset-password` | `?token=` → ตรวจว่าลิงก์ยังใช้ได้ |
 | POST | `/auth/reset-password` | `{ token, password }` → ตั้งรหัสผ่านใหม่แล้วเข้าสู่ระบบ |
+
+เมื่อใช้[แอปยืนยันตัวตน](./auth#authenticator-app) ทุก route ด้านบนที่เข้าสู่ระบบให้จะตอบ `401` พร้อม
+`totp: { step, token, expiresAt }` แทนการให้ session ให้ส่ง `token` พร้อมรหัสจากแอปหรือรหัสกู้คืนไปที่ `POST /auth/totp`
+ภายใน 10 นาที ถ้า `step: 'setup'` แปลว่า role ต้องตั้งค่าแอปก่อน `totp` จะมี `secret` และ `uri` (ข้อความใน QR code) ด้วย และคำตอบของ
+`POST /auth/totp` จะมี `recoveryCodes` สำหรับสคริปต์ควรใช้ [API key](./api-keys)
 
 route เหล่านี้เคยอยู่ใต้ `/users/…` (`/users/login`, `/users/me`…) path เดิมยังใช้ได้ต่อตลอด 1.x
 

@@ -234,6 +234,16 @@ async function main() {
         await page.locator('#who-heading').waitFor()
         await shot('sso')
 
+        // Setting up an authenticator app; not confirmed, so the login above stays as it is.
+        await page.goto(`${ORIGIN}/admin/account`)
+        const app = page.locator('section', { has: page.locator('#totp-heading') })
+        await app.getByRole('button').first().click()
+        await app.locator('input[type="password"]').fill(ADMIN.password)
+        await app.locator('button[type="submit"]').click()
+        await app.getByRole('img').waitFor()
+        await app.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+        await shot('authenticator-app')
+
         // Signed out: the login page with the provider's button.
         await context.clearCookies()
         await page.goto(`${ORIGIN}/admin/login`)

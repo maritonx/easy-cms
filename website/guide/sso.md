@@ -151,6 +151,8 @@ auth: {
   ([in the admin](#who-can-sign-in)). The password sessions of accounts that may no longer use a
   password end, and the [audit log](./audit-log) records the change (`auth.password.policy`).
   People sign in once more with the provider.
+- **Break-glass accounts can use an [authenticator app](./auth#authenticator-app)**, and must when
+  their role does. Keep its key or the recovery codes with the password.
 - **Each break-glass sign-in is recorded** as `login.breakGlass`, and the dashboard shows it for a
   day ([health checks](./health-checks#break-glass-sign-ins)).
 - **Keep one that works.** Create the account with `easy-cms admin:create`, keep its password in
@@ -228,6 +230,9 @@ Changes apply to every server within 30 seconds and are in the audit log (`sign-
   [as in the config](#roles-from-groups). The admin is told how many linked accounts it affects.
   Saving is refused when no admin would have a way to sign in that doesn't depend on groups. It
   applies from each person's next sign-in.
+
+- **Authenticator app:** [roles that also need a code](./auth#required-roles) when they sign in with a
+  password, over `auth.totp.requiredRoles`. Single sign-on isn't affected.
 
 `easy-cms reset-sign-in` forgets these too.
 

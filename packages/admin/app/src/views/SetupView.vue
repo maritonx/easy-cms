@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import type { TotpChallenge } from '@easy-cms/core'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import AuthCard from '../components/AuthCard.vue'
+import TotpStep from '../components/TotpStep.vue'
 import { ApiError } from '../lib/api'
 import { t } from '../lib/i18n'
 import { registerFirstUser, session } from '../lib/session'
@@ -14,6 +16,8 @@ const setupCode = ref('')
 const errors = ref<Record<string, string[]>>({})
 const error = ref('')
 const busy = ref(false)
+/** The account is made; admins must set up an authenticator app before they get in. */
+const challenge = ref<TotpChallenge | null>(null)
 
 async function submit() {
   busy.value = true
@@ -28,7 +32,10 @@ async function submit() {
     })
     await router.replace('/')
   } catch (e) {
-    if (e instanceof ApiError) {
+    if (e instanceof ApiError && e.totp) {
+      challenge.value = e.totp
+      session.hasUsers = true
+    } else if (e instanceof ApiError) {
       errors.value = e.fieldErrors
       if (Object.keys(errors.value).length === 0) error.value = e.message
     } else {
@@ -41,7 +48,10 @@ async function submit() {
 </script>
 
 <template>
-  <AuthCard :title="t('setup.title')">
+  <AuthCard v-if="challenge" :title="t('totp.setupTitle')">
+    <TotpStep :challenge="challenge" @done="router.replace('/')" @restart="router.replace({ name: 'login' })" />
+  </AuthCard>
+  <AuthCard v-else :title="t('setup.title')">
     <p class="muted intro">{{ t('setup.intro') }}</p>
     <form class="form" @submit.prevent="submit">
       <p v-if="error" class="notice notice-error" role="alert">{{ error }}</p>

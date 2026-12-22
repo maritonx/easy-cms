@@ -34,6 +34,11 @@ interface RoleForm {
   fallback: string
 }
 const roleForms = ref<RoleForm[]>([])
+/** Roles that must use an authenticator app (#165). */
+const totp = ref<string[]>([])
+/** Without providers, only the authenticator app is set here. */
+const singleSignOn = computed(() => session.schema?.singleSignOn !== false)
+const title = computed(() => t(singleSignOn.value ? 'sso.title' : 'totp.pageTitle'))
 
 function fill(value: AdminSso) {
   sso.value = value
@@ -42,6 +47,7 @@ function fill(value: AdminSso) {
   signUpOn.value = !!value.signUp
   domains.value = value.signUp?.domains.join(', ') ?? ''
   role.value = value.signUp?.role ?? value.signUpRoles[0]?.key ?? ''
+  totp.value = [...value.totp.roles]
   roleForms.value = value.roleRules.map((r) => ({
     provider: r.provider,
     name: r.name,
@@ -142,6 +148,30 @@ async function saveRoles(form: RoleForm) {
   }
   await save(change)
 }
+async function saveTotp(roles: string[] | 'code') {
+  const change = { totp: roles }
+  saving.value = true
+  try {
+    const impact = await api<{ totpMissing?: number; sessionsEnded: number }>(
+      'PUT',
+      '/admin/sign-in/rules?dryRun=1',
+      change,
+    )
+    if (
+      impact.totpMissing &&
+      !window.confirm(
+        t('totp.ruleConfirm', { missing: impact.totpMissing, sessions: impact.sessionsEnded }),
+      )
+    )
+      return
+  } catch (e) {
+    notify('error', messageOf(e))
+    return
+  } finally {
+    saving.value = false
+  }
+  await save(change)
+}
 const roleName = (key: string) => sso.value?.roles.find((r) => r.key === key)?.name || key
 
 async function copy(text: string) {
@@ -169,18 +199,18 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
     <nav class="crumbs" :aria-label="t('list.breadcrumb')">
       <span>{{ t('nav.globals') }}</span>
       <ChevronRight :size="14" aria-hidden="true" />
-      <span class="current">{{ t('sso.title') }}</span>
+      <span class="current">{{ title }}</span>
     </nav>
     <header class="page-header">
-      <h1>{{ t('sso.title') }}</h1>
-      <p class="muted">{{ t('sso.lead') }}</p>
+      <h1>{{ title }}</h1>
+      <p class="muted">{{ t(singleSignOn ? 'sso.lead' : 'totp.pageLead') }}</p>
     </header>
 
     <p v-if="failed" class="field-error">{{ failed }}</p>
     <PanelSkeleton v-else-if="showSkeleton" />
     <template v-else-if="!sso" />
     <template v-else>
-      <p v-if="!sso.serverURL" class="warning" role="alert">
+      <p v-if="singleSignOn && !sso.serverURL" class="warning" role="alert">
         <TriangleAlert :size="16" aria-hidden="true" />
         <span>{{ t('sso.noServerUrl') }}</span>
       </p>
@@ -225,6 +255,9 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
         <template v-if="sso.locked">
           <p class="locked muted"><Lock :size="14" aria-hidden="true" /> {{ t('sso.lockedRules') }}</p>
           <dl>
+            <dt>{{ t('totp.rule') }}</dt>
+            <dd>{{ sso.totp.roles.map(roleName).join(', ') || t('totp.ruleNone') }}</dd>
+            <template v-if="singleSignOn">
             <dt>{{ t('sso.passwords') }}</dt>
             <dd>{{ sso.password === 'everyone' ? t('sso.passwordEveryone') : sso.password === 'breakGlass' ? t('sso.passwordBreakGlassOnly', { emails: (sso.breakGlass ?? []).join(', ') }) : t('sso.passwordAdminsOnly') }}</dd>
             <dt>{{ t('sso.newPeople') }}</dt>
@@ -234,6 +267,7 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
               </template>
               <template v-else>{{ t('sso.signUpNone') }}</template>
             </dd>
+            </template>
             <template v-for="form in roleForms" :key="form.provider">
               <dt>{{ t('sso.roles', { name: form.name }) }}</dt>
               <dd v-if="!form.on">{{ t('sso.rolesOff') }}</dd>
@@ -248,6 +282,7 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
         </template>
 
         <template v-else>
+          <template v-if="singleSignOn">
           <fieldset class="rule" :disabled="saving">
             <legend>
               {{ t('sso.passwords') }}
@@ -300,6 +335,22 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
             </div>
           </fieldset>
 
+          </template>
+          <fieldset class="rule" :disabled="saving">
+            <legend>
+              {{ t('totp.rule') }}
+              <span class="badge">{{ t(sso.totp.source === 'admin' ? 'sso.changedInAdmin' : 'sso.fromCode') }}</span>
+            </legend>
+            <p class="muted">{{ t('totp.ruleHint') }} <template v-if="singleSignOn">{{ t('totp.ruleNotSso') }}</template></p>
+            <label v-for="r in sso.totp.options" :key="r.key" class="choice">
+              <input v-model="totp" type="checkbox" :value="r.key" /> {{ r.name || r.key }}
+            </label>
+            <div class="actions">
+              <button type="button" class="btn btn-primary btn-sm" @click="saveTotp(totp)">{{ t('sso.save') }}</button>
+              <button v-if="sso.totp.source === 'admin'" type="button" class="btn btn-sm btn-ghost" @click="saveTotp('code')">{{ t('sso.useCode') }}</button>
+            </div>
+          </fieldset>
+
           <fieldset v-for="form in roleForms" :key="form.provider" class="rule" :disabled="saving">
             <legend>
               {{ t('sso.roles', { name: form.name }) }}
@@ -338,7 +389,7 @@ const docs = computed(() => `https://easycms.dev${locale.value === 'th' ? '/th' 
         </template>
         <p class="note muted">
           {{ t('sso.configNote') }}
-          <a :href="docs" target="_blank" rel="noopener">{{ t('sso.howTo') }}</a>
+          <a v-if="singleSignOn" :href="docs" target="_blank" rel="noopener">{{ t('sso.howTo') }}</a>
         </p>
       </section>
     </template>
@@ -441,6 +492,10 @@ code {
   margin-bottom: 0.4rem;
   font-size: 0.9rem;
   font-weight: 600;
+}
+.rule > p {
+  margin: 0 0 0.4rem;
+  font-size: 0.875rem;
 }
 .choice {
   display: flex;

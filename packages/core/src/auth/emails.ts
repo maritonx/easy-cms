@@ -1,5 +1,8 @@
 import type { AuthUser } from '../access.js'
 
+/** What happened to an authenticator app, in `auth.emails.totp`. */
+export type TotpChange = 'on' | 'off' | 'reset' | 'recovery-used'
+
 /** What the email functions in `auth.emails` receive. */
 export interface PasswordEmailArgs {
   readonly user: AuthUser
@@ -14,6 +17,8 @@ export interface PasswordEmailArgs {
    * e.g. `['Google']`; `url` is then the login page.
    */
   readonly sso?: readonly string[]
+  /** `totp`: what happened to the account's authenticator app. */
+  readonly change?: TotpChange
 }
 
 /** An email's content: a subject, and text and/or HTML. */
@@ -48,13 +53,53 @@ const hours = (expiresAt: Date | undefined) =>
   Math.max(1, Math.round(((expiresAt?.getTime() ?? Date.now()) - Date.now()) / 3_600_000))
 const days = (expiresAt: Date | undefined) => Math.max(1, Math.round(hours(expiresAt) / 24))
 
+const TOTP_TEXT: Record<'en' | 'th', Record<TotpChange, [subject: string, line: string]>> = {
+  en: {
+    on: [
+      'An authenticator app was turned on',
+      'Your account now asks for a code from an authenticator app when you sign in with your password.',
+    ],
+    off: [
+      'Your authenticator app was turned off',
+      'Your account no longer asks for a code when you sign in with your password.',
+    ],
+    reset: [
+      'Your authenticator app was reset',
+      'An administrator removed the authenticator app from your account and signed you out everywhere.',
+    ],
+    'recovery-used': [
+      'A recovery code was used',
+      'Someone signed in to your account with your password and one of your recovery codes.',
+    ],
+  },
+  th: {
+    on: ['เปิดใช้แอปยืนยันตัวตนแล้ว', 'ต่อไปนี้บัญชีของคุณจะขอรหัสจากแอปยืนยันตัวตนเมื่อเข้าสู่ระบบด้วยรหัสผ่าน'],
+    off: ['ปิดแอปยืนยันตัวตนแล้ว', 'บัญชีของคุณจะไม่ขอรหัสจากแอปอีกเมื่อเข้าสู่ระบบด้วยรหัสผ่าน'],
+    reset: [
+      'แอปยืนยันตัวตนของคุณถูกรีเซ็ต',
+      'ผู้ดูแลระบบนำแอปยืนยันตัวตนออกจากบัญชีของคุณ และให้ทุกเครื่องออกจากระบบแล้ว',
+    ],
+    'recovery-used': ['มีการใช้รหัสกู้คืน', 'มีคนเข้าสู่ระบบด้วยรหัสผ่านและรหัสกู้คืนของบัญชีคุณ'],
+  },
+}
+
 /** The default emails, in English and Thai. */
 export const DEFAULT_PASSWORD_EMAILS: {
   resetPassword: PasswordEmailFn
   invite: PasswordEmailFn
   passwordChanged: PasswordEmailFn
   verifyEmail: PasswordEmailFn
+  totp: PasswordEmailFn
 } = {
+  totp: ({ locale, change = 'on' }) => {
+    const [subject, line] = TOTP_TEXT[locale === 'th' ? 'th' : 'en'][change]
+    return email(subject, [
+      line,
+      locale === 'th'
+        ? 'ถ้าไม่ใช่คุณ ให้เปลี่ยนรหัสผ่านทันทีและแจ้งผู้ดูแลระบบ'
+        : "If it wasn't you, change your password now and tell your administrator.",
+    ])
+  },
   verifyEmail: ({ url = '', locale, expiresAt }) =>
     locale === 'th'
       ? email(

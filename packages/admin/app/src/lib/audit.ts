@@ -51,6 +51,11 @@ export const AUDIT_ACTIONS = [
   'audit.resign',
   'login.breakGlass',
   'auth.password.policy',
+  'totp.on',
+  'totp.off',
+  'totp.reset',
+  'totp.recoveryCodes',
+  'totp.policy',
 ] as const
 
 export function actionLabel(action: string): string {

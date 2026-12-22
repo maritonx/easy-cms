@@ -43,6 +43,7 @@ import {
   signToken,
   unsignToken,
 } from './tokens.js'
+import { Totp, TotpRequiredError } from './totp.js'
 
 export interface LoginArgs {
   readonly email: string
@@ -112,9 +113,12 @@ export interface PasswordLinkOptions {
 export class Auth {
   /** Signing in with outside accounts (`auth.providers`). */
   readonly sso: SingleSignOn
+  /** Codes from an authenticator app, with a password. */
+  readonly totp: Totp
 
   constructor(private readonly cms: EasyCMS) {
     this.sso = new SingleSignOn(cms)
+    this.totp = new Totp(cms)
   }
 
   private get db() {
@@ -125,7 +129,10 @@ export class Auth {
     return this.cms.config
   }
 
-  /** Checks credentials and starts a session. Throws `UnauthorizedError` or `TooManyRequestsError`. */
+  /**
+   * Checks credentials and starts a session. Throws `UnauthorizedError`, `TooManyRequestsError`, or
+   * `TotpRequiredError` when the password was right and a code comes next (`confirmTotp`).
+   */
   async login(args: LoginArgs): Promise<Session> {
     const email = typeof args.email === 'string' ? args.email.trim().toLowerCase() : ''
     const password = typeof args.password === 'string' ? args.password : ''
@@ -170,7 +177,6 @@ export class Auth {
       })
       throw new UnauthorizedError(INVALID)
     }
-    await this.clearFailures(key)
     // Accounts made by signing up confirm their email first.
     if (user.emailVerified === false) {
       await this.cms.audit.record({
@@ -198,19 +204,29 @@ export class Auth {
       )
     }
     // A hash made with older parameters is replaced while the password is at hand.
+    let current = user
     if (hash && needsRehash(hash)) {
       const { id: _id, ...rest } = user
-      await this.db
+      current = await this.db
         .update({
           collection: USERS,
           id: user.id,
           data: { ...rest, passwordHash: await hashPassword(password) },
         })
-        .catch((error: unknown) =>
-          this.cms.logger.warn(`Could not update a password hash: ${errorText(error)}`),
-        )
+        .catch((error: unknown) => {
+          this.cms.logger.warn(`Could not update a password hash: ${errorText(error)}`)
+          return user
+        })
     }
     await this.deleteExpiredSessions(user.id)
+    // Failures still count until the code is right too: a known password mustn't buy more guesses.
+    await this.checkSecondStep(current)
+    await this.clearFailures(key)
+    return this.signedIn(current)
+  }
+
+  /** The session of a finished password sign-in, recorded. */
+  private async signedIn(user: RawDocument, detail?: Record<string, unknown>): Promise<Session> {
     const session = await this.startSession(user, 'password')
     // A break-glass account bypasses single sign-on and its MFA: recorded as such, for the
     // dashboard and whoever reviews the log.
@@ -218,8 +234,74 @@ export class Auth {
       action: (await this.sso.isBreakGlass(user)) ? 'login.breakGlass' : 'login',
       target: 'auth',
       user: session.user,
+      ...(detail ? { detail } : {}),
     })
     return session
+  }
+
+  /**
+   * Every way of signing in with a password passes here before its session starts. Throws
+   * `TotpRequiredError` when the account signs in with a code too, or must set an app up.
+   */
+  private async checkSecondStep(user: RawDocument): Promise<void> {
+    const totp = await this.totp.challenge(user)
+    if (totp) throw new TotpRequiredError(totp)
+  }
+
+  /**
+   * The second step after `TotpRequiredError`: checks the code from the app (or a recovery code) and
+   * starts the session. When the step was to set an app up, also returns the recovery codes, which
+   * can't be read again. Wrong codes count as failed logins.
+   */
+  async confirmTotp(args: {
+    token: string
+    code: string
+    ip?: string | undefined
+    locale?: string | undefined
+  }): Promise<Session & { recoveryCodes?: string[] }> {
+    const { user, claims, row } = await this.totp.readTicket(args.token, 'signin')
+    // Passwords may have been turned off since.
+    if (!(await this.sso.passwordAllowed(user))) throw new UnauthorizedError(INVALID)
+    try {
+      return await this.limited(user, args.ip, async () => {
+        if (claims.s === 'setup') {
+          const recoveryCodes = await this.totp.enable(user, row, claims, args.code, {
+            locale: args.locale,
+            actor: await this.toAuthUser(user),
+          })
+          return { ...(await this.signedIn(user, { totp: 'setup' })), recoveryCodes }
+        }
+        const used = await this.totp.use(user, row as RawDocument, args.code)
+        const session = await this.signedIn(user, { totp: used })
+        if (used === 'recovery') await this.totp.recoveryUsed(user, args.locale)
+        return session
+      })
+    } catch (error) {
+      if (error instanceof ValidationError || error instanceof TooManyRequestsError)
+        await this.cms.audit.record({
+          action: error instanceof TooManyRequestsError ? 'login.locked' : 'login.failed',
+          target: 'auth',
+          user: null,
+          email: String(user.email),
+          ...(error instanceof ValidationError ? { detail: { reason: 'wrong code' } } : {}),
+        })
+      throw error
+    }
+  }
+
+  /**
+   * Runs a check of the user's password or code with the login limit, per address and for the whole
+   * account (a code is only six digits, and addresses are cheap). The attempt counts before it is
+   * checked, so many at once can't pass the limit together; success forgets them. @internal
+   */
+  async limited<T>(user: RawDocument, ip: string | undefined, check: () => Promise<T>): Promise<T> {
+    const keys = [`${String(user.email).toLowerCase()}|${ip ?? ''}`, `totp:${user.id}`]
+    for (const key of keys) await this.checkRateLimit(key)
+    for (const key of keys) await this.recordFailure(key)
+    for (const key of keys) await this.checkRateLimit(key, undefined, 1)
+    const result = await check()
+    for (const key of keys) await this.clearFailures(key)
+    return result
   }
 
   /**
@@ -251,14 +333,14 @@ export class Auth {
       ...(args.name ? { name: args.name } : {}),
     })
     const raw = (await this.db.findById({ collection: USERS, id: user.id })) as RawDocument
-    const session = await this.startSession(raw, 'password')
     await this.cms.audit.record({
       action: 'setup',
       target: 'auth',
-      user: session.user,
+      user: await this.toAuthUser(raw),
       detail: { setupCode: !!code },
     })
-    return session
+    await this.checkSecondStep(raw)
+    return this.startSession(raw, 'password')
   }
 
   // --- Members signing up (`auth.members.signUp`) ---------------------------------------------
@@ -350,6 +432,7 @@ export class Auth {
       await this.mailVerifyLink(user, args)
       return { verify: true }
     }
+    await this.checkSecondStep(user)
     return { ...(await this.startSession(user, 'password')), verify: false }
   }
 
@@ -385,12 +468,14 @@ export class Auth {
         data: { ...rest, emailVerified: true },
       })
     }
-    const session = await this.startSession(
-      (await this.db.findById({ collection: USERS, id: user.id })) as RawDocument,
-      'password',
-    )
-    await this.cms.audit.record({ action: 'email.verified', target: 'auth', user: session.user })
-    return session
+    const verified = (await this.db.findById({ collection: USERS, id: user.id })) as RawDocument
+    await this.cms.audit.record({
+      action: 'email.verified',
+      target: 'auth',
+      user: await this.toAuthUser(verified),
+    })
+    await this.checkSecondStep(verified)
+    return this.startSession(verified, 'password')
   }
 
   private async mailVerifyLink(user: RawDocument, options: PasswordLinkOptions) {
@@ -592,11 +677,32 @@ export class Auth {
     return secretsOf(this.config)
   }
 
-  /** Starts a new session for a user, e.g. after they changed their own password. */
+  /**
+   * Starts a new session for a user, e.g. after they changed their own password. It asks for
+   * nothing: the caller has checked who they are, authenticator app included.
+   */
   async createSession(userId: ID, options: { method?: string } = {}): Promise<Session> {
     const user = await this.db.findById({ collection: USERS, id: userId })
     if (!user || user.active === false) throw new UnauthorizedError()
     return this.startSession(user, options.method)
+  }
+
+  /** How a session started (`password`, a provider's id), to start another the same way. @internal */
+  async sessionMethod(signedToken: string): Promise<string | undefined> {
+    const token = unsignToken(this.secrets, signedToken)
+    const session = token ? await this.findSession(token) : undefined
+    return typeof session?.method === 'string' ? session.method : undefined
+  }
+
+  /** What the database knows a signed session token by. @internal */
+  sessionHash(signedToken: string): string | undefined {
+    const token = unsignToken(this.secrets, signedToken)
+    return token ? hashToken(token) : undefined
+  }
+
+  /** A stored user as others see it. @internal */
+  publicUser(user: RawDocument): Promise<AuthUser> {
+    return this.toAuthUser(user)
   }
 
   /** Signs a user out everywhere. */
@@ -687,7 +793,8 @@ export class Auth {
   }
 
   /**
-   * Sets the password from a link, ends every session of the account and starts one here.
+   * Sets the password from a link, ends every session of the account and starts one here (or
+   * throws `TotpRequiredError`, the password set: a link to an inbox is no second factor).
    * Throws `ValidationError` when the link expired or was used, or the password is too short.
    */
   async resetPassword(args: {
@@ -709,12 +816,10 @@ export class Auth {
     await this.cms.update(USERS, found.user.id as ID, { password: args.password })
     await this.clearFailures(key)
     const user = (await this.db.findById({ collection: USERS, id: found.user.id })) as RawDocument
-    // Sign this browser in, then send the notice.
-    const session = await this.startSession(user, 'password')
     await this.cms.audit.record({
       action: 'password.reset',
       target: 'auth',
-      user: session.user,
+      user: await this.toAuthUser(user),
       detail: { purpose: found.purpose },
     })
     if (found.purpose === 'reset') {
@@ -726,7 +831,8 @@ export class Auth {
       })
       await this.cms.sendEmail({ to: String(user.email), ...content, tag: 'password-changed' })
     }
-    return { ...session, purpose: found.purpose }
+    await this.checkSecondStep(user)
+    return { ...(await this.startSession(user, 'password')), purpose: found.purpose }
   }
 
   private async passwordTokenUser(
@@ -902,12 +1008,14 @@ export class Auth {
   private async checkRateLimit(
     key: string,
     message = 'Too many failed login attempts. Try again later.',
+    /** Attempts of this request, already counted. */
+    own = 0,
   ) {
     const recent = await this.db.count({
       collection: LOGIN_ATTEMPTS,
       where: { key: { equals: key }, createdAt: { gt: this.windowStart() } },
     })
-    if (recent >= this.config.auth.maxLoginAttempts) {
+    if (recent - own >= this.config.auth.maxLoginAttempts) {
       throw new TooManyRequestsError(message, this.config.auth.lockWindow)
     }
   }

@@ -2,7 +2,7 @@ import type { AdminCollection, AdminGlobal, AdminSchema, SsoProviderRef } from '
 import { reactive } from 'vue'
 import type { Router } from 'vue-router'
 import { api } from './api'
-import { setMessages } from './i18n'
+import { locale, setMessages } from './i18n'
 import { loadModules } from './plugins'
 import { settings } from './settings'
 import { applyBrand, applyStylesheets } from './theme'
@@ -111,13 +111,33 @@ export async function login(email: string, password: string): Promise<void> {
     email,
     password,
   })
-  if (result.user.member) {
+  await enter(result.user)
+}
+
+/** After signing in: opens the admin, or sends a site member away. */
+async function enter(user: { member?: boolean }): Promise<void> {
+  if (user.member) {
     // The login set the session cookie: end it, or the member stays signed in in this browser.
     // `api` sends the CSRF header from the cookie the login set.
     await api('POST', '/auth/logout').catch(() => {})
     throw new MemberAccountError()
   }
   await loadSession()
+}
+
+/**
+ * The second step after a password: the code from the app or a recovery code. Setting an app up
+ * gives recovery codes, to show before the admin opens (`openAdmin`).
+ */
+export async function confirmTotp(token: string, code: string): Promise<string[] | null> {
+  const result = await api<{ user: { member?: boolean }; recoveryCodes?: string[] }>(
+    'POST',
+    '/auth/totp',
+    { token, code, locale: locale.value },
+  )
+  if (result.recoveryCodes) return result.recoveryCodes
+  await enter(result.user)
+  return null
 }
 
 /** Asks for a link to set a new password; the answer is the same whether the email exists. */

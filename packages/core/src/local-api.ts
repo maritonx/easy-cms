@@ -443,6 +443,11 @@ export async function createEasyCMS<const C extends Config>(
     await cms.auth
       .applyPasswordPolicy()
       .catch((error) => logger.error(`Password sign-in policy: ${errorText(error)}`, { error }))
+  // Roles that must use an authenticator app from now on, in the same way.
+  if (options.schema !== 'skip')
+    await cms.auth.totp
+      .applyPolicy()
+      .catch((error) => logger.error(`Authenticator app policy: ${errorText(error)}`, { error }))
   // Until the first admin exists, whoever opens the admin first becomes it.
   if (
     process.env.NODE_ENV === 'production' &&
@@ -2422,6 +2427,8 @@ export class EasyCMS<C extends Config = Config> {
     if (!live) await this.saveVersion(config, collectionParent(collection), parsed, doc, guard)
     // A new password signs the user out everywhere.
     if (password !== undefined) await this.auth.revokeSessions(parsed)
+    else if (config.slug === USERS && doc.role !== existing.role)
+      await this.auth.totp.roleChanged(parsed, doc.role)
     if (outbox) this.kickOutbox()
     else {
       await this.notify(config.hooks?.afterChange, 'afterChange', config.slug, {
@@ -2474,6 +2481,7 @@ export class EasyCMS<C extends Config = Config> {
         } else await this.roles.transfer(parsed, null)
         await this.auth.revokeSessions(parsed)
         await this.auth.sso.forget(parsed)
+        await this.auth.totp.forget(parsed)
       }
       // A folder's files and subfolders move up to its parent (as if it were no longer private).
       if (collection === MEDIA_FOLDERS) {

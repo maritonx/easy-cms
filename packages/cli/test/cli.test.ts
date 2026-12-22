@@ -9,6 +9,8 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { join } from 'node:path'
+import { createEasyCMS, defineConfig } from '@easy-cms/core'
+import { sqlite } from '@easy-cms/db-sqlite'
 import { afterEach, describe, expect, it } from 'vitest'
 import { type IO, run } from '../src/index.js'
 
@@ -50,6 +52,17 @@ export default defineConfig({
 `,
   )
 }
+
+/** The project's CMS, as its config makes it. */
+const open = (cwd: string) =>
+  createEasyCMS(
+    defineConfig({
+      secret: 's'.repeat(32),
+      db: sqlite({ url: 'file:./cms.db' }),
+      collections: [{ slug: 'posts', fields: [{ name: 'title', type: 'text' }] }],
+    }),
+    { cwd, schema: 'skip' },
+  )
 
 async function cli(...argv: string[]) {
   const out: string[] = []
@@ -144,13 +157,50 @@ describe('easy-cms CLI (FR-INS-06..08)', () => {
     await cli('migrate', '--cwd', dir)
     expect(await cli('secrets:rotate', '--cwd', dir)).toMatchObject({
       code: 0,
-      out: 'No integrations in the config: nothing to encrypt again.',
+      out: expect.stringContaining('0 connections and 0 authenticator apps encrypted'),
     })
     expect((await cli('audit:resign', '--cwd', dir)).err).not.toContain('Unknown command')
     expect(await cli('reset-sign-in', '--cwd', dir)).toMatchObject({
       code: 0,
       out: "Sign-in is as the config sets it: admins hadn't changed it.",
     })
+  })
+
+  it("resets a user's authenticator app with reset-totp", async () => {
+    const dir = project()
+    await cli('migrate:create', 'init', '--cwd', dir)
+    await cli('migrate', '--cwd', dir)
+    expect(await cli('reset-totp', '--cwd', dir)).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('Missing email'),
+    })
+    expect(await cli('reset-totp', 'nobody@acme.test', '--cwd', dir)).toMatchObject({
+      code: 1,
+      err: expect.stringContaining('No user has the email'),
+    })
+    const cms = await open(dir)
+    const { id } = await cms.create('users', {
+      email: 'a@acme.test',
+      password: 'password123',
+      role: 'admin',
+    } as never)
+    const now = new Date().toISOString()
+    await cms.db.create({
+      collection: 'user-totp',
+      data: { user: id, secret: 'x', revision: 0, createdAt: now, updatedAt: now },
+    })
+    const { token } = await cms.auth.createSession(id)
+    await cms.destroy()
+    // Any case, as people type it.
+    expect(await cli('reset-totp', 'A@acme.test', '--cwd', dir)).toMatchObject({
+      code: 0,
+      out: expect.stringContaining('has no authenticator app any more'),
+    })
+    const after = await open(dir)
+    expect(await after.db.count({ collection: 'user-totp' })).toBe(0)
+    expect(await after.auth.verify(token)).toBeNull()
+    await after.destroy()
+    expect((await cli('reset-totp', 'a@acme.test', '--cwd', dir)).out).toContain('nothing to reset')
   })
 
   it('fails with a non-zero code on bad input', async () => {

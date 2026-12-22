@@ -190,6 +190,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `providerSignUp` | `{ domains, role? }` | — | เมื่อมี `providers`: คนจากโดเมนอีเมลเหล่านี้ได้บัญชีตอนเข้าสู่ระบบครั้งแรก เป็น `role` (ห้ามเป็น `admin`) |
 | `providerRoles` | `Record<id, { groups, default? }>` | — | role จากกลุ่มที่แต่ละคนอยู่ในผู้ให้บริการ ตั้งใหม่ทุกครั้งที่เข้าสู่ระบบ: `{ okta: { groups: [{ group: 'editors', role: 'editor' }] } }` [role จากกลุ่ม](/th/guide/sso#roles-from-groups) |
 | `password` | `boolean \| { breakGlass }` | `true` | `false`: เฉพาะ admin ที่ใช้รหัสผ่านได้ `{ breakGlass: [emails] }`: เฉพาะบัญชีเหล่านั้น ([single sign-on สำหรับทุกคน](/th/guide/sso#single-sign-on-for-everyone)) คนอื่นใช้ `providers` |
+| `totp` | `{ requiredRoles? }` | `{ requiredRoles: [] }` | role ที่ต้องใช้รหัสจากแอปยืนยันตัวตนด้วยเมื่อเข้าสู่ระบบด้วยรหัสผ่าน เช่น `['admin']` คนอื่นเปิดใช้เองได้ [แอปยืนยันตัวตน](/th/guide/auth#authenticator-app) |
 | `setupCode` | `string` | `EASY_CMS_SETUP_CODE` | รหัสที่ admin คนแรกต้องกรอกที่ `/admin` กันคนอื่นแย่งเว็บที่เพิ่ง deploy ถ้าไม่ตั้งจะไม่ถาม และบน production server จะเตือนตราบใดที่ยังไม่มี admin [Deploy ด้วยคลิกเดียว](/th/guide/one-click-deploy) |
 | `tokenExpiration` | `number` | `604800` (7 วัน) | อายุของ session เป็นวินาที |
 | `maxLoginAttempts` | `number` | `5` | จำนวนครั้งที่ login ผิดได้ต่อ email (และ IP) ภายใน `lockWindow` |
@@ -197,7 +198,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `trustedOrigins` | `string[]` | `[]` | origin อื่นที่ส่ง request ด้วย cookie ได้ |
 | `resetPasswordExpiration` | `number` | `3600` | ลิงก์ "ลืมรหัสผ่าน" ใช้ได้กี่วินาที ต้องมี `email` และ `serverURL` บน production [ลืมรหัสผ่าน](/th/guide/auth#forgotten-passwords-and-invitations) |
 | `inviteExpiration` | `number` | `604800` | ลิงก์คำเชิญใช้ได้กี่วินาที |
-| `emails` | `{ resetPassword?, invite?, passwordChanged? }` | — | ฟังก์ชัน `({ user, url, locale, expiresAt }) => { subject, text, html? }` สำหรับข้อความอีเมลของคุณเอง |
+| `emails` | `{ resetPassword?, invite?, passwordChanged?, totp? }` | — | ฟังก์ชัน `({ user, url, locale, expiresAt }) => { subject, text, html? }` สำหรับข้อความอีเมลของคุณเอง `totp` ได้ `change` ด้วย: `'on'`, `'off'`, `'reset'` หรือ `'recovery-used'` |
 | `members` | `MembersConfig` | — | คนที่ล็อกอินบนหน้าเว็บ ไม่ใช่ระบบจัดการ เช่น ลูกค้า ดู [members](#members) |
 
 <!-- api: MembersConfig -->

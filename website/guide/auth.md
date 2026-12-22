@@ -129,6 +129,45 @@ Over REST: `POST /api/cms/auth/forgot-password` with `{ email }`, then
 `POST /api/cms/users/:id/password-link`. In code: `cms.auth.requestPasswordReset({ email })` and
 `cms.auth.sendPasswordLink(userId)`.
 
+## Authenticator app {#authenticator-app}
+
+A password can be asked together with a 6-digit code from an app on the user's phone (TOTP), such as
+Google Authenticator, Microsoft Authenticator or 1Password.
+
+<Screenshot name="authenticator-app" alt="Setting up an authenticator app in Account" />
+
+- **Anyone can turn it on** in **Account → Authenticator app**: enter the password, scan the QR code
+  and enter the code the app shows. Their other sessions end, and they get an email.
+- **Ten recovery codes** are shown once. Each signs in one time in place of the app, and an email
+  says so. Only hashes are kept; Account makes ten new ones.
+- **A code works once.** Wrong codes count as failed logins ([login limits](#login-limits)): someone
+  who has the password can lock the account for that while, but not get in.
+
+### Roles that must use one {#required-roles}
+
+```ts
+auth: { totp: { requiredRoles: ['admin'] } },
+```
+
+Or tick the roles in **Settings → Single sign-on** (**Sign-in** in a project without providers),
+[over the config's value](./sso#who-can-sign-in). Someone with one of these roles and no app sets one
+up at their next login, before they get in. There is no grace period: when the rule starts, the
+password sessions of accounts without an app end, and before saving the admin is told how many.
+
+The code is asked every time a password starts a session: at login, after "forgot password" or an
+invitation, and for break-glass accounts. Not affected: [single sign-on](./sso) (turn on the
+provider's own second factor), [site members](./members) and [API keys](./api-keys).
+
+### A lost phone {#lost-phone}
+
+1. **A recovery code** instead of the app's code, then **Use another phone** in Account.
+2. **Another admin** opens the user in Settings → Users and presses **Reset**. The user is signed out
+   everywhere, gets an email and signs in with the password; if their role must use an app, they set
+   up a new one then. So make sure it is really them asking.
+3. **On the server**, when no other admin is left: [`easy-cms reset-totp <email>`](./cli#reset-totp).
+
+Every change is in the [audit log](./audit-log).
+
 ## Sessions
 
 Logging in creates a session:
@@ -194,7 +233,8 @@ const { docs } = await cms.find('posts', { user, overrideAccess: false, draft: u
 | `auth.trustedOrigins` | `[]` | Other origins allowed to send cookie-authenticated requests. |
 | `auth.resetPasswordExpiration` | 1 hour | How long a "forgot password" link works, in seconds. |
 | `auth.inviteExpiration` | 7 days | How long an invitation link works, in seconds. |
-| `auth.emails` | — | `{ resetPassword, invite, passwordChanged }`: your own email text. |
+| `auth.totp` | — | `{ requiredRoles }`: roles that must use an [authenticator app](#authenticator-app). |
+| `auth.emails` | — | `{ resetPassword, invite, passwordChanged, totp }`: your own email text. |
 
 ## Next steps
 
