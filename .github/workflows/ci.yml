@@ -538,6 +538,27 @@ jobs:
       multi-instance, docker, e2e, template, smoke]
     if: always()
     runs-on: ubuntu-24.04
+    permissions:
+      actions: read # this run's jobs
     steps:
       - if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
         run: exit 1
+      # `needs` misses a job GitHub found no runner for: it is cancelled without starting, and the
+      # gate passed (macOS on 205a88c and f7a3dd8). The API has what each job really ended as.
+      - name: Every job passed or was skipped
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for try in {1..12}; do
+            jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name != "ci-ok") | "\(.conclusion // "unfinished")\t\(.name)"')
+            # The API can be a moment behind the job that just ended.
+            grep -q '^unfinished' <<< "$jobs" || break
+            sleep 5
+          done
+          echo "$jobs"
+          if [ -z "$jobs" ] || grep -vE '^(success|skipped)\s' <<< "$jobs"; then
+            echo "::error::A job failed, was cancelled or never ran: run it again"
+            exit 1
+          fi
