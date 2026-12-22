@@ -22,7 +22,7 @@
     "prepack": "node ../../scripts/check-publish.mjs"
   },
   "dependencies": {
-    "@vercel/blob": "^2.8.0"
+    "@vercel/blob": "^3.0.0"
   },
   "peerDependencies": {
     "@easy-cms/core": "workspace:^"
