@@ -63,8 +63,11 @@ apt-get update -qq && apt-get install -y -qq curl ca-certificates git > /dev/nul
 if [ "$NODE" = apt ]; then
   apt-get install -y -qq nodejs npm > /dev/null
 else
-  curl -fsSL https://deb.nodesource.com/setup_24.x | bash - > /dev/null 2>&1
-  apt-get install -y -qq nodejs > /dev/null
+  # NodeSource's repository, added by hand: apt checks its packages against the key.
+  apt-get install -y -qq gnupg > /dev/null
+  curl -fsSL https://deb.nodesource.com/gpgkey/nodesource.gpg.key | gpg --dearmor -o /usr/share/keyrings/nodesource.gpg
+  echo "deb [signed-by=/usr/share/keyrings/nodesource.gpg] https://deb.nodesource.com/node_24.x nodistro main" > /etc/apt/sources.list.d/nodesource.list
+  apt-get update -qq && apt-get install -y -qq nodejs > /dev/null
 fi
 NODE_VERSION=$(node -v 2>/dev/null) || NODE_VERSION=none
 echo "node $NODE_VERSION, npm $(npm -v 2>/dev/null || echo none)"

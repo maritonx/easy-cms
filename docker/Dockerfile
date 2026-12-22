@@ -6,7 +6,8 @@
 #   COPY easy-cms ./easy-cms
 #
 # Built by release.yml after each release (VERSION = the version just published).
-FROM node:24-slim
+# Pinned to the image's digest; Dependabot moves it to the newest build.
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 ARG VERSION
 WORKDIR /app

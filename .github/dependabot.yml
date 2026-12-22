@@ -60,3 +60,15 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # The base of the Docker image, by digest.
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Bangkok
+    ignore:
+      # The image stays on the current Node LTS; another major is a decision of ours.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
