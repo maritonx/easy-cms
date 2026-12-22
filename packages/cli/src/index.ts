@@ -209,8 +209,11 @@ encrypted again one by one as they are used.
   'reset-sign-in': `Usage: easy-cms reset-sign-in [options]
 
 Forgets the sign-in providers admins turned on or off in Settings → Integrations, and who they let
-sign in (passwords, signing up) in Settings → Single sign-on, so people sign in as the config sets
-it (\`auth.providers\`, \`auth.password\`, \`auth.providerSignUp\`). For an admin who can't sign in
+sign in (passwords, signing up, roles from groups) in Settings → Single sign-on, so people sign in
+as the config sets it (\`auth.providers\`, \`auth.password\`, \`auth.providerSignUp\`,
+\`auth.providerRoles\`). For an admin who can't sign in any more. Sessions started with providers
+turned on in the admin end. Recorded in the audit log.
+`, \`auth.password\`, \`auth.providerSignUp\`, \`auth.providerRoles\`). For an admin who can't sign in
 any more. Sessions started with providers turned on in the admin end. Recorded in the audit log.
 `,
   'build:admin': `Usage: easy-cms build:admin [files…] [--out <file>] [--watch] [options]
@@ -468,7 +471,11 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
               ? [`${was.on.length} provider(s) turned on in the admin are off`]
               : []),
             ...(was.off.length ? [`${was.off.join(', ')} are on again`] : []),
-            ...(rules ? ["who may use a password and sign up is the config's again"] : []),
+            ...(rules
+              ? [
+                  "who may use a password and sign up, and roles from groups, are the config's again",
+                ]
+              : []),
           ]
           io.out(
             `Sign-in is back to the config's: ${changed.join(', ')}. People sign in with ${[

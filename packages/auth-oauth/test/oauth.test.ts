@@ -81,3 +81,50 @@ describe('GitHub', () => {
     expect(profile.subject).toMatch(/^\d+$/)
   })
 })
+
+describe('groups', () => {
+  const from = async (
+    claims: Record<string, unknown>,
+    options: {
+      groupsClaim?: string | false
+      userInfo?: Record<string, unknown>
+      ask?: boolean
+    } = {},
+  ) => {
+    const p = oidc({
+      issuer: mock.url,
+      clientId: mock.clientId,
+      clientSecret: mock.clientSecret,
+      ...(options.groupsClaim === undefined ? {} : { groupsClaim: options.groupsClaim }),
+    })
+    mock.signInAs({
+      sub: 'g1',
+      email: 'g@example.com',
+      claims,
+      ...(options.userInfo ? { userInfo: options.userInfo } : {}),
+    })
+    const url = await signIn(await p.authorizationURL(request))
+    const profile = await p.callback({ ...request, url, groups: options.ask !== false })
+    return { can: p.groups, groups: profile.groups, truncated: profile.groupsTruncated }
+  }
+
+  it('come from the claim, as a list or one text', async () => {
+    expect(await from({ groups: ['a', 1, 'b'] })).toMatchObject({ can: true, groups: ['a', 'b'] })
+    expect((await from({ groups: 'a' })).groups).toEqual(['a'])
+    expect((await from({ groups: [] })).groups).toEqual([])
+    expect((await from({ roles: ['Editor'] }, { groupsClaim: 'roles' })).groups).toEqual(['Editor'])
+    expect(await from({ groups: ['a'] }, { groupsClaim: false })).toEqual({})
+  })
+
+  it('are unknown when left out, and marked when there are too many', async () => {
+    expect((await from({})).groups).toBeUndefined()
+    expect(await from({ _claim_names: { groups: 'src1' } })).toMatchObject({ truncated: true })
+    expect(await from({ hasgroups: true })).toMatchObject({ truncated: true })
+  })
+
+  it('come from userinfo only when they are asked for', async () => {
+    const userInfo = { groups: ['a'] }
+    expect((await from({}, { userInfo })).groups).toEqual(['a'])
+    expect((await from({}, { userInfo, ask: false })).groups).toBeUndefined()
+  })
+})

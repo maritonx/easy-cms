@@ -180,7 +180,7 @@ describe('sign-in providers in the admin', () => {
     const atProvider = await fetch(url, { redirect: 'manual' })
     const back = await call(String(atProvider.headers.get('location')), admin)
     expect(back.headers.get('location')).toBe(
-      '/admin/integrations?sso=tested&integration=oidc-sign-in&email=someone%40okta.test',
+      '/admin/integrations?sso=tested&integration=oidc-sign-in&email=someone%40okta.test&groups=none',
     )
     // Still the admin, and nobody new.
     expect(await me(admin)).toMatchObject({ email: 'admin@x.co' })

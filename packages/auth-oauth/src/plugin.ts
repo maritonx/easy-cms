@@ -31,6 +31,14 @@ function withoutSlash(url: string): string {
   return url.slice(0, end)
 }
 
+/** The claim roles are taken from (`auth.providerRoles`), when it isn't `groups`. */
+const groupsClaimField = (description: { en: string; th: string }) => ({
+  name: 'groupsClaim',
+  label: { en: 'Groups claim', th: 'Claim ของกลุ่ม' },
+  description,
+  placeholder: 'groups',
+})
+
 function keys(app: Readonly<Record<string, string>>) {
   if (!app.clientId || !app.clientSecret)
     throw new Error("enter the app's Client ID and Client secret first")
@@ -90,11 +98,20 @@ export const microsoftSignIn: IntegrationConfig = {
       required: true,
       placeholder: '00000000-0000-0000-0000-000000000000',
     },
+    groupsClaimField({
+      en: 'For roles from groups. Leave empty for groups, or enter roles to use app roles.',
+      th: 'สำหรับกำหนด role จากกลุ่ม เว้นว่างเพื่อใช้ groups หรือใส่ roles เพื่อใช้ app roles',
+    }),
   ],
   signIn: {
     providerId: 'microsoft',
     single: true,
-    create: (values, { app }) => microsoft({ ...keys(app), tenant: values.tenant ?? '' }),
+    create: (values, { app }) =>
+      microsoft({
+        ...keys(app),
+        tenant: values.tenant ?? '',
+        ...(values.groupsClaim ? { groupsClaim: values.groupsClaim } : {}),
+      }),
   },
 }
 
@@ -181,6 +198,19 @@ export const oidcSignIn: IntegrationConfig = {
       },
       secret: true,
     },
+    {
+      name: 'scopes',
+      label: { en: 'Extra scopes', th: 'Scope เพิ่มเติม' },
+      description: {
+        en: 'Asked for besides openid, email and profile. Okta needs groups to send groups.',
+        th: 'ขอเพิ่มจาก openid, email และ profile เช่น Okta ต้องใช้ groups จึงจะส่งกลุ่มมา',
+      },
+      placeholder: 'groups',
+    },
+    groupsClaimField({
+      en: 'For roles from groups: the claim that lists them. Leave empty for groups.',
+      th: 'สำหรับกำหนด role จากกลุ่ม: claim ที่มีรายชื่อกลุ่ม เว้นว่างเพื่อใช้ groups',
+    }),
   ],
   // Reads the provider's discovery document: the issuer is right and it answers.
   test: async (values) => {
@@ -205,6 +235,19 @@ export const oidcSignIn: IntegrationConfig = {
         issuer: values.issuer ?? '',
         clientId: values.clientId ?? '',
         ...(values.clientSecret ? { clientSecret: values.clientSecret } : {}),
+        ...(values.scopes
+          ? {
+              scopes: [
+                ...new Set([
+                  'openid',
+                  'email',
+                  'profile',
+                  ...values.scopes.split(/[\s,]+/).filter(Boolean),
+                ]),
+              ],
+            }
+          : {}),
+        ...(values.groupsClaim ? { groupsClaim: values.groupsClaim } : {}),
       }),
   },
 }

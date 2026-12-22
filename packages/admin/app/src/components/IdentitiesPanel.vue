@@ -14,6 +14,8 @@ import ProviderIcon from './ProviderIcon.vue'
  * linking more); on a user's page, for admins.
  */
 const props = defineProps<{ userId?: number | string | undefined }>()
+/** The accounts, once loaded: the user's page locks a role that comes from groups. */
+const emit = defineEmits<{ loaded: [identities: UserIdentity[]] }>()
 const route = useRoute()
 const router = useRouter()
 const own = computed(() => props.userId === undefined)
@@ -28,6 +30,7 @@ const unlinked = computed(() =>
 async function load() {
   const query = own.value ? '' : `?user=${encodeURIComponent(String(props.userId))}`
   identities.value = await api<UserIdentity[]>('GET', `/auth/identities${query}`).catch(() => [])
+  emit('loaded', identities.value)
 }
 onMounted(async () => {
   await load()

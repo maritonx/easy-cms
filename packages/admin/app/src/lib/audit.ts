@@ -25,6 +25,7 @@ export const AUDIT_ACTIONS = [
   'sso.failed',
   'sso.link',
   'sso.unlink',
+  'sso.role',
   'role.create',
   'role.update',
   'role.delete',

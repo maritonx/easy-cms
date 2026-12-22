@@ -28,6 +28,11 @@ export interface OidcOptions {
   readonly profile?: (claims: Claims) => AuthProviderProfile
   /** Signs staff in by their email the first time, without linking first (see `AuthProvider`). */
   readonly linkByEmail?: boolean
+  /**
+   * The claim that lists the person's groups, for `auth.providerRoles`: read from the ID token,
+   * else from the userinfo endpoint. Default `groups`; `false` for a provider that sends none.
+   */
+  readonly groupsClaim?: string | false
 }
 
 const str = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
@@ -38,6 +43,25 @@ const defaultProfile = (claims: Claims): AuthProviderProfile => ({
   emailVerified: claims.email_verified === true || claims.email_verified === 'true',
   name: str(claims.name),
 })
+
+/** The groups a claim lists, or that the provider left them out because there are too many. */
+function groupsIn(
+  claims: Claims,
+  claim: string | false,
+): Pick<AuthProviderProfile, 'groups' | 'groupsTruncated'> {
+  if (claim === false) return {}
+  // Entra ID over its limit: `_claim_names` says the claim is elsewhere (`hasgroups` in some flows).
+  const elsewhere = claims._claim_names
+  if (
+    (typeof elsewhere === 'object' && elsewhere !== null && Object.hasOwn(elsewhere, claim)) ||
+    (claim === 'groups' && (claims.hasgroups === true || claims.hasgroups === 'true'))
+  )
+    return { groupsTruncated: true }
+  const value = Object.hasOwn(claims, claim) ? claims[claim] : undefined
+  if (Array.isArray(value)) return { groups: value.filter((g) => typeof g === 'string') }
+  // Some providers send one group as text.
+  return typeof value === 'string' ? { groups: value === '' ? [] : [value] } : {}
+}
 
 /** Plain HTTP is allowed only for a provider on this machine (development, tests). */
 function local(url: string): boolean {
@@ -60,6 +84,7 @@ export function oidc(options: OidcOptions): AuthProvider {
   const insecure = local(options.issuer) ? { [oauth.allowInsecureRequests]: true } : {}
   const scopes = options.scopes ?? ['openid', 'email', 'profile']
   const toProfile = options.profile ?? defaultProfile
+  const groupsClaim = options.groupsClaim ?? 'groups'
 
   // The provider's endpoints, read once (again after a failure).
   let server: Promise<oauth.AuthorizationServer> | undefined
@@ -80,6 +105,7 @@ export function oidc(options: OidcOptions): AuthProvider {
     name: options.name ?? 'SSO',
     ...(options.icon ? { icon: options.icon } : {}),
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
+    ...(groupsClaim === false ? {} : { groups: true }),
     async authorizationURL(request: AuthProviderRequest) {
       const as = await discover()
       const url = new URL(required(as.authorization_endpoint, 'authorization_endpoint'))
@@ -115,17 +141,23 @@ export function oidc(options: OidcOptions): AuthProvider {
         requireIdToken: true,
       })
       let claims: Claims = oauth.getValidatedIdTokenClaims(result) ?? {}
-      // Some providers keep the email out of the ID token: ask the userinfo endpoint.
-      if (!str(claims.email) && as.userinfo_endpoint) {
-        const info = await oauth.processUserInfoResponse(
+      const userInfo = async (): Promise<Claims> =>
+        oauth.processUserInfoResponse(
           as,
           client,
           String(claims.sub),
           await oauth.userInfoRequest(as, client, result.access_token, insecure),
         )
+      // Some providers keep the email out of the ID token: ask the userinfo endpoint.
+      if (!str(claims.email) && as.userinfo_endpoint) {
+        const info = await userInfo()
         claims = { ...info, ...claims, email: info.email, email_verified: info.email_verified }
       }
-      return toProfile(claims)
+      let groups = groupsIn(claims, groupsClaim)
+      // The same for groups, when roles come from them. Without an answer they stay unknown.
+      if (request.groups && !groups.groups && !groups.groupsTruncated && as.userinfo_endpoint)
+        groups = groupsIn(await userInfo().catch(() => ({})), groupsClaim)
+      return { ...groups, ...toProfile(claims) }
     },
     describe: () => ({ issuer: options.issuer, clientId: options.clientId }),
   }
@@ -156,6 +188,8 @@ export function google(options: ClientOptions & { readonly hd?: string } = {}): 
       'GOOGLE_CLIENT_SECRET',
     ),
     params: { prompt: 'select_account', ...(options.hd ? { hd: options.hd } : {}) },
+    // Google has no claim for Workspace groups.
+    groupsClaim: false,
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
   })
 }
@@ -166,7 +200,11 @@ export function google(options: ClientOptions & { readonly hd?: string } = {}): 
  * they count as verified here.
  */
 export function microsoft(
-  options: ClientOptions & { readonly tenant?: string } = {},
+  options: ClientOptions & {
+    readonly tenant?: string
+    /** `groups` (default), or `roles` for the app roles given to people and groups in Entra ID. */
+    readonly groupsClaim?: string
+  } = {},
 ): AuthProvider {
   const tenant = required(options.tenant ?? process.env.MICROSOFT_TENANT_ID, 'MICROSOFT_TENANT_ID')
   if (['common', 'organizations', 'consumers'].includes(tenant))
@@ -182,6 +220,7 @@ export function microsoft(
       'MICROSOFT_CLIENT_SECRET',
     ),
     params: { prompt: 'select_account' },
+    ...(options.groupsClaim ? { groupsClaim: options.groupsClaim } : {}),
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
     profile: (claims) => {
       // Not `preferred_username`: a sign-in name, which can look like someone else's email.

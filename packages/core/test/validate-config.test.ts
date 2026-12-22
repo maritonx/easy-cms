@@ -611,6 +611,42 @@ describe('validateConfig', () => {
     ])
   })
 
+  it('checks roles from groups (`auth.providerRoles`)', () => {
+    const provider = (id: string, groups?: boolean) => ({
+      id,
+      name: id,
+      authorizationURL: async () => new URL('https://idp.test'),
+      callback: async () => ({ subject: '1', email: null, emailVerified: false }),
+      ...(groups ? { groups } : {}),
+    })
+    const auth = (providerRoles: unknown, more: object = {}) =>
+      validateConfig(
+        baseConfig({
+          auth: {
+            providers: [provider('a', true), provider('b')],
+            providerRoles,
+            ...more,
+          } as never,
+        }),
+      ).map((i) => i.path)
+    const groups = [{ group: 'editors', role: 'editor' }]
+    expect(auth({ a: { groups, default: 'editor' } })).toEqual([])
+    // Roles made in the admin aren't known here.
+    expect(auth({ a: { groups: [{ group: 'x', role: 'writer' }] } }, { rbac: true })).toEqual([])
+    const at = 'auth.providerRoles'
+    expect(auth([])).toEqual([at])
+    expect(auth({ b: { groups } })).toEqual([`${at}.b`])
+    expect(auth({ nope: { groups } })).toEqual([`${at}.nope`])
+    expect(auth({ a: {} })).toEqual([`${at}.a.groups`])
+    expect(auth({ a: { groups, default: 'admin' } })).toEqual([`${at}.a.default`])
+    expect(auth({ a: { groups: [...groups, ...groups, { group: '', role: 'boss' }] } })).toEqual([
+      `${at}.a.groups[1].group`,
+      `${at}.a.groups[2].group`,
+      `${at}.a.groups[2].role`,
+    ])
+    expect(auth({ a: { groups } }, { providers: [] })).toContain(at)
+  })
+
   it('keeps provider ids off the routes of /auth', () => {
     const login = { id: 'login', name: 'Login', authorizationURL: () => {}, callback: () => {} }
     const issues = validateConfig(baseConfig({ auth: { providers: [login as never] } }))

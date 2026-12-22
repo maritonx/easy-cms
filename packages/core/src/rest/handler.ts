@@ -996,18 +996,25 @@ async function route(
     }
   }
 
-  // Who may sign in, set in the admin (#409): who uses a password, and who signs themselves up.
+  // Who may sign in, set in the admin (#409): who uses a password, who signs themselves up,
+  // and roles from groups.
   // `?dryRun=1` says what a change would do (accounts losing their password, sessions ended).
   if (first === 'admin' && second === 'sign-in' && third === 'rules' && segments.length === 3) {
     if (!ctx.user) throw new UnauthorizedError()
     if (!isSystemAdmin(ctx.user) || ctx.user.apiKey) throw new ForbiddenError()
     if (method !== 'PUT') throw methodNotAllowed(ctx, 'PUT')
-    const body = (await readJson(ctx.request)) as { password?: unknown; signUp?: unknown }
+    const body = (await readJson(ctx.request)) as {
+      password?: unknown
+      signUp?: unknown
+      roles?: unknown
+    }
     const change: SignInRulesChange = {}
     if (body.password !== undefined)
       change.password = body.password as NonNullable<SignInRulesChange['password']>
     if (body.signUp !== undefined)
       change.signUp = body.signUp as NonNullable<SignInRulesChange['signUp']> | null
+    if (body.roles !== undefined)
+      change.roles = body.roles as NonNullable<SignInRulesChange['roles']>
     const dryRun = ctx.url.searchParams.get('dryRun') === '1'
     return { body: await cms.signIn.rules.set(ctx.user, change, { dryRun }) }
   }

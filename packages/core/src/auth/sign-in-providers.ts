@@ -247,7 +247,12 @@ export class SignInProviders {
     }
     const was = await this.idsOf(before)
     const will = await this.idsOf(next)
-    if ((await this.adminsCanSignIn(was)) && !(await this.adminsCanSignIn(will)))
+    // An admin whose role comes from groups may not be one the next time they sign in.
+    const { roles } = await this.rules.current()
+    if (
+      (await this.adminsCanSignIn(this.rules.withoutRoles(was, roles))) &&
+      !(await this.adminsCanSignIn(this.rules.withoutRoles(will, roles)))
+    )
       throw new ValidationError('sign-in', [
         {
           field: 'providers',

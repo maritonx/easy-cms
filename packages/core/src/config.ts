@@ -9,6 +9,7 @@ import type {
 import type { AiConfig, AiFeatureConfig } from './ai.js'
 import type { AuditConfig } from './audit.js'
 import type { PasswordEmailFn } from './auth/emails.js'
+import type { ProviderRoleRule } from './auth/provider-roles.js'
 import type { AuthProvider } from './auth/providers.js'
 import type { DatabaseAdapter } from './database.js'
 import type { EmailAdapter } from './email.js'
@@ -1018,6 +1019,17 @@ export interface AuthConfig {
    * account with `role` (default: as new users). Without it, only existing users can sign in.
    */
   readonly providerSignUp?: { readonly domains: readonly string[]; readonly role?: string }
+  /**
+   * Roles from the groups people are in at a provider, by provider id. Everyone who signs in with
+   * that provider gets their role from it each time, and nobody can change it in the admin:
+   *
+   *   providerRoles: {
+   *     microsoft: { groups: [{ group: '<Object ID>', role: 'admin' }], default: 'viewer' },
+   *   }
+   *
+   * The first group they are in decides. In none of them, they get `default`, or can't sign in.
+   */
+  readonly providerRoles?: Readonly<Record<string, ProviderRoleRule>>
   /**
    * Who may sign in with a password; everyone else signs in with `providers`. Default `true`:
    * everyone. `false`: only admins (a way in when the provider is down). `{ breakGlass: [emails] }`:

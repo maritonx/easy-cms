@@ -24,7 +24,8 @@ const ADMIN = keys(
   'enabled path locale brand messages siteURL nav commands modules css pages dashboard home switcher',
 )
 const AUTH = keys(`roles rbac tokenExpiration maxLoginAttempts lockWindow trustedOrigins
-  resetPasswordExpiration inviteExpiration providers providerSignUp password setupCode members emails`)
+  resetPasswordExpiration inviteExpiration providers providerSignUp providerRoles
+  locked password setupCode members emails`)
 const MEMBERS = keys('roles signUp pages emails')
 const UPLOAD = keys('dir maxFileSize mimeTypes storage imageSizes fromURL folders privateStorage')
 const BACKUPS = keys('frequency at keep dir storage sqlite encryptionKey')

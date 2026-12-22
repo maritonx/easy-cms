@@ -161,6 +161,7 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       rbac: config.auth?.rbac === true,
       providers: config.auth?.providers ?? [],
       providerSignUp: config.auth?.providerSignUp ?? { domains: [] },
+      providerRoles: config.auth?.providerRoles ?? {},
       locked: config.auth?.locked === true,
       password:
         typeof config.auth?.password === 'object'

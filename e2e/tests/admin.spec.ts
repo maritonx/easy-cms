@@ -3633,6 +3633,54 @@ test.describe('single sign-on', () => {
     await expect(page.getByRole('alert')).toContainText('There is no account for that email here')
   })
 
+  test('gives roles from groups at the provider (#164)', async ({ page }) => {
+    await login(page, ADMIN)
+    await fromMenu(page, 'Settings', 'Single sign-on')
+    const roles = page.getByRole('group', { name: /Roles from groups at SSO/ })
+    await expect(roles).toContainText('From the code')
+    await roles.getByLabel(/give their role, each time they sign in/).check()
+    await roles.getByLabel('Group', { exact: true }).fill('newsroom')
+    await roles.getByLabel('Note (optional)').fill('The newsroom')
+    await roles.getByLabel('Role', { exact: true }).selectOption('editor')
+    await shot(page, 'sso-roles')
+    // The editor linked SSO before: the admin is told.
+    page.once('dialog', (dialog) => {
+      expect(dialog.message()).toContain('linked to SSO')
+      void dialog.accept()
+    })
+    await roles.getByRole('button', { name: 'Save' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible()
+    await expect(roles).toContainText('Changed here')
+
+    // The editor's role is locked on their page.
+    const found = (await (
+      await page.request.get(`/api/cms/users?where[email][equals]=${EDITOR.email}`)
+    ).json()) as { docs: { id: number }[] }
+    await page.goto(`/admin/collections/users/${found.docs[0]?.id}`)
+    await expect(page.getByText('Comes from their groups at SSO')).toBeVisible()
+    await shot(page, 'user-role-from-groups')
+
+    const signIn = async (groups: string) => {
+      await page.getByRole('link', { name: 'Sign in with SSO' }).click()
+      await page.getByLabel('Email').fill(EDITOR.email)
+      await page.getByLabel('Groups').fill(groups)
+      await page.getByRole('button', { name: 'Continue' }).click()
+    }
+    await logOut(page)
+    await signIn('other')
+    await expect(page.getByRole('alert')).toContainText('None of your groups gives access here')
+    await signIn('')
+    await expect(page.getByRole('alert')).toContainText('didn’t say which groups you are in')
+    await signIn('other,newsroom')
+    await expect(page).toHaveURL(/\/admin\/?$/)
+
+    await logOut(page)
+    await login(page, ADMIN)
+    await fromMenu(page, 'Settings', 'Single sign-on')
+    await roles.getByRole('button', { name: 'Use the code’s value' }).click()
+    await expect(roles).toContainText('From the code')
+  })
+
   test('says who loses their password before turning passwords off (#409)', async ({ page }) => {
     await login(page, ADMIN)
     await fromMenu(page, 'Settings', 'Single sign-on')

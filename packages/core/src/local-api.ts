@@ -2355,6 +2355,8 @@ export class EasyCMS<C extends Config = Config> {
     if (config.slug === USERS) {
       await this.guardLastAdmin(parsed, existing, prepared)
       await this.signIn.rules.guardUser(parsed, existing, { ...existing, ...prepared })
+      if (guard.enforce && prepared.role !== existing.role)
+        await this.signIn.rules.guardRole(parsed)
     }
     if (password !== undefined) {
       await this.guardPassword({ ...existing, ...prepared })
