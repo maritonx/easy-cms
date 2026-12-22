@@ -213,8 +213,6 @@ sign in (passwords, signing up, roles from groups) in Settings → Single sign-o
 as the config sets it (\`auth.providers\`, \`auth.password\`, \`auth.providerSignUp\`,
 \`auth.providerRoles\`). For an admin who can't sign in any more. Sessions started with providers
 turned on in the admin end. Recorded in the audit log.
-`, \`auth.password\`, \`auth.providerSignUp\`, \`auth.providerRoles\`). For an admin who can't sign in
-any more. Sessions started with providers turned on in the admin end. Recorded in the audit log.
 `,
   'build:admin': `Usage: easy-cms build:admin [files…] [--out <file>] [--watch] [options]
 
