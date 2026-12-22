@@ -48,6 +48,7 @@ npx easy-cms <command> [--config <file>] [--cwd <dir>]
 |---|---|
 | [`migrate`](#migrate) | รัน migration ที่ยังค้างอยู่ |
 | [`migrate:create <name>`](#migrate-create) | เขียน migration สำหรับการเปลี่ยน config, SQL ที่เขียนเอง (`--empty`) หรือขั้นย้ายข้อมูล (`--data`) |
+| [`migrate:schema`](#migrate-schema) | Postgres: ย้ายตารางไป `schema` ใน config |
 | [`migrate:status`](#migrate-status) | แสดงรายการ migration และสถานะว่ารันแล้วหรือยัง |
 | [`seed`](#seed) | รัน `easy-cms/seed.ts` เพื่อใส่เนื้อหาตัวอย่างหรือเนื้อหาเริ่มต้น |
 | [`admin:create`](#admin-create) | สร้างผู้ใช้ |
@@ -135,6 +136,17 @@ export default migrate
 
 `` tx.sql`…` `` ทำงานเหมือน [`cms.sql`](./local-api#raw-sql) ทุกค่าเป็น bound parameter ขั้นย้ายข้อมูลทำงานกับตารางและคอลัมน์
 ตามที่ migration นั้นทิ้งไว้ ไม่ได้อ่าน config จึงยังใช้ได้แม้ config เปลี่ยนภายหลัง commit ไฟล์ `.ts` พร้อม `.sql` และ `.json`
+
+### migrate:schema {#migrate-schema}
+
+```bash [pm]
+npx easy-cms migrate:schema [--from <schema>] [--yes]
+```
+
+Postgres: ย้ายตารางของระบบที่ติดตั้งแล้วจาก `public` (หรือ `--from`) ไป
+[`schema`](./database-isolation#a-schema-of-its-own-l1) ใน config ภายใน transaction เดียว แสดงรายชื่อแล้วถามก่อน ถ้าใส่
+`--yes` จะไม่ถาม รันซ้ำได้ ถ้าย้ายแล้วจะไม่ทำอะไรและจบด้วย exit code 0 ถ้าต้องการให้เว็บทำงานต่อระหว่างย้าย ให้ทำตาม
+[ย้ายระบบที่ติดตั้งแล้วไป L1](./database-isolation#moving-an-existing-install-to-l1)
 
 ### migrate:status {#migrate-status}
 

@@ -58,6 +58,13 @@ export interface Dialect {
    * failing with "database is locked".
    */
   readonly singleWriter?: boolean
+  /** The schema every table is named with (Postgres' `schema` option). */
+  readonly schema?: string
+  /**
+   * With `schema`: the same dialect without it. Migration files are made with this one, so they
+   * name no schema and stay as they are when it changes; `search_path` puts them in it.
+   */
+  readonly unqualified?: Dialect
 
   table(
     name: string,

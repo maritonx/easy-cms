@@ -34,6 +34,9 @@ export const SQLITE = DIALECT === 'sqlite' || DIALECT === 'memory'
 // Random-looking: in production, secrets that look like examples or patterns are refused.
 export const SECRET = '9b2e7c41d8f05a63e1c4b7d92a0f6e38'
 
+/** The Postgres schema the tables are in, when the suites run with the `schema` option. */
+export const TABLE_SCHEMA = process.env.POSTGRES_TABLE_SCHEMA
+
 /** Directories made inside a test, removed after it. */
 const dirs: string[] = []
 /** Directories made in `beforeAll`: a CMS opened there uses its database until the file ends. */
@@ -117,6 +120,8 @@ export function db(server: Partial<PostgresAdapterOptions> = {}): DatabaseAdapte
         max: 3,
         // CI also runs the suites through PgBouncer in transaction mode, without prepared statements.
         prepare: process.env.POSTGRES_PREPARE !== 'false',
+        // The `schema` option (ADR-0055), with a role whose search_path doesn't have it.
+        ...(TABLE_SCHEMA ? { schema: TABLE_SCHEMA } : {}),
         ...server,
         tablePrefix,
       }).init(args)
@@ -130,6 +135,11 @@ const memories = new Map<string, Promise<Database>>()
 /** A table name as created for a project, e.g. `table(cwd, 'posts__tags')`. */
 export function table(cwd: string, name: string): string {
   return `${prefixFor(cwd)}${name}`
+}
+
+/** `table()` as the CMS's own connections have to name it: with the schema when there is one. */
+export function tableRef(cwd: string, name: string): string {
+  return `${TABLE_SCHEMA ? `${TABLE_SCHEMA}.` : ''}${table(cwd, name)}`
 }
 
 /** Runs raw SQL against the project's database, to check what is actually stored. */
@@ -149,7 +159,12 @@ export async function rawQuery(cwd: string, sql: string): Promise<Record<string,
     if (!database?.query) throw new Error(`No in-memory database for ${cwd}`)
     return database.query([sql], [])
   }
-  server ??= postgresJs(process.env.POSTGRES_URL as string, { max: 2, onnotice: () => {} })
+  server ??= postgresJs(process.env.POSTGRES_URL as string, {
+    max: 2,
+    onnotice: () => {},
+    // Tests name tables without the schema; the CMS under test doesn't get this.
+    ...(TABLE_SCHEMA ? { connection: { search_path: `${TABLE_SCHEMA}, public` } } : {}),
+  })
   return [...(await server.unsafe(sql))] as Record<string, unknown>[]
 }
 

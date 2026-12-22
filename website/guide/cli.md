@@ -49,6 +49,7 @@ npx easy-cms <command> [--config <file>] [--cwd <dir>]
 |---|---|
 | [`migrate`](#migrate) | Apply pending migrations. |
 | [`migrate:create <name>`](#migrate-create) | Write a migration for config changes, SQL of your own (`--empty`) or a data step (`--data`). |
+| [`migrate:schema`](#migrate-schema) | Postgres: move the tables to the config's `schema`. |
 | [`migrate:status`](#migrate-status) | List migrations and whether they are applied. |
 | [`seed`](#seed) | Run `easy-cms/seed.ts` to add sample or starting content. |
 | [`admin:create`](#admin-create) | Create a user. |
@@ -143,6 +144,18 @@ export default migrate
 `` tx.sql`…` `` works like [`cms.sql`](./local-api#raw-sql): each value is a bound parameter. A data
 step works on tables and columns as the migration leaves them, not on the config, so it keeps
 working when the config changes later. Commit the `.ts` file with the `.sql` and `.json`.
+
+### migrate:schema
+
+```bash [pm]
+npx easy-cms migrate:schema [--from <schema>] [--yes]
+```
+
+Postgres: moves an existing install's tables from `public` (or `--from`) to the
+[`schema`](./database-isolation#a-schema-of-its-own-l1) in the config, in one transaction. It lists
+them and asks first; `--yes` doesn't ask. Run again, it finds nothing to move and exits 0. To keep
+the site up while it runs, follow
+[Moving an existing install to L1](./database-isolation#moving-an-existing-install-to-l1).
 
 ### migrate:status
 

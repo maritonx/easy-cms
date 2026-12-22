@@ -186,7 +186,8 @@ const rows = await cms.sql<{ category: string; total: number }>`
   realtime events. Prefer the Local API for content; use `sql` for reports, totals and your own
   tables.
 - Tables are named `<tablePrefix><collection>` (`ecms_` by default, slugs in snake_case), and
-  columns are field names in snake_case. The SQL is your database's own: a query written for
+  columns are field names in snake_case. With the [`schema`](./database-isolation#a-schema-of-its-own-l1)
+  option of `postgres()`, name it too: `easy_cms.ecms_posts`. The SQL is your database's own: a query written for
   SQLite may need changes on Postgres.
 
 ## Types

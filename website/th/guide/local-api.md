@@ -179,6 +179,7 @@ const rows = await cms.sql<{ category: string; total: number }>`
 - **ข้าม Easy CMS:** ไม่มีกฎสิทธิ์ hook การตรวจข้อมูล เวอร์ชัน webhook หรือ event realtime
   ใช้ Local API กับเนื้อหาเป็นหลัก และใช้ `sql` กับรายงาน ยอดรวม และตารางของคุณเอง
 - ตารางชื่อ `<tablePrefix><collection>` (ค่าเริ่มต้น `ecms_` และ slug เป็น snake_case) คอลัมน์คือชื่อ field แบบ snake_case
+  ถ้าใช้ตัวเลือก [`schema`](./database-isolation#a-schema-of-its-own-l1) ของ `postgres()` ต้องระบุด้วย: `easy_cms.ecms_posts`
   SQL เป็นของฐานข้อมูลที่ใช้: query ที่เขียนสำหรับ SQLite อาจต้องแก้เมื่อใช้ Postgres
 
 ## Type {#types}

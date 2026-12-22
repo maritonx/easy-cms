@@ -2,7 +2,7 @@
 // an index, `find` reads those documents. It has to give the same page as `find({ page })`.
 import { defineConfig } from '@easy-cms/core'
 import { describe, expect, it } from 'vitest'
-import { db, open, SECRET, table } from './helpers.js'
+import { db, open, SECRET, table, tableRef } from './helpers.js'
 
 const config = defineConfig({
   secret: SECRET,
@@ -34,11 +34,11 @@ describe('deep pages by ids first (#509)', () => {
         status: n % 4 === 0 ? 'draft' : 'published',
       })
     }
-    const posts = table(cms.cwd, 'posts')
+    const posts = tableRef(cms.cwd, 'posts')
     // The index the recipe adds in a migration: in the sort's order, with id, published only.
     await cms.sql(
       raw(
-        `CREATE INDEX ${posts}_published_at_id_idx ON ${posts} (published_at DESC, id DESC) WHERE status = 'published'`,
+        `CREATE INDEX ${table(cms.cwd, 'posts')}_published_at_id_idx ON ${posts} (published_at DESC, id DESC) WHERE status = 'published'`,
       ),
     )
 

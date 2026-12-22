@@ -1,7 +1,7 @@
 import { createRestHandler, defineConfig } from '@easy-cms/core'
 import postgresJs from 'postgres'
 import { describe, expect, it } from 'vitest'
-import { DIALECT, db, open, SECRET, table, tempProject } from './helpers.js'
+import { DIALECT, db, open, SECRET, tableRef, tempProject } from './helpers.js'
 
 // A save through the REST API looks up its session before it saves. With `writeConnections`, that
 // lookup must not wait for a read connection either (#257 kept only the save itself apart).
@@ -44,7 +44,7 @@ describe.runIf(DIALECT === 'postgres')('A save through REST, with writeConnectio
       locked = resolve
     })
     const lock = locker.begin(async (sql) => {
-      await sql.unsafe(`lock table "${table(cwd, 'notes')}" in access exclusive mode`)
+      await sql.unsafe(`lock table ${tableRef(cwd, 'notes')} in access exclusive mode`)
       locked()
       await released
     })

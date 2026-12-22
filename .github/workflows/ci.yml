@@ -200,7 +200,14 @@ jobs:
     needs: build
     # The shared integration suites against a real Postgres server (SQLite and PGlite run in "test").
     # One of them runs the app as a role that can only read and write data (postgres-dml-role).
+    # Run twice: with tables where search_path says, and with the `schema` option (ADR-0055), whose
+    # queries must name the schema, since the role's search_path doesn't have it.
+    name: postgres${{ matrix.schema && ' (schema option)' || '' }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        schema: ['', easy_cms]
     services:
       postgres:
         image: postgres:17
@@ -213,6 +220,7 @@ jobs:
           --health-cmd "pg_isready -U easycms" --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       POSTGRES_URL: postgres://easycms:easycms@localhost:5432/easycms
+      POSTGRES_TABLE_SCHEMA: ${{ matrix.schema }}
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6

@@ -229,3 +229,24 @@ describe('postgres adapter options', () => {
     await second.destroy()
   })
 })
+
+describe('the schema option', () => {
+  it('refuses names that are not a schema of its own', () => {
+    for (const schema of ['', 'public', 'pg_cms', 'a"b', 'a.b', 'x'.repeat(64)])
+      expect(() => postgres({ pglite: pg, schema })).toThrow(/schema/)
+    expect(() => postgres({ pglite: pg, schema: 'easy_cms' })).not.toThrow()
+  })
+
+  it('keeps its tables there on PGlite too', async () => {
+    const { cwd, prefix } = project()
+    const cfg: Config = {
+      ...config(prefix, [{ name: 'title', type: 'text' }]),
+      db: postgres({ pglite: pg, tablePrefix: prefix, schema: 'easy_cms' }),
+    }
+    const cms = await open(cfg, cwd)
+    await cms.create('posts', { title: 'One' })
+    expect((await cms.find('posts')).totalDocs).toBe(1)
+    await cms.destroy()
+    expect(await tables(prefix)).toEqual([])
+  })
+})

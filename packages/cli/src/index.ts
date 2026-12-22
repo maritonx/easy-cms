@@ -9,6 +9,7 @@ import { gzipSync } from 'node:zlib'
 import {
   ConfigError,
   createEasyCMS,
+  type Database,
   type EasyCMS,
   EasyCMSError,
   type Field,
@@ -71,6 +72,7 @@ const HELP = `Usage: easy-cms <command> [options]
 Commands:
   migrate                 Apply pending migrations
   migrate:create <name>   Create a migration from config changes (--empty: SQL to write yourself, --data: with a .ts data step)
+  migrate:schema          Move the tables to the config's Postgres schema
   migrate:status          List migrations and whether they are applied
   seed                    Run easy-cms/seed.ts (sample or starting content)
   generate:types          Write TypeScript types for your collections and globals
@@ -123,6 +125,19 @@ production run \`easy-cms migrate\` before it.
   'migrate:status': `Usage: easy-cms migrate:status [options]
 
 Lists migration files and whether each has been applied.
+`,
+  'migrate:schema': `Usage: easy-cms migrate:schema [--from <schema>] [--yes] [options]
+
+Postgres: moves an existing install's tables from "public" (or --from) to the \`schema\` of
+postgres() in the config. Lists them and asks first; all move in one transaction or none do. Run it
+as the role that owns the tables. Does nothing when they were moved already.
+
+To keep the site up, first put the new schema in the app role's search_path and restart the app:
+  ALTER ROLE <role> SET search_path = <schema>, public
+then run this, then deploy the config with \`schema\`.
+
+  --from <schema>  Where the tables are now (default: public)
+  --yes            Don't ask (CI)
 `,
   'generate:types': `Usage: easy-cms generate:types [--out <file>] [options]
 
@@ -516,13 +531,17 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
         }
         case 'migrate': {
           const applied = await cms.db.migrate()
+          const { tableSchema } = cms.db
+          const where = tableSchema ? ` in schema ${tableSchema}` : ''
           io.out(
             applied.length === 0
-              ? 'No pending migrations.'
-              : `Applied ${applied.length} migration(s).`,
+              ? `No pending migrations${where}.`
+              : `Applied ${applied.length} migration(s)${where}.`,
           )
           return 0
         }
+        case 'migrate:schema':
+          return await moveSchema(cms.db, values.from, values.yes ?? false, io)
         case 'migrate:create': {
           const name = rest.join(' ').trim()
           if (!name) {
@@ -617,6 +636,51 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
     else io.err(String(error))
     return 1
   }
+}
+
+/** `easy-cms migrate:schema`: says what would move and who would lose the tables, asks, moves. */
+async function moveSchema(
+  db: Database,
+  from: string | undefined,
+  yes: boolean,
+  io: IO,
+): Promise<number> {
+  if (!db.planSchemaMove) {
+    io.err('This database has no schemas to move between: only Postgres does.')
+    return 1
+  }
+  const move = await db.planSchemaMove(from)
+  if (!move) {
+    io.out(`Nothing to move: the tables are in schema ${db.tableSchema} already.`)
+    return 0
+  }
+  const { to, tables, others, withoutPath, withoutUsage } = move
+  io.out(`${tables.length} table(s) move from schema ${move.from} to ${to}:`)
+  for (const table of tables) io.out(`  ${table}`)
+  if (others.length > 0)
+    io.out(`Not Easy CMS's, so they stay in ${move.from}: ${others.join(', ')}`)
+  if (withoutUsage.length > 0)
+    io.err(
+      `warning: these roles can read the tables now but may not use schema ${to}, and lose them: ${withoutUsage.join(', ')}. For each that needs them: GRANT USAGE ON SCHEMA "${to}" TO <role>`,
+    )
+  if (withoutPath.length > 0)
+    io.err(
+      `warning: these roles don't have ${to} in their search_path: ${withoutPath.join(', ')}. An app running as one of them, without \`schema\` in its config, stops working after the move. First: ALTER ROLE <role> SET search_path = "${to}", public, then restart the app.`,
+    )
+  if (!yes) {
+    if (!io.interactive || !io.prompt) {
+      io.err('Nothing moved: run it in a terminal to confirm, or pass --yes.')
+      return 1
+    }
+    const answer = await io.prompt('Move them? (y/N) ')
+    if (!/^y(es)?$/i.test(answer.trim())) {
+      io.out('Nothing moved.')
+      return 1
+    }
+  }
+  await move.run()
+  io.out(`Moved ${tables.length} table(s) to schema ${to}. Now deploy the config with \`schema\`.`)
+  return 0
 }
 
 /** A command from the config's `commands` (e.g. added by a plugin). */
@@ -750,6 +814,7 @@ const OPTIONS = {
   data: { type: 'boolean' },
   file: { type: 'string' },
   after: { type: 'string' },
+  yes: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const
 

@@ -1,7 +1,8 @@
 // Upgrade test: a database made and filled by an older release, then migrated and read by the
 // packages in this repo, the way an app is upgraded in production (`migrate:create`, `migrate`).
 //   node upgrade/run.ts [sqlite|postgres|pglite] [versions...]
-// `postgres` needs POSTGRES_URL; its public schema is emptied before each version.
+// `postgres` needs POSTGRES_URL; its public schema is emptied before each version, and after the
+// upgrade the tables move to a schema of their own (`migrate:schema`, ADR-0055) and are read again.
 import { spawnSync } from 'node:child_process'
 import {
   cpSync,
@@ -54,7 +55,9 @@ const pgliteVersion = (
   }
 ).devDependencies['@electric-sql/pglite'] as string
 
-const env = { ...process.env, NODE_ENV: 'production', UPGRADE_DB: db }
+const env: NodeJS.ProcessEnv = { ...process.env, NODE_ENV: 'production', UPGRADE_DB: db }
+/** The schema the tables move to after a Postgres upgrade. */
+const SCHEMA = 'easy_cms'
 
 /** The newest release whose packages are all on npm: today's users upgrade from it. */
 function latestRelease(): string {
@@ -109,8 +112,8 @@ const cli = (project: string, ...args: string[]) =>
     project,
   )
 
-/** Empties the Postgres database, with the `postgres` driver db-postgres uses. */
-async function resetPostgres() {
+/** Runs SQL on the Postgres database, with the `postgres` driver db-postgres uses. */
+async function postgresSQL(query: string) {
   const require = createRequire(join(packages, 'db-postgres', 'package.json'))
   type Postgres = (
     url: string,
@@ -124,7 +127,7 @@ async function resetPostgres() {
   const postgres = typeof loaded === 'function' ? loaded : loaded.default
   const sql = postgres(process.env.POSTGRES_URL as string, { max: 1, onnotice: () => {} })
   try {
-    await sql.unsafe('DROP SCHEMA public CASCADE; CREATE SCHEMA public')
+    await sql.unsafe(query)
   } finally {
     await sql.end()
   }
@@ -146,7 +149,10 @@ async function upgradeFrom(version: string) {
   const project = mkdtempSync(join(tmpdir(), `easy-cms-upgrade-${version}-`))
   try {
     cpSync(join(import.meta.dirname, 'project'), project, { recursive: true })
-    if (db === 'postgres') await resetPostgres()
+    if (db === 'postgres')
+      await postgresSQL(
+        `DROP SCHEMA public CASCADE; CREATE SCHEMA public; DROP SCHEMA IF EXISTS ${SCHEMA} CASCADE; ALTER ROLE CURRENT_USER RESET search_path`,
+      )
 
     // The old release: install, create the schema with its migrations, fill it. CI caches
     // ~/.npm, so the fixed old releases come from it; the latest may be newer than the cache.
@@ -183,8 +189,29 @@ async function upgradeFrom(version: string) {
     )
     console.log(`migrations: ${migrations.join(', ')}`)
     run(process.execPath, ['verify.mjs'], project)
+    if (db === 'postgres') await moveSchema(project)
   } finally {
     rmSync(project, { recursive: true, force: true, maxRetries: 5 })
+  }
+}
+
+/** Moves the tables to a schema of their own as the docs say, reading them at each step. */
+async function moveSchema(project: string) {
+  await postgresSQL(`ALTER ROLE CURRENT_USER SET search_path = ${SCHEMA}, public`)
+  try {
+    env.UPGRADE_SCHEMA = SCHEMA
+    cli(project, 'migrate:schema', '--yes')
+    // The app that is still running: found by its search_path.
+    delete env.UPGRADE_SCHEMA
+    run(process.execPath, ['verify.mjs'], project)
+    // The new config: by the name in every query.
+    await postgresSQL('ALTER ROLE CURRENT_USER RESET search_path')
+    env.UPGRADE_SCHEMA = SCHEMA
+    cli(project, 'migrate')
+    run(process.execPath, ['verify.mjs'], project)
+  } finally {
+    delete env.UPGRADE_SCHEMA
+    await postgresSQL('ALTER ROLE CURRENT_USER RESET search_path')
   }
 }
 

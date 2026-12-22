@@ -146,6 +146,7 @@ and it suits tests. Not for production: nothing is written to disk.
 
 | Option | Default | |
 |---|---|---|
+| `schema` | — | Postgres schema for every table, e.g. `'easy_cms'` (see [Database isolation](./database-isolation#a-schema-of-its-own-l1)) |
 | `tablePrefix` | `ecms_` | Prefix of every table Easy CMS creates |
 | `migrationDir` | `easy-cms/migrations` | Where migration files live |
 
