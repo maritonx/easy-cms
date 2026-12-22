@@ -9,32 +9,33 @@ on:
 
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 
-# Publishing uses npm trusted publishing (OIDC): each package on npmjs.com trusts
-# maritonx/easy-cms + release.yml, so no npm token is stored in the repository.
 permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
+  contents: read
 
 jobs:
+  # Publishing uses npm trusted publishing (OIDC): each package on npmjs.com trusts
+  # maritonx/easy-cms + release.yml, so no npm token is stored in the repository.
   release:
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write # the "Version Packages" branch
+      pull-requests: write
+      id-token: write
     outputs:
       published: ${{ steps.changesets.outputs.published }}
       version: ${{ steps.version.outputs.version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The commit before, to see whether this push changed package versions.
           fetch-depth: 2
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
           registry-url: https://registry.npmjs.org
-      # Trusted publishing needs npm 11.5.1 or newer.
-      - run: npm install -g npm@11
+      # Trusted publishing needs npm 11.5.1 or newer: Node 24 brings it.
       - run: pnpm install --frozen-lockfile
       # Publish only when this push changes a package version (merging "Version Packages").
       # Other pushes right after a release would find npm not yet showing the new versions and
@@ -48,7 +49,7 @@ jobs:
       # Opens a "Version Packages" PR; merging it publishes to npm.
       # v2 reads the .changeset/pre layout of Changesets 3 (prereleases); v1 failed on it.
       - id: changesets
-        uses: changesets/action@v2
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
         with:
           version-script: pnpm version-packages
           publish-script: ${{ steps.versions.outputs.changed == 'true' && 'pnpm release' || '' }}

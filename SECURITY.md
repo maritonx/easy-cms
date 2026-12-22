@@ -66,6 +66,14 @@ Easy CMS has had no external security audit or penetration test. What there is:
   uploads, and several instances sharing one database (sessions, limits and jobs across servers).
 - **Code scanning** with CodeQL on every pull request and weekly.
 - **Dependencies**: Dependabot alerts and security updates, and weekly version updates.
+- **OpenSSF Scorecard** on every push to `main` and weekly:
+  [the latest result](https://scorecard.dev/viewer/?uri=github.com/maritonx/easy-cms). Easy CMS has
+  one maintainer, so some checks score low and will until that changes: Code-Review and part of
+  Branch-Protection (nobody else can approve a change) and Contributors (it counts people from
+  several organisations). What stands in for a second reviewer is CI: `main` takes a change only
+  when lint and CI's tests pass (documentation needs only lint), and can't be force-pushed or deleted.
+- **The build**: GitHub Actions and the Docker image's base are pinned by hash and updated by
+  Dependabot; each workflow job gets only the permissions it needs.
 - **Secrets**: GitHub secret scanning with push protection. npm packages are published from CI
   with trusted publishing and provenance, so no npm token is stored.
 

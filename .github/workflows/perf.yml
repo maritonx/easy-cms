@@ -49,11 +49,11 @@ jobs:
       EASY_CMS_SECRET: perf-only-secret-not-used-anywhere-else-0123456789
       PERF_PASSWORD: perf-only-editor-password
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           cache: pnpm
@@ -82,7 +82,7 @@ jobs:
           pnpm turbo run build --filter='easy-cms...' --filter='@easy-cms/db-postgres...'
       # The seeded database (and its migration files), reused until the schema or seed changes.
       - id: data
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: perf-data
           key: perf-pg17-${{ env.PERF_DOCS }}-${{ hashFiles('packages/integration/perf/schema.ts', 'packages/integration/perf/seed.ts') }}
@@ -106,7 +106,7 @@ jobs:
         if: steps.data.outputs.cache-hit != 'true'
         run: docker stop pg && du -sh perf-data
       - if: steps.data.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: perf-data
           key: ${{ steps.data.outputs.cache-primary-key }}
@@ -217,7 +217,7 @@ jobs:
           # What earlier nights and the guide's medians read: the first head round.
           cp perf-results/editors-2-head.json perf-results/results.json
           cp perf-results/scenarios-2-head.txt perf-results/scenarios.txt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: perf-results-${{ github.run_id }}
           path: perf-results

@@ -1,0 +1,26 @@
+# Advisories OSV reports for a version that isn't affected. Read by OpenSSF Scorecard.
+#
+# Nuxt: fixed in 4.6.2 and 4.6.4 and never in Nuxt 3. OSV's range for Nuxt 3 has no end (GitHub's
+# says "< 4.0.0"), so it takes in every Nuxt 4 as well, the fixed ones this repository installs too.
+# Dependabot reads GitHub's ranges and still alerts. They come back at the date below: drop them
+# if OSV has the range right by then.
+
+[[IgnoredVulns]]
+id = "GHSA-f3x9-2chm-73c8"
+ignoreUntil = 2027-06-30
+reason = "Fixed in the Nuxt 4 installed here; OSV's Nuxt 3 range has no upper bound"
+
+[[IgnoredVulns]]
+id = "GHSA-hf59-9xwc-2g4p"
+ignoreUntil = 2027-06-30
+reason = "Fixed in the Nuxt 4 installed here; OSV's Nuxt 3 range has no upper bound"
+
+[[IgnoredVulns]]
+id = "GHSA-vjh5-4x84-xrqp"
+ignoreUntil = 2027-06-30
+reason = "Fixed in the Nuxt 4 installed here; OSV's Nuxt 3 range has no upper bound"
+
+[[IgnoredVulns]]
+id = "GHSA-96x6-fvhx-49hg"
+ignoreUntil = 2027-06-30
+reason = "Fixed in the Nuxt 4 installed here; OSV's Nuxt 3 range has no upper bound"

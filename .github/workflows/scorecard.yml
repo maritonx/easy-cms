@@ -1,0 +1,41 @@
+name: Scorecard
+
+# OpenSSF Scorecard: rates the project's security practices and publishes the result, linked from
+# SECURITY.md. The publishing service takes results only from a job like this one: no `run` steps,
+# no `env` or `defaults`, and no other write permission in the workflow.
+on:
+  push:
+    branches: [main]
+  branch_protection_rule:
+  schedule:
+    # Mondays: the checks and the advisories change without a push.
+    - cron: '0 3 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scorecard:
+    if: github.repository == 'maritonx/easy-cms'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # signs the published result
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ossf/scorecard-action@23f22cd43608bae7a1f1fa2603d7314dee9538a5 # v2.6.0
+        with:
+          results_file: results.json
+          results_format: json
+          publish_results: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scorecard
+          path: results.json
+          retention-days: 30
