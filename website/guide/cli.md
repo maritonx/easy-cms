@@ -61,8 +61,9 @@ npx easy-cms <command> [--config <file>] [--cwd <dir>]
 | [`search:reindex [collection]`](#search-reindex) | Build the search index again from the database. |
 | [`recompute <collection>`](#recompute) | Work out stored computed fields again, after changing a formula. |
 | [`audit:resign`](#audit-resign) | After a new secret: sign the audit log with it. |
-| [`secrets:rotate`](#secrets-rotate) | After a new secret: encrypt the Integrations' connections with it. |
+| [`secrets:rotate`](#secrets-rotate) | After a new secret: encrypt the Integrations' connections and authenticator apps with it. |
 | [`reset-sign-in`](#reset-sign-in) | Sign-in back to the config's providers, for admins locked out. |
+| [`reset-totp <email>`](#reset-totp) | Remove a user's authenticator app, when they lost it. |
 | [`serve`](#serve) | Run the CMS as its own server. |
 | [`build --target workers`](#build) | Write what Wrangler needs to deploy to Cloudflare Workers. |
 | [`build:admin [files…]`](#build-admin) | Build admin components written in Vue, React or Svelte. |
@@ -296,8 +297,19 @@ npx easy-cms secrets:rotate
 ```
 
 After [rotating the secret](./security#rotating-the-secret): encrypts the [Integrations](./integrations)'
-connections still using one of `previousSecrets` with the current `secret`, so the old one can be
+connections and users' [authenticator apps](./auth#authenticator-app) still using one of `previousSecrets` with the current `secret`, so the old one can be
 removed. Connections are also encrypted again one by one as they are used.
+
+### reset-totp
+
+```bash [pm]
+npx easy-cms reset-totp ada@example.com
+```
+
+Removes a user's [authenticator app](./auth#authenticator-app) and recovery codes and signs them out
+everywhere, for someone who lost both and has no other admin to reset it. They sign in with their
+password again, and set up a new app if their role must use one. They get an email, and it is in the
+audit log.
 
 ### reset-sign-in
 

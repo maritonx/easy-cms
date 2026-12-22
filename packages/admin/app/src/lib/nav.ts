@@ -94,7 +94,9 @@ export function entryOf(item: AdminNavItem): NavEntry | null {
     }
     case 'view': {
       const v = VIEWS[item.view]
-      return { key: keyOf(item), to: v.to, label: t(v.key), icon: v.icon }
+      // Without providers, the page is only about codes from an authenticator app.
+      const key = item.view === 'sso' && !schema.singleSignOn ? 'totp.pageTitle' : v.key
+      return { key: keyOf(item), to: v.to, label: t(key), icon: v.icon }
     }
   }
 }

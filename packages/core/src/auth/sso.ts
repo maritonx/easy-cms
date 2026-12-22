@@ -61,6 +61,14 @@ export interface AdminSso {
   /** Roles people who sign themselves up may get: not `admin`, nor roles that change accounts. */
   signUpRoles: { key: string; name: string }[]
   /** Roles from groups (`auth.providerRoles`): the providers that can send groups. */
+  /** Roles that must use an authenticator app with their password. */
+  totp: {
+    roles: string[]
+    source: 'code' | 'admin'
+    code: string[]
+    /** Roles it can be asked of: not site members'. */
+    options: { key: string; name: string }[]
+  }
   roleRules: {
     provider: string
     name: string
@@ -532,6 +540,14 @@ export class SingleSignOn {
       locked: rules.locked,
       warnings: await rules.warnings(),
       signUpRoles: await rules.signUpRoles(),
+      totp: {
+        roles: now.totp,
+        source: now.totpSource,
+        code: rules.codeTotp(),
+        options: (await this.cms.roles.options()).filter(
+          (r) => !this.config.auth.members.roles.includes(r.key),
+        ),
+      },
       roleRules: (await this.cms.signIn.providers())
         .filter((p) => p.groups === true)
         .map((p) => ({

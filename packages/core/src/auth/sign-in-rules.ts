@@ -37,6 +37,9 @@ export interface SignInRulesNow {
   roles: Readonly<Record<string, ProviderRoleRule>>
   /** Providers whose rule an admin set, or turned off. */
   rolesFromAdmin: string[]
+  /** Roles that must use an authenticator app with their password. */
+  totp: string[]
+  totpSource: 'code' | 'admin'
 }
 
 /** Who uses a password, as an admin sets it: break-glass accounts by user id. */
@@ -48,6 +51,8 @@ export interface SignInRulesChange {
   signUp?: SignUpRule | null | 'code'
   /** Roles from groups, for the providers named; `null` turns them off. */
   roles?: Record<string, ProviderRoleRule | null | 'code'>
+  /** Roles that must use an authenticator app with their password. */
+  totp?: readonly string[] | 'code'
 }
 
 /** What a change does to people: accounts that can no longer use a password, sessions ended. */
@@ -56,6 +61,8 @@ export interface SignInRulesImpact {
   sessionsEnded: number
   /** Accounts linked to a provider whose groups start to set their role, when they next sign in. */
   roleAccounts?: number
+  /** Accounts that must set up an authenticator app from now on, and haven't. */
+  totpMissing?: number
 }
 
 /** Stored as admin setting `sign-in-rules`: only what differs from the config. */
@@ -64,6 +71,7 @@ interface Stored {
   signUp?: SignUpRule | null
   /** By provider id; `null`: the config's rule is off. */
   roles?: Record<string, ProviderRoleRule | null>
+  totp?: string[]
 }
 
 const SETTING = 'sign-in-rules'
@@ -158,6 +166,11 @@ export class SignInRules {
     return Object.hasOwn(rules, provider) ? (rules[provider] ?? null) : null
   }
 
+  /** The config's roles that must use an authenticator app. */
+  codeTotp(): string[] {
+    return [...(this.cms.config.auth.totp.requiredRoles ?? [])]
+  }
+
   /** What admins changed; nothing with `auth.locked`. */
   private async stored(): Promise<Stored> {
     return this.read().catch(() => ({}))
@@ -196,6 +209,8 @@ export class SignInRules {
       signUpSource: stored.signUp === undefined ? 'code' : 'admin',
       roles: this.rolesOf(stored),
       rolesFromAdmin: Object.keys(stored.roles ?? {}),
+      totp: stored.totp ?? this.codeTotp(),
+      totpSource: stored.totp === undefined ? 'code' : 'admin',
     }
     // Rules that couldn't be read are not kept: the next sign-in reads them again.
     if (!failed) this.cached = { at: now, now: value }
@@ -291,7 +306,12 @@ export class SignInRules {
       }
     }
     if (change.roles !== undefined) next.roles = await this.checkRoles(change.roles, before, errors)
+    if (change.totp !== undefined) {
+      if (change.totp === 'code') delete next.totp
+      else next.totp = await this.checkTotp(change.totp, errors)
+    }
     if (errors.length) throw new ValidationError('sign-in', errors)
+    if (next.totp && sameRoles(next.totp, this.codeTotp())) delete next.totp
     if (next.roles && Object.keys(next.roles).length === 0) delete next.roles
     // The same as the config: not kept, so a later change in the code takes effect.
     if (next.password !== undefined && this.sameAsCode(next.password)) delete next.password
@@ -303,8 +323,21 @@ export class SignInRules {
     const rolesWill = this.rolesOf(next)
     if (policyName(was) !== policyName(will) || change.roles !== undefined)
       await this.guard(user, was, will, rolesWere, rolesWill)
+    const totpWas = before.totp ?? this.codeTotp()
+    const totpWill = next.totp ?? this.codeTotp()
+    const passwords = await this.impact(was, will)
+    const totp =
+      change.totp !== undefined
+        ? await this.totpImpact(totpWill.filter((role) => !totpWas.includes(role)))
+        : null
     const impact: SignInRulesImpact = {
-      ...(await this.impact(was, will)),
+      ...passwords,
+      ...(totp
+        ? {
+            totpMissing: totp.accounts,
+            sessionsEnded: passwords.sessionsEnded + totp.sessions,
+          }
+        : {}),
       ...(change.roles !== undefined
         ? { roleAccounts: await this.roleAccounts(rolesWere, rolesWill) }
         : {}),
@@ -339,9 +372,11 @@ export class SignInRules {
               ),
             }
           : {}),
+        ...(change.totp !== undefined ? { totp: { from: totpWas, to: totpWill } } : {}),
       },
     })
-    const sessionsEnded = await this.cms.auth.applyPasswordPolicy(user)
+    const sessionsEnded =
+      (await this.cms.auth.applyPasswordPolicy(user)) + (await this.cms.auth.totp.applyPolicy(user))
     return { ...impact, sessionsEnded }
   }
 
@@ -357,7 +392,9 @@ export class SignInRules {
       user,
       detail: { reset: true, was },
     })
-    return { was, sessionsEnded: await this.cms.auth.applyPasswordPolicy(user) }
+    const sessionsEnded =
+      (await this.cms.auth.applyPasswordPolicy(user)) + (await this.cms.auth.totp.applyPolicy(user))
+    return { was, sessionsEnded }
   }
 
   /**
@@ -519,6 +556,33 @@ export class SignInRules {
       else if (errors.length === count) return { groups, default: fallback }
     }
     return errors.length === count ? { groups } : undefined
+  }
+
+  private async checkTotp(value: unknown, errors: FieldError[]): Promise<string[]> {
+    if (!Array.isArray(value) || value.some((role) => typeof role !== 'string')) {
+      errors.push({ field: 'totp', message: 'must be a list of roles' })
+      return []
+    }
+    const roles = [...new Set(value as string[])]
+    for (const role of roles)
+      if (!(await this.cms.roles.exists(role)))
+        errors.push({ field: 'totp', message: `no role "${role}"` })
+      else if (this.cms.config.auth.members.roles.includes(role))
+        errors.push({ field: 'totp', message: `"${role}" is for site members` })
+    return roles
+  }
+
+  /** Accounts that must set an app up, and their password sessions, which end. */
+  private async totpImpact(
+    roles: readonly string[],
+  ): Promise<{ accounts: number; sessions: number }> {
+    const accounts = new Set((await this.cms.auth.totp.without(roles)).map((u) => String(u.id)))
+    if (accounts.size === 0) return { accounts: 0, sessions: 0 }
+    const { docs } = await this.cms.db.find({ collection: SESSIONS, sort: [], limit: 0, page: 1 })
+    return {
+      accounts: accounts.size,
+      sessions: docs.filter((s) => byPassword(s) && accounts.has(String(s.user))).length,
+    }
   }
 
   /** Accounts linked to the providers whose groups start to set the role. */
@@ -783,6 +847,9 @@ export class SignInRules {
 export function byPassword(session: RawDocument): boolean {
   return session.method === 'password' || session.method === null || session.method === undefined
 }
+
+const sameRoles = (a: readonly string[], b: readonly string[]) =>
+  [...a].sort().join() === [...b].sort().join()
 
 function sameSignUp(a: SignUpRule | null, b: SignUpRule | null): boolean {
   if (!a || !b) return a === b

@@ -48,6 +48,7 @@ describe('development push (FR-DAT-02)', () => {
       'ecms_posts__tags',
       'ecms_saved_views',
       'ecms_sessions',
+      'ecms_user_totp',
       'ecms_users',
     ])
     expect(await columns(cms.cwd, 'ecms_posts')).toEqual([
@@ -119,6 +120,7 @@ describe('development push (FR-DAT-02)', () => {
       'ecms_posts',
       'ecms_saved_views',
       'ecms_sessions',
+      'ecms_user_totp',
       'ecms_users',
       'posts',
       'users',
@@ -145,6 +147,7 @@ describe('development push (FR-DAT-02)', () => {
       'cms_posts',
       'cms_saved_views',
       'cms_sessions',
+      'cms_user_totp',
       'cms_users',
     ])
   })

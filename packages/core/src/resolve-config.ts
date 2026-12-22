@@ -22,6 +22,7 @@ import {
   stateTransitionsCollection,
   taskQueueCollection,
   userIdentitiesCollection,
+  userTotpCollection,
   versionsCollection,
   webhookDeliveriesCollection,
   withCreatedBy,
@@ -162,6 +163,7 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       providers: config.auth?.providers ?? [],
       providerSignUp: config.auth?.providerSignUp ?? { domains: [] },
       providerRoles: config.auth?.providerRoles ?? {},
+      totp: { requiredRoles: [...(config.auth?.totp?.requiredRoles ?? [])] },
       locked: config.auth?.locked === true,
       password:
         typeof config.auth?.password === 'object'
@@ -207,6 +209,7 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       ...(config.rateLimit ? [rateLimitsCollection] : []),
       databaseBackupsCollection,
       adminSettingsCollection,
+      userTotpCollection,
       bulkOperationsCollection,
       savedViewsCollection,
       ...(resolvedIntegrations(config).length > 0 ? [connectionsCollection] : []),

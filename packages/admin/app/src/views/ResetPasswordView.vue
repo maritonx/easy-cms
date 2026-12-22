@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import type { TotpChallenge } from '@easy-cms/core'
 import { onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ApiKeysPanel from '../components/ApiKeysPanel.vue'
 import AuthCard from '../components/AuthCard.vue'
 import ProviderButtons from '../components/ProviderButtons.vue'
+import TotpStep from '../components/TotpStep.vue'
 import { ApiError, api } from '../lib/api'
 import { locale, t } from '../lib/i18n'
 import { resetPassword, session } from '../lib/session'
@@ -20,6 +22,8 @@ const password = ref('')
 const confirm = ref('')
 const error = ref('')
 const busy = ref(false)
+/** The password is set; the account signs in with a code too. */
+const challenge = ref<TotpChallenge | null>(null)
 
 onMounted(async () => {
   try {
@@ -35,6 +39,13 @@ onMounted(async () => {
   }
 })
 
+/** After a reset, the user's API keys (if any) are offered for revoking first. */
+async function signedIn() {
+  challenge.value = null
+  if (purpose.value === 'reset') state.value = 'keys'
+  else await router.replace('/')
+}
+
 async function submit() {
   error.value = ''
   if (password.value !== confirm.value) {
@@ -46,11 +57,10 @@ async function submit() {
     const { member } = await resetPassword(token, password.value, locale.value)
     // A site member can't use the admin: they stay here, signed in on the site.
     if (member) state.value = 'member'
-    // After a reset, the user's API keys (if any) are offered for revoking first.
-    else if (purpose.value === 'reset') state.value = 'keys'
-    else await router.replace('/')
+    else await signedIn()
   } catch (e) {
-    if (e instanceof ApiError && e.fieldErrors.token) state.value = 'invalid'
+    if (e instanceof ApiError && e.totp) challenge.value = e.totp
+    else if (e instanceof ApiError && e.fieldErrors.token) state.value = 'invalid'
     else
       error.value = e instanceof ApiError ? (e.fieldErrors.password?.[0] ?? e.message) : String(e)
   } finally {
@@ -60,7 +70,10 @@ async function submit() {
 </script>
 
 <template>
-  <AuthCard :title="state === 'member' ? t('reset.memberTitle') : purpose === 'invite' ? t('reset.inviteTitle') : t('reset.title')">
+  <AuthCard v-if="challenge" :title="t(challenge.step === 'setup' ? 'totp.setupTitle' : 'totp.enter')">
+    <TotpStep :challenge="challenge" @done="signedIn" @restart="router.replace({ name: 'login' })" />
+  </AuthCard>
+  <AuthCard v-else :title="state === 'member' ? t('reset.memberTitle') : purpose === 'invite' ? t('reset.inviteTitle') : t('reset.title')">
     <p v-if="state === 'checking'" class="muted">…</p>
     <div v-else-if="state === 'invalid'" class="form">
       <p class="notice notice-error" role="alert">{{ t('reset.invalid') }}</p>

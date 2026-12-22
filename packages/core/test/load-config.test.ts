@@ -19,6 +19,7 @@ describe('loadConfig (FR-CFG-01)', () => {
       'login-attempts',
       'database-backups',
       'admin-settings',
+      'user-totp',
       'bulk-operations',
       'saved-views',
     ])
@@ -32,7 +33,7 @@ describe('loadConfig (FR-CFG-01)', () => {
 
   it('accepts an explicit file', async () => {
     const config = await loadConfig({ cwd: fixture('.'), configFile: 'ts/easy-cms.config.ts' })
-    expect(config.collections).toHaveLength(9)
+    expect(config.collections).toHaveLength(10)
   })
 
   it('explains how to create a config when none exists', async () => {

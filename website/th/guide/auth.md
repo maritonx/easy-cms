@@ -125,6 +125,42 @@ export default defineConfig({
 `POST /api/cms/users/:id/password-link` ในโค้ดใช้ `cms.auth.requestPasswordReset({ email })` และ
 `cms.auth.sendPasswordLink(userId)`
 
+## แอปยืนยันตัวตน {#authenticator-app}
+
+ให้ระบบถามรหัส 6 หลักจากแอปในโทรศัพท์ของผู้ใช้ (TOTP) ร่วมกับรหัสผ่านได้ เช่น Google Authenticator, Microsoft Authenticator
+หรือ 1Password
+
+<Screenshot name="authenticator-app" alt="ตั้งค่าแอปยืนยันตัวตนในหน้าบัญชี" />
+
+- **ทุกคนเปิดใช้เองได้** ที่ **บัญชีของฉัน → แอปยืนยันตัวตน**: กรอกรหัสผ่าน สแกน QR code แล้วกรอกรหัสที่แอปแสดง
+  session อื่นของคนนั้นจะจบ และมีอีเมลแจ้ง
+- **รหัสกู้คืน 10 รหัส** แสดงครั้งเดียว แต่ละรหัสใช้แทนแอปได้หนึ่งครั้ง และมีอีเมลแจ้งเมื่อถูกใช้ ระบบเก็บแค่ค่า hash
+  สร้างชุดใหม่ได้ในหน้าบัญชี
+- **รหัสใช้ได้ครั้งเดียว** รหัสผิดนับเป็นการ login ผิด ([จำกัดการ login](#login-limits)) คนที่รู้รหัสผ่านจึงทำให้บัญชีถูกล็อก
+  ชั่วคราวได้ แต่เข้าไม่ได้
+
+### role ที่ต้องใช้แอป {#required-roles}
+
+```ts
+auth: { totp: { requiredRoles: ['admin'] } },
+```
+
+หรือเลือก role ที่ **ตั้งค่า → Single sign-on** (ชื่อ **การเข้าสู่ระบบ** ถ้าโปรเจกต์ไม่มีผู้ให้บริการ)
+[ซึ่งใช้แทนค่าใน config](./sso#who-can-sign-in) คนที่มี role เหล่านี้แต่ยังไม่มีแอปต้องตั้งค่าตอน login ครั้งถัดไปก่อนเข้าได้
+ไม่มีช่วงผ่อนผัน: เมื่อกฎเริ่มใช้ session ที่เข้าด้วยรหัสผ่านของบัญชีที่ยังไม่มีแอปจะจบทันที และระบบบอกจำนวนก่อนบันทึก
+
+ระบบถามรหัสทุกครั้งที่รหัสผ่านทำให้เกิด session คือ ตอน login หลัง "ลืมรหัสผ่าน" หรือคำเชิญ และบัญชีฉุกเฉิน ไม่มีผลกับ
+[single sign-on](./sso) (ให้เปิดการยืนยันสองขั้นที่ผู้ให้บริการ), [สมาชิกของเว็บ](./members) และ [API key](./api-keys)
+
+### โทรศัพท์หาย {#lost-phone}
+
+1. **ใช้รหัสกู้คืน** แทนรหัสจากแอป แล้วกด **ใช้โทรศัพท์เครื่องอื่น** ในหน้าบัญชี
+2. **ผู้ดูแลระบบคนอื่น** เปิดผู้ใช้คนนั้นใน ตั้งค่า → ผู้ใช้ แล้วกด **รีเซ็ต** ผู้ใช้จะถูกออกจากระบบทุกเครื่อง ได้อีเมลแจ้ง และเข้าด้วย
+   รหัสผ่าน ถ้า role ต้องใช้แอป จะได้ตั้งค่าแอปใหม่ตอนนั้น จึงต้องแน่ใจก่อนว่าเป็นเจ้าตัวขอจริง
+3. **บน server** เมื่อไม่มีผู้ดูแลระบบคนอื่นเหลือ: [`easy-cms reset-totp <email>`](./cli#reset-totp)
+
+ทุกการเปลี่ยนแปลงอยู่ใน [audit log](./audit-log)
+
 ## Session {#sessions}
 
 การ login จะสร้าง session:
@@ -188,7 +224,8 @@ const { docs } = await cms.find('posts', { user, overrideAccess: false, draft: u
 | `auth.trustedOrigins` | `[]` | origin อื่นที่ส่ง request ด้วย cookie ได้ |
 | `auth.resetPasswordExpiration` | 1 ชั่วโมง | ลิงก์ "ลืมรหัสผ่าน" ใช้ได้นานเท่าไร หน่วยวินาที |
 | `auth.inviteExpiration` | 7 วัน | ลิงก์คำเชิญใช้ได้นานเท่าไร หน่วยวินาที |
-| `auth.emails` | — | `{ resetPassword, invite, passwordChanged }`: ข้อความอีเมลของคุณเอง |
+| `auth.totp` | — | `{ requiredRoles }`: role ที่ต้องใช้[แอปยืนยันตัวตน](#authenticator-app) |
+| `auth.emails` | — | `{ resetPassword, invite, passwordChanged, totp }`: ข้อความอีเมลของคุณเอง |
 
 ## ขั้นต่อไป {#next-steps}
 

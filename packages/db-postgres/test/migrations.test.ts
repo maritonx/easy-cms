@@ -88,6 +88,7 @@ describe('postgres development push', () => {
       'posts__tags',
       'saved_views',
       'sessions',
+      'user_totp',
       'users',
     ])
     expect(await columns(`${prefix}posts`)).toEqual({

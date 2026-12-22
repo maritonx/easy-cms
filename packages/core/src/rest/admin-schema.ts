@@ -381,6 +381,8 @@ export interface AdminSchema {
   }
   /** Roles from the admin are on (`auth.rbac`): documents have owners. */
   rbac: boolean
+  /** Signing in with outside accounts is possible; else Settings → Single sign-on is "Sign-in". */
+  singleSignOn: boolean
   /** Outside accounts users can sign in with and link (`auth.providers`). */
   providers: SsoProviderRef[]
   /** Pages this user may open (`admin.pages`). */
@@ -795,7 +797,8 @@ export async function adminSchema(
     backups: admin,
     email: admin,
     roles: admin && cms.roles.enabled,
-    sso: admin && cms.auth.sso.enabled,
+    // Without providers too: roles that must use an authenticator app are set there.
+    sso: admin,
     audit: cms.audit.enabled && (await cms.roles.canView(user, 'audit')),
     calendar: hasCalendarPage(cms.config) && (await cms.roles.canView(user, 'calendar')),
     integrations:
@@ -855,6 +858,7 @@ export async function adminSchema(
       : {}),
     views,
     rbac: cms.roles.enabled,
+    singleSignOn: cms.auth.sso.enabled,
     providers: await cms.auth.sso.providers(),
     ...(views.deliveries
       ? {

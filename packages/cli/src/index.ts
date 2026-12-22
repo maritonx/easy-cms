@@ -84,8 +84,9 @@ Commands:
   search:reindex [slug]   Build the search index again from the database
   recompute <collection>  Work out stored computed fields again (after changing a formula)
   audit:resign            After a new secret: sign the audit log with it
-  secrets:rotate          After a new secret: encrypt the Integrations' connections with it
+  secrets:rotate          After a new secret: encrypt connections and authenticator apps with it
   reset-sign-in           Sign-in back to the config's providers, for admins locked out
+  reset-totp <email>      Remove a user's authenticator app, when they lost it
   backup <file>           Copy the database to a SQLite file while the CMS runs
   backup:decrypt <file>   Decrypt a backup made with backups.encryptionKey
   copy --from <config>    Copy all content from another config's database into this one
@@ -202,17 +203,23 @@ as they are and listed, and the command exits with 1.
 `,
   'secrets:rotate': `Usage: easy-cms secrets:rotate [options]
 
-After rotating the secret: encrypts the Integrations' connections and app keys that still use one of
-\`previousSecrets\` with the current \`secret\`, so the old one can be removed. Connections are also
-encrypted again one by one as they are used.
+After rotating the secret: encrypts the Integrations' connections, app keys and users' authenticator
+apps that still use one of \`previousSecrets\` with the current \`secret\`, so the old one can be
+removed. They are also encrypted again one by one as they are used.
 `,
   'reset-sign-in': `Usage: easy-cms reset-sign-in [options]
 
 Forgets the sign-in providers admins turned on or off in Settings → Integrations, and who they let
-sign in (passwords, signing up, roles from groups) in Settings → Single sign-on, so people sign in
-as the config sets it (\`auth.providers\`, \`auth.password\`, \`auth.providerSignUp\`,
-\`auth.providerRoles\`). For an admin who can't sign in any more. Sessions started with providers
-turned on in the admin end. Recorded in the audit log.
+sign in (passwords, signing up, roles from groups, who needs an authenticator app) in Settings →
+Single sign-on, so people sign in as the config sets it (\`auth.providers\`, \`auth.password\`,
+\`auth.providerSignUp\`, \`auth.providerRoles\`, \`auth.totp\`). For an admin who can't sign in any
+more. Sessions started with providers turned on in the admin end. Recorded in the audit log.
+`,
+  'reset-totp': `Usage: easy-cms reset-totp <email> [options]
+
+Removes the user's authenticator app and recovery codes, and signs them out everywhere, for someone
+who lost both and has no other admin to do it (Settings → Users). They sign in with their password
+again, and set up a new app then if their role must use one. Recorded in the audit log.
 `,
   'build:admin': `Usage: easy-cms build:admin [files…] [--out <file>] [--watch] [options]
 
@@ -471,7 +478,7 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
             ...(was.off.length ? [`${was.off.join(', ')} are on again`] : []),
             ...(rules
               ? [
-                  "who may use a password and sign up, and roles from groups, are the config's again",
+                  "who may use a password and sign up, roles from groups and who needs an authenticator app are the config's again",
                 ]
               : []),
           ]
@@ -487,14 +494,35 @@ export async function run(argv: readonly string[], io: IO = defaultIO): Promise<
           )
           return 0
         }
-        case 'secrets:rotate': {
-          if (cms.config.integrations.length === 0) {
-            io.out('No integrations in the config: nothing to encrypt again.')
-            return 0
+        case 'reset-totp': {
+          const email = rest.join(' ').trim().toLowerCase()
+          if (!email) {
+            io.err('Missing email.\n')
+            io.err(COMMAND_HELP['reset-totp'] as string)
+            return 1
           }
-          const { resealed } = await cms.integrations.rotate()
+          const { docs } = await cms.find('users', {
+            where: { email: { equals: email } },
+            limit: 1,
+          } as never)
+          const user = docs[0] as { id: number | string } | undefined
+          if (!user) {
+            io.err(`No user has the email ${email}.`)
+            return 1
+          }
           io.out(
-            `${resealed} connections encrypted with the current secret. previousSecrets can go once every server runs with it.`,
+            (await cms.auth.totp.reset(null, user.id))
+              ? `${email} has no authenticator app any more and is signed out everywhere.`
+              : `${email} has no authenticator app: nothing to reset.`,
+          )
+          return 0
+        }
+        case 'secrets:rotate': {
+          const connections =
+            cms.config.integrations.length > 0 ? (await cms.integrations.rotate()).resealed : 0
+          const apps = (await cms.auth.totp.rotate()).resealed
+          io.out(
+            `${connections} connections and ${apps} authenticator apps encrypted with the current secret. previousSecrets can go once every server runs with it.`,
           )
           return 0
         }

@@ -1039,6 +1039,12 @@ export interface AuthConfig {
    */
   readonly password?: boolean | PasswordPolicy
   /**
+   * Codes from an authenticator app when signing in with a password. Everyone on the staff can turn
+   * them on for themselves; accounts with one of `requiredRoles` (e.g. `['admin']`) must, the next
+   * time they sign in. Not for single sign-on, `members` or API keys.
+   */
+  readonly totp?: { readonly requiredRoles?: readonly string[] }
+  /**
    * Keeps sign-in as the code sets it: admins can't turn on providers from Integrations or turn
    * off `providers`. Default `false`.
    */
@@ -1059,6 +1065,8 @@ export interface AuthConfig {
     readonly resetPassword?: PasswordEmailFn
     readonly invite?: PasswordEmailFn
     readonly passwordChanged?: PasswordEmailFn
+    /** An authenticator app was turned on, off or reset, or a recovery code used (`change`). */
+    readonly totp?: PasswordEmailFn
   }
 }
 

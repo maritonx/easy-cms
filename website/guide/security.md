@@ -22,6 +22,8 @@ What Easy CMS protects for you, what stays your job, and a checklist before goin
   Cookies under the old plain names are still read, and logging out clears both.
 - **Logins are rate-limited**: after 5 failures for an email (and IP, when known) within 15
   minutes, login answers `429` (`auth.maxLoginAttempts`, `auth.lockWindow`).
+- **A second step** with a code from an [authenticator app](./auth#authenticator-app) for anyone who
+  turns it on, and for the roles that must. The app's key is encrypted with `EASY_CMS_SECRET`.
 - Logging out, changing the password or deactivating a user ends all of their sessions.
 - **Logging out** answers with `Clear-Site-Data: "cache"`, so the browser drops cached pages.
   It is not `"storage"`, because your site may share the origin and keep its own data (such as
@@ -139,11 +141,16 @@ Projects made with `create-easy-cms` 1.18 or later have that line; add it to old
 2. **Sign the audit log again.** `npx easy-cms audit:resign` signs the entries signed with the old
    secret with the new one. Entries no secret verifies were changed in the database: they are
    left as they are and listed.
-3. **Remove the old secret** once what it signed has expired: sessions (`auth.tokenExpiration`,
+3. **Encrypt again.** `npx easy-cms secrets:rotate` encrypts integrations' connections and
+   [authenticator apps](./auth#authenticator-app) with the new secret.
+4. **Remove the old secret** once what it signed has expired: sessions (`auth.tokenExpiration`,
    7 days by default) and invitation links (`auth.inviteExpiration`, 7 days). Sessions still
    using it then end.
 
-If the old secret leaked, skip the waiting: remove it at once, and everyone signs in again.
+If the old secret leaked, skip the waiting: run steps 2 and 3, remove it, and everyone signs in
+again. Without step 3, people with an authenticator app could only sign in with a recovery code.
+Whoever had the secret and a copy of the database could read the apps' keys: have people set up
+theirs again.
 
 - **Rate limits** of public forms start counting again: their keys come from the secret.
 - **Not covered:** `backups.encryptionKey` is a key of its own; backups made with an old key need
@@ -167,6 +174,8 @@ If the old secret leaked, skip the waiting: remove it at once, and everyone sign
 - [ ] `EASY_CMS_SETUP_CODE` is set until the first admin exists (in production the server warns
       while there is no admin and no code), and creating that admin is in the audit log.
 - [ ] `CRON_SECRET` is a random string of at least 32 characters, like `EASY_CMS_SECRET`.
+- [ ] Admins must use an [authenticator app](./auth#required-roles), or sign in with a provider that asks
+  for a second factor.
 - [ ] The first admin has a strong password; other people have the `editor` role.
 - [ ] Migrations are applied (`easy-cms migrate`) and backups run on a schedule.
 

@@ -13,6 +13,7 @@ import { cookieValue, hostCookie, SESSION_COOKIE } from '../auth/cookie.js'
 import type { SignInRulesChange } from '../auth/sign-in-rules.js'
 import { SSO_COOKIE } from '../auth/sso.js'
 import { safeEqual } from '../auth/tokens.js'
+import { TotpRequiredError } from '../auth/totp.js'
 import {
   deleteBackup,
   downloadBackup,
@@ -678,6 +679,7 @@ async function route(
     third === undefined && second !== undefined
       ? (first === 'auth' && AUTH_ACTIONS.has(second)) || (first === USERS && !/^\d+$/.test(second))
       : false
+  if (first === 'auth' && second === 'totp') return totpRoute(cms, ctx, method, segments, options)
   // Signing in with outside accounts (`auth.providers`).
   if (first === 'auth' && !authAction) return ssoRoute(cms, ctx, method, segments)
 
@@ -1007,6 +1009,7 @@ async function route(
       password?: unknown
       signUp?: unknown
       roles?: unknown
+      totp?: unknown
     }
     const change: SignInRulesChange = {}
     if (body.password !== undefined)
@@ -1015,6 +1018,7 @@ async function route(
       change.signUp = body.signUp as NonNullable<SignInRulesChange['signUp']> | null
     if (body.roles !== undefined)
       change.roles = body.roles as NonNullable<SignInRulesChange['roles']>
+    if (body.totp !== undefined) change.totp = body.totp as NonNullable<SignInRulesChange['totp']>
     const dryRun = ctx.url.searchParams.get('dryRun') === '1'
     return { body: await cms.signIn.rules.set(ctx.user, change, { dryRun }) }
   }
@@ -1879,16 +1883,17 @@ async function route(
   }
   if (method === 'PATCH') {
     const body = await readJson(ctx.request)
+    const ownPassword = collection === USERS && !!body.password && ctx.via === 'cookie' && ctx.token
+    // A session of single sign-on stays one: a new password alone hasn't signed anybody in.
+    const startedWith = ownPassword ? await cms.auth.sessionMethod(ownPassword) : undefined
     const doc = await cms.update(collection, id, body, { ...access, ...parseDepth(ctx.url) })
     // Changing your own password ends every session; start a fresh one for this browser.
-    if (
-      collection === USERS &&
-      body.password &&
-      ctx.user &&
-      String(ctx.user.id) === String(doc.id) &&
-      ctx.via === 'cookie'
-    ) {
-      setSessionCookies(cms, ctx, await cms.auth.createSession(doc.id, { method: 'password' }))
+    if (ownPassword && ctx.user && String(ctx.user.id) === String(doc.id)) {
+      setSessionCookies(
+        cms,
+        ctx,
+        await cms.auth.createSession(doc.id, { method: startedWith ?? 'password' }),
+      )
     }
     return { body: doc }
   }
@@ -2507,6 +2512,85 @@ function cookie(
 }
 
 /**
+ * `<api>/auth/totp…`: authenticator apps. `POST` finishes signing in with the code; signed in, `GET`
+ * reads the status, `setup`, `confirm`, `recovery-codes` and `off` change your own, and `reset`
+ * removes another user's (admins).
+ */
+async function totpRoute(
+  cms: EasyCMS,
+  ctx: Context,
+  method: string,
+  segments: string[],
+  options: RestHandlerOptions,
+): Promise<Result> {
+  const [, , action, extra] = segments
+  if (extra !== undefined) throw new HttpError('Not found', 404)
+  const { totp } = cms.auth
+  const ip = options.getClientIp?.(ctx.request)
+  const localeOf = (body: Record<string, unknown>) =>
+    typeof body.locale === 'string' ? body.locale : undefined
+
+  if (action === undefined && method === 'POST') {
+    const body = await readJson(ctx.request)
+    const { recoveryCodes, ...session } = await cms.auth.confirmTotp({
+      token: String(body.token ?? ''),
+      code: String(body.code ?? ''),
+      ip,
+      locale: localeOf(body),
+    })
+    setSessionCookies(cms, ctx, session)
+    return {
+      body: {
+        user: session.user,
+        exp: session.expiresAt,
+        csrfToken: session.csrfToken,
+        ...(recoveryCodes ? { recoveryCodes } : {}),
+      },
+    }
+  }
+  if (!ctx.user) throw new UnauthorizedError()
+  if (ctx.user.apiKey) throw new ForbiddenError()
+  if (action === undefined) {
+    if (method !== 'GET') throw methodNotAllowed(ctx, 'GET, POST')
+    // Admins may look at anyone's (`?user=`); others at their own.
+    const asked = ctx.url.searchParams.get('user')
+    const id = asked === null ? ctx.user.id : parseId(asked)
+    if (id === undefined) throw new HttpError('Not found', 404)
+    if (String(id) !== String(ctx.user.id) && !isSystemAdmin(ctx.user)) throw new ForbiddenError()
+    return { body: await totp.status({ ...ctx.user, id }) }
+  }
+  if (!['setup', 'confirm', 'recovery-codes', 'off', 'reset'].includes(action))
+    throw new HttpError('Not found', 404)
+  if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+  const body = await readJson(ctx.request)
+  const checks = { password: body.password, code: body.code, ip, locale: localeOf(body) }
+  switch (action) {
+    case 'setup':
+      return { body: await totp.setup(ctx.user, checks) }
+    case 'confirm':
+      return {
+        body: await totp.confirm(ctx.user, {
+          token: body.token,
+          code: body.code,
+          ip,
+          session: ctx.token,
+          locale: localeOf(body),
+        }),
+      }
+    case 'recovery-codes':
+      return { body: await totp.newRecoveryCodes(ctx.user, checks) }
+    case 'off':
+      await totp.disable(ctx.user, checks)
+      return { body: { enabled: false } }
+    default: {
+      const id = parseId(String(body.user ?? ''))
+      if (id === undefined) throw new HttpError('Not found', 404)
+      return { body: { reset: await totp.reset(ctx.user, id, localeOf(body)) } }
+    }
+  }
+}
+
+/**
  * `<api>/auth/…`: `GET :provider/login` and `POST :provider/link` start signing in (or linking
  * an account), `GET :provider/callback` finishes; `GET identities` and `DELETE identities/:id`.
  */
@@ -2661,7 +2745,13 @@ function errorResponse(
           { status: error.status, headers },
         )
     }
-    return new Response(JSON.stringify({ errors }), { status: error.status, headers })
+    return new Response(
+      JSON.stringify({
+        errors,
+        ...(error instanceof TotpRequiredError ? { totp: error.totp } : {}),
+      }),
+      { status: error.status, headers },
+    )
   }
   cms.logger.error(`REST request failed: ${errorText(error, Number.POSITIVE_INFINITY)}`, { error })
   // Outside production the message helps; anything else thrown stays in the log.

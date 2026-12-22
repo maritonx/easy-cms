@@ -47,6 +47,7 @@ export type {
   PasswordEmail,
   PasswordEmailArgs,
   PasswordEmailFn,
+  TotpChange,
 } from './auth/emails.js'
 export type {
   NoRoleReason,
@@ -81,6 +82,13 @@ export type {
   UserIdentity,
 } from './auth/sso.js'
 export type { PreviewTarget } from './auth/tokens.js'
+export {
+  type Totp,
+  type TotpChallenge,
+  TotpRequiredError,
+  type TotpSetup,
+  type TotpStatus,
+} from './auth/totp.js'
 export type {
   AdminBackup,
   AdminBackups,
