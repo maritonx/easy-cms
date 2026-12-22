@@ -330,6 +330,23 @@ export class Migrator {
     }))
   }
 
+  /**
+   * The migrations applied, only reading: none when there is no migrations table yet. In
+   * production the app's role may have no right to make one (#173); `migrate` makes it.
+   */
+  private async appliedSoFar(): Promise<MigrationRow[]> {
+    try {
+      return await this.applied()
+    } catch (error) {
+      if (isMissingTable(error)) return []
+      if (isDenied(error))
+        throw new SchemaError(
+          `${(error as Error).message}.\n    → grant this database role its rights, at least: GRANT SELECT ON ${this.q(this.options.table)} TO <role>`,
+        )
+      throw error
+    }
+  }
+
   /** The schema the database is currently in, according to the migrations table. */
   private async currentSnapshot(rows: MigrationRow[]): Promise<Snapshot> {
     const last = [...rows].reverse().find((r) => r.snapshot !== null)
@@ -373,9 +390,8 @@ export class Migrator {
 
   /** Production: refuse to start when the database or migrations lag behind the config. */
   async verify() {
-    await this.ensureTable()
     const files = await this.files()
-    const applied = await this.applied()
+    const applied = await this.appliedSoFar()
     const appliedNames = new Set(applied.map((r) => r.name))
 
     const last = files.at(-1)
@@ -472,7 +488,14 @@ export class Migrator {
   }
 
   async migrate(): Promise<string[]> {
-    await this.ensureTable()
+    try {
+      await this.ensureTable()
+    } catch (error) {
+      if (!isDenied(error)) throw error
+      throw new SchemaError(
+        `${(error as Error).message}.\n    → \`easy-cms migrate\` changes tables: run it as the role that owns the schema (another connection string than the app's)`,
+      )
+    }
     const rows = await this.applied()
     if (rows.some((r) => r.name === DEV_PUSH)) {
       throw new SchemaError(
@@ -505,8 +528,7 @@ export class Migrator {
   }
 
   async status(): Promise<{ name: string; applied: boolean; data: boolean }[]> {
-    await this.ensureTable()
-    const appliedNames = new Set((await this.applied()).map((r) => r.name))
+    const appliedNames = new Set((await this.appliedSoFar()).map((r) => r.name))
     return (await this.files()).map((f) => ({
       name: f.name,
       applied: appliedNames.has(f.name),
@@ -553,6 +575,14 @@ export class Migrator {
     )
   }
 }
+
+/** The table isn't there: Postgres' `undefined_table`, or SQLite's message (it has no code for it). */
+const isMissingTable = (error: unknown) =>
+  (error as { code?: unknown })?.code === '42P01' ||
+  /no such table/i.test((error as Error)?.message ?? '')
+
+/** Postgres' `insufficient_privilege`: the role may not do this. */
+const isDenied = (error: unknown) => (error as { code?: unknown })?.code === '42501'
 
 function timestamp() {
   const d = new Date()

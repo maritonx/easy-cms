@@ -35,6 +35,9 @@ field ที่เปลี่ยนไปถูกเปลี่ยนชื�
 
 ฐานข้อมูลที่ตั้งค่าด้วยการ push ในช่วงพัฒนาไม่สามารถรับ migration ได้ ให้รัน migration กับฐานข้อมูลใหม่
 
+บน Postgres รัน migration ด้วย role หนึ่ง และให้แอปใช้อีก role ที่แก้ตารางไม่ได้ก็ได้ ดู
+[Role ที่อ่านและเขียนข้อมูลได้อย่างเดียว](./database-isolation#a-role-that-only-reads-and-writes-data)
+
 ## Environment variable {#environment-variables}
 
 `create-easy-cms` ใส่ `EASY_CMS_SECRET` (และ `DATABASE_URL` หากใช้) ไว้ใน `.env` ไฟล์นั้น

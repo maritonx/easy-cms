@@ -73,7 +73,47 @@ schema ของตัวเอง ให้เจ้าของฐานข้
 CREATE EXTENSION IF NOT EXISTS pg_trgm SCHEMA easy_cms;
 ```
 
-ตัวเลือก `schema` ของ `postgres()` ที่ไม่ขึ้นกับ `search_path` และการรันด้วย role ที่อ่านเขียนข้อมูลได้อย่างเดียวอยู่ในแผนแล้ว
+ตัวเลือก `schema` ของ `postgres()` ที่ไม่ขึ้นกับ `search_path` อยู่ในแผนแล้ว
+
+## Role ที่อ่านและเขียนข้อมูลได้อย่างเดียว {#a-role-that-only-reads-and-writes-data}
+
+บน production แอปไม่แก้โครงสร้างตารางเอง คำสั่ง `easy-cms migrate` เป็นคนแก้ แอปจึงต่อด้วย role ที่อ่านเขียนแถวได้
+แต่สร้าง แก้ หรือลบตารางไม่ได้ ถ้ามีอะไรผิดพลาดในแอป โครงสร้างของฐานข้อมูลก็ยังอยู่เหมือนเดิม
+
+เก็บ `cms` ซึ่งเป็นเจ้าของ schema ไว้รัน migration แล้วเพิ่ม role สำหรับแอป:
+
+```sql
+-- as a superuser, or the database owner
+CREATE ROLE cms_app LOGIN PASSWORD '…';
+ALTER ROLE cms_app SET search_path = easy_cms;
+GRANT USAGE ON SCHEMA easy_cms TO cms_app;
+
+-- ตารางที่มีอยู่ตอนนี้
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA easy_cms TO cms_app;
+GRANT USAGE ON ALL SEQUENCES IN SCHEMA easy_cms TO cms_app;
+
+-- ตารางที่ migration รอบหลังเพิ่ม
+ALTER DEFAULT PRIVILEGES FOR ROLE cms IN SCHEMA easy_cms
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO cms_app;
+ALTER DEFAULT PRIVILEGES FOR ROLE cms IN SCHEMA easy_cms
+  GRANT USAGE ON SEQUENCES TO cms_app;
+```
+
+อย่าข้าม `ALTER DEFAULT PRIVILEGES` เพราะถ้าไม่มี migration ครั้งถัดไปที่เพิ่มตารางจะทำให้แอปไม่มีสิทธิ์ใช้ตารางนั้น
+คำสั่งนี้มีผลกับตารางที่ role ที่ระบุเป็นคนสร้างเท่านั้น จึงต้องรัน migration ด้วย role นั้นเสมอ
+
+`DATABASE_URL` ของแอปใช้ `cms_app` ส่วนตอน deploy ให้รัน migration ด้วย connection string ของเจ้าของ ก่อนเริ่มเวอร์ชันใหม่:
+
+```sh
+DATABASE_URL="$DATABASE_OWNER_URL" npx easy-cms migrate
+```
+
+ใช้ได้เมื่อ config อ่านค่าจาก `DATABASE_URL` ตัวแปรที่ตั้งในคำสั่งมาก่อนค่าใน `.env` อย่าใส่ connection string ของเจ้าของไว้ใน
+environment ของแอป เพราะถ้าแอปรู้ค่านี้ การแยก role ก็ไม่ช่วยอะไร
+
+- **`permission denied` จาก `easy-cms migrate`** แปลว่ารันด้วย role ของแอป
+- **ตอนพัฒนา** ระบบปรับ schema ให้ตอนเริ่ม จึงต้องใช้ role เจ้าของ
+- **`easy-cms copy`** เข้าฐานข้อมูลนี้ตั้งค่า sequence ของ id ด้วย ให้รันด้วย role เจ้าของ
 
 ## ย้ายระบบที่ติดตั้งแล้วไป L1 {#moving-an-existing-install-to-l1}
 
