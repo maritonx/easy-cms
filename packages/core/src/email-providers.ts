@@ -307,6 +307,13 @@ export class EmailProviders {
     return null
   }
 
+  /** Throws unless a webhook token belongs to a connection of this provider. @internal */
+  async checkWebhookToken(integration: string, token: string): Promise<void> {
+    if (!this.definitions.find((d) => d.id === integration)?.email?.events)
+      throw new NotFoundError('integrations', integration)
+    if (!(await this.connectionOf(integration, token))) throw new ForbiddenError()
+  }
+
   /**
    * Delivery events posted to a connection's webhook: the log says what happened, and bounces
    * and spam reports put the address on the suppression list.

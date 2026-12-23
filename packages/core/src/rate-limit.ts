@@ -1,6 +1,7 @@
 import type { AuthUser, ID } from './access.js'
 import type { ApiKeyContext } from './api-keys.js'
 import { RATE_LIMITS } from './builtins.js'
+import { clientNetwork } from './client-network.js'
 import type { RateLimitConfig } from './config.js'
 import type { Database } from './database.js'
 import { errorText } from './errors.js'
@@ -89,7 +90,7 @@ export class RateLimiter {
       return undefined
     }
     // No IP is stored: an HMAC of it, which can't be turned back without the secret.
-    const hashed = hmac(this.secret, `rate:${ip}`, 'base64url')
+    const hashed = hmac(this.secret, `rate:${clientNetwork(ip)}`, 'base64url')
     return ['anonymous', hashed.slice(0, 22), anonymous]
   }
 

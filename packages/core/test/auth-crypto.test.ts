@@ -106,6 +106,7 @@ describe('a previous secret (#167)', () => {
       purpose: 'reset',
       expiresAt: Date.now() + 60_000,
       fingerprint,
+      email: 'ann@x.test',
     })
     expect(passwordTokenMatches(SECRET, link, fingerprint)).toBe(false)
     expect(passwordTokenMatches(both, link, fingerprint)).toBe(true)

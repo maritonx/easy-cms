@@ -77,11 +77,14 @@ export function signPreviewToken(
   expiresAt: number,
   /** Who made it: the token reads with their access. */
   user?: string,
+  /** The API key they made it with: the token has no more rights than the key. */
+  key?: string,
 ): string {
   const payload = toBase64Url({
     ...('global' in target ? { g: target.global } : { c: target.collection, i: target.id }),
     e: expiresAt,
     ...(user !== undefined ? { u: user } : {}),
+    ...(key !== undefined ? { k: key } : {}),
   })
   return `${payload}.${hmac(secret, `preview:${payload}`)}`
 }
@@ -91,7 +94,7 @@ export function verifyPreviewToken(
   secrets: Secrets,
   token: string,
   now = Date.now(),
-): (PreviewTarget & { expiresAt: number; user?: string }) | null {
+): (PreviewTarget & { expiresAt: number; user?: string; key?: string }) | null {
   const dot = token.lastIndexOf('.')
   if (dot <= 0) return null
   const payload = token.slice(0, dot)
@@ -99,7 +102,10 @@ export function verifyPreviewToken(
   try {
     const data = fromBase64Url<Record<string, unknown>>(payload)
     if (typeof data.e !== 'number' || data.e <= now) return null
-    const user = typeof data.u === 'string' ? { user: data.u } : {}
+    const user = {
+      ...(typeof data.u === 'string' ? { user: data.u } : {}),
+      ...(typeof data.k === 'string' ? { key: data.k } : {}),
+    }
     if (typeof data.g === 'string') return { global: data.g, expiresAt: data.e, ...user }
     if (typeof data.c === 'string' && typeof data.i === 'string')
       return { collection: data.c, id: data.i, expiresAt: data.e, ...user }
@@ -127,19 +133,40 @@ export function passwordFingerprint(passwordHash: unknown): string {
   ).slice(0, 22)
 }
 
+/** What ties a password link to the inbox it was sent to: it stops working when the email changes. */
+export function emailFingerprint(email: unknown): string {
+  return hash('sha256', `email:${String(email ?? '').toLowerCase()}`, 'base64url').slice(0, 22)
+}
+
 /** A link token to set a user's password: `<payload>.<signature>`, the payload base64url JSON. */
 export function signPasswordToken(
   secret: string,
-  args: { userId: string; purpose: PasswordPurpose; expiresAt: number; fingerprint: string },
+  args: {
+    userId: string
+    purpose: PasswordPurpose
+    expiresAt: number
+    fingerprint: string
+    email: unknown
+  },
 ): string {
-  const payload = toBase64Url({ u: args.userId, p: args.purpose, e: args.expiresAt })
+  const payload = toBase64Url({
+    u: args.userId,
+    p: args.purpose,
+    e: args.expiresAt,
+    m: emailFingerprint(args.email),
+  })
   return `${payload}.${hmac(secret, `password:${payload}:${args.fingerprint}`)}`
 }
 
 /** The token's claims, before the signature is checked against the user's current password. */
-export function readPasswordToken(
-  token: string,
-): { userId: string; purpose: PasswordPurpose; expiresAt: number; payload: string } | null {
+export function readPasswordToken(token: string): {
+  userId: string
+  purpose: PasswordPurpose
+  expiresAt: number
+  payload: string
+  /** `emailFingerprint` of the address it was sent to; links from before 1.68 have none. */
+  email?: string
+} | null {
   const dot = token.lastIndexOf('.')
   if (dot <= 0) return null
   const payload = token.slice(0, dot)
@@ -147,7 +174,13 @@ export function readPasswordToken(
     const data = fromBase64Url<Record<string, unknown>>(payload)
     if (typeof data.u !== 'string' || typeof data.e !== 'number') return null
     if (data.p !== 'reset' && data.p !== 'invite' && data.p !== 'verify') return null
-    return { userId: data.u, purpose: data.p, expiresAt: data.e, payload }
+    return {
+      userId: data.u,
+      purpose: data.p,
+      expiresAt: data.e,
+      payload,
+      ...(typeof data.m === 'string' ? { email: data.m } : {}),
+    }
   } catch {
     return null
   }

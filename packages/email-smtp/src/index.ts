@@ -135,7 +135,13 @@ export const smtpProvider = defineEmailProvider({
   docs: 'https://easycms.dev/docs/email#smtp',
   plugin: '@easy-cms/email-smtp',
   fields: [
-    { name: 'host', label: 'Host', placeholder: 'smtp.gmail.com', required: true },
+    {
+      name: 'host',
+      label: 'Host',
+      placeholder: 'smtp.gmail.com',
+      required: true,
+      destination: true,
+    },
     { name: 'port', label: 'Port', placeholder: '587' },
     { name: 'user', label: { en: 'User', th: 'ชื่อผู้ใช้' } },
     { name: 'password', label: { en: 'Password', th: 'รหัสผ่าน' }, secret: true },

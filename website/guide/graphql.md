@@ -178,7 +178,8 @@ with 200 and `errors`.
 GraphQL lets a client ask for a lot in one request, so the plugin caps it:
 
 - **Depth:** at most 7 levels of fields (introspection is not counted).
-- **Documents:** at most 2000 documents loaded per request, relationships included.
+- **Documents:** at most 2000 documents loaded per request, relationships included. A list counts for at
+  least 10, also when it is empty.
 - **Lists:** `limit` at most 100.
 
 Relationships are loaded in batches: a list of 100 posts and their categories takes one query

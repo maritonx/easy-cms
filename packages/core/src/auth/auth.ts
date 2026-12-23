@@ -9,6 +9,7 @@ import {
   secretMatches,
 } from '../api-keys.js'
 import { LOGIN_ATTEMPTS, SESSIONS, USERS } from '../builtins.js'
+import { clientNetwork } from '../client-network.js'
 import type { RawDocument } from '../database.js'
 import { hasEmail } from '../email-providers.js'
 import {
@@ -31,6 +32,7 @@ import { SingleSignOn } from './sso.js'
 import {
   csrfMatches,
   csrfToken,
+  emailFingerprint,
   hashToken,
   newToken,
   type PasswordPurpose,
@@ -136,10 +138,11 @@ export class Auth {
   async login(args: LoginArgs): Promise<Session> {
     const email = typeof args.email === 'string' ? args.email.trim().toLowerCase() : ''
     const password = typeof args.password === 'string' ? args.password : ''
-    const key = `${email}|${args.ip ?? ''}`
+    const key = this.attemptKey(email, args.ip)
     if (args.ip === undefined) this.warnNoClientIp()
+    let forget: () => Promise<void>
     try {
-      await this.checkRateLimit(key)
+      forget = await this.countLogin(email, key, args.ip)
     } catch (error) {
       await this.cms.audit.record({ action: 'login.locked', target: 'auth', user: null, email })
       throw error
@@ -161,7 +164,6 @@ export class Auth {
       user && hash && password ? await verifyPassword(password, hash) : await fakeVerify(password)
 
     if (!user || !valid || user.active === false) {
-      await this.recordFailure(key)
       await this.cms.audit.record({
         action: 'login.failed',
         target: 'auth',
@@ -177,6 +179,8 @@ export class Auth {
       })
       throw new UnauthorizedError(INVALID)
     }
+    // The password was right: not a failure.
+    await forget()
     // Accounts made by signing up confirm their email first.
     if (user.emailVerified === false) {
       await this.cms.audit.record({
@@ -295,7 +299,7 @@ export class Auth {
    * checked, so many at once can't pass the limit together; success forgets them. @internal
    */
   async limited<T>(user: RawDocument, ip: string | undefined, check: () => Promise<T>): Promise<T> {
-    const keys = [`${String(user.email).toLowerCase()}|${ip ?? ''}`, `totp:${user.id}`]
+    const keys = [this.attemptKey(String(user.email).toLowerCase(), ip), `totp:${user.id}`]
     for (const key of keys) await this.checkRateLimit(key)
     for (const key of keys) await this.recordFailure(key)
     for (const key of keys) await this.checkRateLimit(key, undefined, 1)
@@ -318,7 +322,7 @@ export class Auth {
     if (await this.hasUsers()) throw new ForbiddenError('An admin already exists')
     const code = this.config.auth.setupCode
     if (code) {
-      const key = `setup|${args.ip ?? ''}`
+      const key = this.attemptKey('setup', args.ip)
       await this.checkRateLimit(key)
       if (!safeEqual(String(args.setupCode ?? ''), code)) {
         await this.recordFailure(key)
@@ -364,7 +368,7 @@ export class Auth {
   async signup(args: SignupArgs): Promise<SignupResult> {
     const signup = this.config.auth.members.signUp
     if (!signup) throw new NotFoundError(USERS, 'signup')
-    const key = `signup|${args.ip ?? ''}`
+    const key = this.attemptKey('signup', args.ip)
     // Its own message: this limit counts sign-ups, not failed logins.
     await this.checkRateLimit(key, SIGNUP_LIMITED)
     const refuse = (field: string, message: string) =>
@@ -438,7 +442,7 @@ export class Auth {
 
   /** Confirms a member's email from the link, and signs them in. */
   async verifyEmail(args: { token: string; ip?: string | undefined }): Promise<Session> {
-    const key = `verify-token|${args.ip ?? ''}`
+    const key = this.attemptKey('verify-token', args.ip)
     await this.checkRateLimit(key)
     const refuse = async (): Promise<never> => {
       await this.recordFailure(key)
@@ -458,6 +462,7 @@ export class Auth {
       user.active === false ||
       // A link confirms once: it doesn't sign in again afterwards.
       user.emailVerified !== false ||
+      (claims?.email !== undefined && claims.email !== emailFingerprint(user.email)) ||
       !passwordTokenMatches(this.secrets, token, passwordFingerprint(user.passwordHash))
     ) {
       return refuse()
@@ -468,7 +473,7 @@ export class Auth {
       collection: USERS,
       id: user.id,
       data: { ...rest, emailVerified: true },
-      where: { and: [{ emailVerified: { equals: false } }, samePassword(user)] },
+      where: { and: [{ emailVerified: { equals: false } }, sameAccount(user)] },
     })
     if (!saved) return refuse()
     await this.clearFailures(key)
@@ -489,6 +494,7 @@ export class Auth {
       purpose: 'verify',
       expiresAt,
       fingerprint: passwordFingerprint(user.passwordHash),
+      email: user.email,
     })
     const url = this.memberLink('verifyEmail', token, options.origin)
     const write =
@@ -759,7 +765,7 @@ export class Auth {
   ) {
     const email = typeof args.email === 'string' ? args.email.trim().toLowerCase() : ''
     if (!email || !this.canSendPasswordLinks(args.origin)) return
-    const key = `reset:${email}|${args.ip ?? ''}`
+    const key = this.attemptKey(`reset:${email}`, args.ip)
     const recent = await this.db.count({
       collection: LOGIN_ATTEMPTS,
       where: { key: { equals: key }, createdAt: { gt: this.windowStart() } },
@@ -815,7 +821,7 @@ export class Auth {
     ip?: string | undefined
     locale?: string | undefined
   }): Promise<Session & { purpose: PasswordPurpose }> {
-    const key = `reset-token|${args.ip ?? ''}`
+    const key = this.attemptKey('reset-token', args.ip)
     await this.checkRateLimit(key)
     const refuse = async (): Promise<never> => {
       await this.recordFailure(key)
@@ -831,7 +837,7 @@ export class Auth {
       USERS,
       found.user.id as ID,
       { password: args.password },
-      { where: samePassword(found.user) },
+      { where: sameAccount(found.user) },
     )
     if (!saved) return refuse()
     await this.clearFailures(key)
@@ -863,6 +869,8 @@ export class Auth {
     const id = /^\d+$/.test(claims.userId) ? Number(claims.userId) : claims.userId
     const user = await this.db.findById({ collection: USERS, id })
     if (!user || user.active === false || !(await this.sso.passwordAllowed(user))) return null
+    // Sent to an address that isn't the account's any more.
+    if (claims.email !== undefined && claims.email !== emailFingerprint(user.email)) return null
     // The link is bound to the password it replaces: once that changes, the link is spent.
     const fingerprint = passwordFingerprint(user.passwordHash)
     if (!passwordTokenMatches(this.secrets, token, fingerprint)) return null
@@ -885,6 +893,7 @@ export class Auth {
       purpose,
       expiresAt,
       fingerprint: passwordFingerprint(user.passwordHash),
+      email: user.email,
     })
     // Without passwords, an invitation sends people to sign in with a provider instead.
     const sso = (await this.sso.passwordAllowed(user))
@@ -1020,24 +1029,61 @@ export class Auth {
     return new Date(Date.now() - this.config.auth.lockWindow * 1000).toISOString()
   }
 
+  /** What attempts are counted under: something, from a client's network. */
+  private attemptKey(what: string, ip: string | undefined): string {
+    return `${what}|${ip === undefined ? '' : clientNetwork(ip)}`
+  }
+
+  /**
+   * Counts a login before its password is checked, so many at once can't pass the limit together.
+   * Besides the limit per email and network there are totals: one network trying many emails is
+   * refused, and an email tried from many networks gets one attempt from each, so its owner still
+   * gets in with the right password. Returns how to forget the attempt when the password was right.
+   */
+  private async countLogin(
+    email: string,
+    key: string,
+    ip: string | undefined,
+  ): Promise<() => Promise<void>> {
+    const network = ip === undefined ? null : this.attemptKey('login-from', ip)
+    const account = email ? `login-to:${email}` : null
+    const total = this.config.auth.maxLoginAttempts * LOGIN_TOTAL
+    const check = async (own: number) => {
+      const hot = account !== null && (await this.attempts(account)) - own >= total
+      await this.checkRateLimit(key, undefined, own, hot ? 1 : undefined)
+      if (network) await this.checkRateLimit(network, undefined, own, total)
+    }
+    await check(0)
+    const ids: ID[] = []
+    for (const k of [key, network, account]) if (k !== null) ids.push(await this.recordFailure(k))
+    await check(1)
+    return async () => {
+      for (const id of ids) await this.db.delete({ collection: LOGIN_ATTEMPTS, id })
+    }
+  }
+
+  private attempts(key: string): Promise<number> {
+    return this.db.count({
+      collection: LOGIN_ATTEMPTS,
+      where: { key: { equals: key }, createdAt: { gt: this.windowStart() } },
+    })
+  }
+
   private async checkRateLimit(
     key: string,
     message = 'Too many failed login attempts. Try again later.',
     /** Attempts of this request, already counted. */
     own = 0,
+    max: number = this.config.auth.maxLoginAttempts,
   ) {
-    const recent = await this.db.count({
-      collection: LOGIN_ATTEMPTS,
-      where: { key: { equals: key }, createdAt: { gt: this.windowStart() } },
-    })
-    if (recent - own >= this.config.auth.maxLoginAttempts) {
+    if ((await this.attempts(key)) - own >= max) {
       throw new TooManyRequestsError(message, this.config.auth.lockWindow)
     }
   }
 
-  private async recordFailure(key: string) {
+  private async recordFailure(key: string): Promise<ID> {
     const now = new Date().toISOString()
-    await this.db.create({
+    const attempt = await this.db.create({
       collection: LOGIN_ATTEMPTS,
       data: { key, createdAt: now, updatedAt: now },
     })
@@ -1049,8 +1095,8 @@ export class Auth {
       limit: 0,
       page: 1,
     })
-    for (const attempt of old.docs)
-      await this.db.delete({ collection: LOGIN_ATTEMPTS, id: attempt.id })
+    for (const { id } of old.docs) await this.db.delete({ collection: LOGIN_ATTEMPTS, id })
+    return attempt.id
   }
 
   private async clearFailures(key: string) {
@@ -1066,9 +1112,20 @@ export class Auth {
   }
 }
 
-/** Matches the account while it has the password it was read with (none yet, when invited). */
-const samePassword = ({ passwordHash }: RawDocument): Where => ({
-  passwordHash: typeof passwordHash === 'string' ? { equals: passwordHash } : { exists: false },
+/** One network, or one email, may fail `auth.maxLoginAttempts` times this in all. */
+const LOGIN_TOTAL = 20
+
+/**
+ * Matches the account while it is as its link was checked: the same email, and the password it
+ * was read with (none yet, when invited).
+ */
+const sameAccount = ({ email, passwordHash }: RawDocument): Where => ({
+  and: [
+    { email: { equals: email as string } },
+    {
+      passwordHash: typeof passwordHash === 'string' ? { equals: passwordHash } : { exists: false },
+    },
+  ],
 })
 
 /** Where the password policy last applied is kept, to see it change. */

@@ -1,4 +1,5 @@
 import { auditContext } from './audit.js'
+import { safeStack, withoutParams } from './errors.js'
 
 /** More about a log line: `error` for what failed (its stack goes to the log). */
 export interface LogDetails {
@@ -17,7 +18,7 @@ export const consoleLogger: Logger = {
   info: (message) => console.info(`[easy-cms] ${message}`),
   warn: (message) => console.warn(`[easy-cms] ${message}`),
   error: (message, details) => {
-    const stack = details?.error instanceof Error ? details.error.stack : undefined
+    const stack = details?.error instanceof Error ? safeStack(details.error) : undefined
     console.error(`[easy-cms] ${message}${stack ? `\n${stack}` : ''}`)
   },
 }
@@ -45,11 +46,16 @@ const jsonLoggers = new WeakSet<Logger>()
 export const isJsonLogger = (logger: Logger): boolean => jsonLoggers.has(logger)
 
 function errorFields(error: unknown, depth = 0): Record<string, unknown> {
-  if (!(error instanceof Error)) return { message: String(error) }
+  if (!(error instanceof Error)) return { message: withoutParams(String(error)) }
   // A database driver's own error is often only in `cause`.
   const cause =
     error.cause !== undefined && depth < 4 ? { cause: errorFields(error.cause, depth + 1) } : {}
-  return { name: error.name, message: error.message, stack: error.stack, ...cause }
+  return {
+    name: error.name,
+    message: withoutParams(error.message),
+    stack: safeStack(error),
+    ...cause,
+  }
 }
 
 /** The active trace's ids, when `telemetry` traces (set by it). */

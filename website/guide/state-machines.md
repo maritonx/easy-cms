@@ -98,6 +98,11 @@ checks, in order: the document's state is one the transition starts from (else 4
 one it started from, so of two people pressing **Approve** at once one wins and the other gets a
 409. Its history row is written in the same transaction.
 
+A user can only move documents they may read, whatever `access` says, and an API key also needs
+**update** on the collection. The document comes back as that user reads it: without the fields they
+may not see. The history is open to whoever may read the document, but who made each transition and
+what they typed is shown to staff only, not to visitors or site members.
+
 ```ts
 await cms.transition('expenses', id, 'approve', { user })
 await cms.transition('expenses', id, 'refund', { input: { why: 'Broken' } }) // trusted code

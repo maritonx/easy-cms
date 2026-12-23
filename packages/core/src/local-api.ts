@@ -1025,6 +1025,7 @@ export class EasyCMS<C extends Config = Config> {
     const config = this.collection(MEDIA)
     const guard = guardOf(options)
     await this.checkUpload(guard, data, folderOf(MEDIA, data))
+    const input = await this.uploadInput(guard, data)
     const { maxFileSize, mimeTypes, imageSizes } = this.config.upload
     if (file.data.byteLength > maxFileSize) {
       throw new PayloadTooLargeError(`File is larger than ${maxFileSize} bytes`)
@@ -1062,7 +1063,7 @@ export class EasyCMS<C extends Config = Config> {
       const doc = await this.createDocument(
         config,
         {
-          ...data,
+          ...input,
           ...(this.folders.enabled ? { private: isPrivate } : {}),
           filename,
           originalName: file.name.slice(0, 255),
@@ -1128,7 +1129,7 @@ export class EasyCMS<C extends Config = Config> {
       type,
       user: guard.user?.id ?? null,
       expires: Math.floor(Date.now() / 1000) + UPLOAD_TICKET_SECONDS,
-      data,
+      data: await this.uploadInput(guard, data),
     } satisfies UploadTicket)
     return { ticket, upload }
   }
@@ -1147,6 +1148,7 @@ export class EasyCMS<C extends Config = Config> {
       ])
     if (guard.enforce && String(guard.user?.id ?? null) !== String(t.user)) throw deny(guard.user)
     await this.checkUpload(guard, t.data, folderOf(MEDIA, t.data))
+    const input = await this.uploadInput(guard, t.data)
     // Finished already: the file belongs to that document now.
     if ((await this.db.count({ collection: MEDIA, where: { filename: { equals: t.key } } })) > 0)
       throw new ValidationError(MEDIA, [{ field: 'ticket', message: 'was used already' }])
@@ -1191,7 +1193,7 @@ export class EasyCMS<C extends Config = Config> {
       const doc = await this.createDocument(
         this.collection(MEDIA),
         {
-          ...t.data,
+          ...input,
           ...(this.folders.enabled ? { private: t.private } : {}),
           filename: t.key,
           originalName: t.name,
@@ -1209,6 +1211,52 @@ export class EasyCMS<C extends Config = Config> {
       for (const key of [t.key, ...stored]) await storage.delete(key).catch(() => {})
       throw error
     }
+  }
+
+  /**
+   * Refuses a caller who may not upload before their file is read into memory. An access function
+   * that looks at the document's data is left to `upload()`, which has it. @internal
+   */
+  async checkMayUpload(options: AccessOptions = {}): Promise<void> {
+    const guard = guardOf(options)
+    if (!guard.enforce) return
+    await this.checkGrant(guard, { collection: MEDIA }, 'create')
+    let looked = false
+    const look = () => {
+      looked = true
+      return undefined
+    }
+    const data = new Proxy({} as Data, {
+      get: look,
+      has: () => look() !== undefined,
+      ownKeys: () => {
+        look()
+        return []
+      },
+    })
+    const allowed = await Promise.resolve(
+      evaluateAccess(this.collection(MEDIA).access?.create, {
+        user: guard.user,
+        context: guard.context,
+        data,
+      }),
+    ).catch((error: unknown) => {
+      if (looked) return true
+      throw error
+    })
+    if (allowed !== true && !looked) throw deny(guard.user)
+  }
+
+  /**
+   * The caller's values for a new file, without the fields they may not set. The document itself is
+   * created with `overrideAccess`, for the fields the server fills.
+   */
+  private async uploadInput(guard: Guard, data: Data): Promise<Data> {
+    return filterInput(
+      this.collection(MEDIA).fields,
+      data,
+      await this.fieldChecker('create', guard, undefined, data),
+    )
   }
 
   /** Who may upload, and into which folder: `upload()` and direct uploads. */
@@ -1767,8 +1815,16 @@ export class EasyCMS<C extends Config = Config> {
     const user = options.user ?? null
     const enforce = options.overrideAccess === undefined ? user !== null : !options.overrideAccess
     const context = options.context ?? NO_CONTEXT
-    const input = await this.transitionInput(collection, transition, options.input)
     const cms = this as unknown as EasyCMS
+    const guard: Guard = { enforce, user, context }
+    if (enforce) {
+      // The transition's own `access` says who may make it, on documents they may read: another
+      // tenant's stays out of reach. An API key needs `update` too: it only narrows its user.
+      if (!keyAllows(user, { collection }, 'update'))
+        throw new ForbiddenError(`This API key may not update "${collection}"`)
+      await this.checkVisible(config, parsed, guard)
+    }
+    const input = await this.transitionInput(collection, transition, options.input)
     const write = async () => {
       const doc = (await this.findById(collection, parsed, {
         depth: 0,
@@ -1833,12 +1889,38 @@ export class EasyCMS<C extends Config = Config> {
     }
     const { updated, row } = this.db.transaction ? await this.transaction(write) : await write()
     if (transition.effect) await this.runEffect(row, new Date(), user)
-    return updated as Doc<C, S>
+    if (!enforce) return updated as Doc<C, S>
+    // The document as its caller reads it. In its new state it may be out of their sight.
+    const seen = await this.findById(collection, parsed, {
+      user,
+      context,
+      overrideAccess: false,
+      draft: true,
+    }).catch((error: unknown) => {
+      if (error instanceof ForbiddenError || error instanceof UnauthorizedError) return null
+      throw error
+    })
+    return (seen ?? { id: parsed, [field]: transition.to }) as Doc<C, S>
+  }
+
+  /** Throws `NotFoundError` for a document the caller may not read, as for one that isn't there. */
+  private async checkVisible(config: CollectionConfig, id: ID, guard: Guard): Promise<void> {
+    const where = await this.readWhere(config, guard, undefined)
+    const found = await this.db.count({
+      collection: config.slug,
+      where: this.whereFor(
+        config,
+        andWhere(draftWhere(config, readsDrafts(guard, true), where), { id: { equals: id } }),
+        {},
+      ) as Where,
+    })
+    if (found === 0) throw new NotFoundError(config.slug, id)
   }
 
   /**
    * The state history of a document of a collection with `stateMachine`, newest first (up to
-   * `limit`, default 100). Needs the access to read the document.
+   * `limit`, default 100). Needs the access to read the document; who made each transition and
+   * what they typed is for staff.
    */
   async transitionHistory<S extends Slug<C>>(
     collection: S,
@@ -1848,6 +1930,8 @@ export class EasyCMS<C extends Config = Config> {
     const config = this.collection(collection)
     if (!config.stateMachine) throw new QueryError(`"${collection}" has no stateMachine`)
     const { limit, ...access } = options
+    const guard = guardOf(access)
+    const people = !guard.enforce || (guard.user !== null && guard.user.member !== true)
     const doc = await this.findById(collection, id, { ...access, depth: 0, draft: true })
     if (!doc) throw new NotFoundError(collection, id)
     const found = await this.db.find({
@@ -1864,9 +1948,9 @@ export class EasyCMS<C extends Config = Config> {
       transition: String(row.transition),
       from: String(row.from),
       to: String(row.to),
-      user: (row.user as string | null) ?? null,
-      userName: (row.userName as string | null) ?? null,
-      input: typeof row.input === 'string' ? (JSON.parse(row.input) as Data) : null,
+      user: people ? ((row.user as string | null) ?? null) : null,
+      userName: people ? ((row.userName as string | null) ?? null) : null,
+      input: people && typeof row.input === 'string' ? (JSON.parse(row.input) as Data) : null,
       createdAt: String(row.createdAt),
     }))
   }
@@ -2133,7 +2217,14 @@ export class EasyCMS<C extends Config = Config> {
     const normalized =
       'global' in target ? target : { collection: target.collection, id: String(target.id) }
     const user = options.user ? String(options.user.id) : undefined
-    return signPreviewToken(this.config.secret, normalized, Date.now() + seconds * 1000, user)
+    const key = (options.user?.apiKey as { id: ID } | undefined)?.id
+    return signPreviewToken(
+      this.config.secret,
+      normalized,
+      Date.now() + seconds * 1000,
+      user,
+      key === undefined ? undefined : String(key),
+    )
   }
 
   /** What a preview token opens, or `null` when it is invalid or expired. */

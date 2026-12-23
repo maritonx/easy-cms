@@ -26,7 +26,9 @@ Admins see the page, and [roles](./roles) given **Integrations**; users limited 
 
 Values marked `secret` are encrypted in the database (AES-256-GCM, with a key derived from
 `secret`) and never sent back to the admin, which shows them as `••••1234`. Editing a connection
-keeps a secret that isn't typed again.
+keeps a secret that isn't typed again, unless the server it is sent to changes: then it has to be
+typed again, so a stored secret can't be sent to another server. Fields of `type: 'url'` count as such
+an address; `destination: true` marks another field (a host name), `destination: false` unmarks one.
 
 After [rotating the secret](./security#rotating-the-secret), connections are read with
 `previousSecrets` and encrypted again with the new secret when they are used; run

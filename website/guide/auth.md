@@ -208,6 +208,12 @@ email (and IP, when the adapter knows it), login answers `429`. The lock lifts b
 Without the client's IP the count is per email only, so anyone could lock an account for a while:
 see `trustProxy` in [Security](./security).
 
+Two totals, 20 times that limit (100), stop guessing spread over many emails or addresses:
+
+- **One network** over it gets `429` for every email. An IPv6 network (a /64) counts as one client.
+- **One email** over it gets one attempt per network instead of five, so its owner still signs in with
+  the right password.
+
 ## The user in your pages
 
 ```ts

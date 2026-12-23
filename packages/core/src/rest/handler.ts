@@ -1213,7 +1213,9 @@ async function route(
     const [, , id, , token, extra] = segments
     if (!id || !token || extra !== undefined) throw new HttpError('Not found', 404)
     if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
-    const body = await ctx.request.text()
+    // No session: only a request with a connection's token gets its body read.
+    await cms.emailProviders.checkWebhookToken(id, token)
+    const body = new TextDecoder().decode(await readBody(ctx.request, MAX_BODY_BYTES))
     return {
       body: await cms.emailProviders.receive(id, token, { headers: ctx.request.headers, body }),
     }
@@ -1685,6 +1687,8 @@ async function route(
         body: await cms.uploadFromURL(url, data, { ...access, ...parseDepth(ctx.url) }),
       }
     }
+    checkMultipart(ctx.request)
+    await cms.checkMayUpload(access)
     const { file, data } = await readUpload(ctx.request, cms.config.upload.maxFileSize)
     return {
       status: 201,
@@ -2205,7 +2209,9 @@ async function requirePreview(
   if (!matches) throw new UnauthorizedError('Invalid or expired preview token')
   if (opened.user === undefined) return {}
   const id = parseId(opened.user)
-  const issuer = id === undefined ? null : await cms.auth.activeUser(id)
+  // Made with an API key: as that key, and only while it works.
+  const key = opened.key === undefined ? undefined : (parseId(opened.key) ?? opened.key)
+  const issuer = id === undefined ? null : await cms.auth.activeUser(id, key)
   if (!issuer) throw new UnauthorizedError('Invalid or expired preview token')
   const { user, context } = await cms.applyOnRequest(ctx.request.headers, ctx.url, issuer)
   return { overrideAccess: false, user, context }
@@ -2383,18 +2389,20 @@ async function servePrivateFile(
   )
 }
 
+function checkMultipart(request: Request) {
+  const type = request.headers.get('content-type') ?? ''
+  if (!type.toLowerCase().startsWith('multipart/form-data'))
+    throw new HttpError(
+      'Uploads must be multipart/form-data with a "file" field, or JSON with a "url"',
+      415,
+    )
+}
+
 /** Reads `multipart/form-data` with a `file` part; other string parts become document data. */
 async function readUpload(
   request: Request,
   maxFileSize: number,
 ): Promise<{ file: { data: Uint8Array; name: string }; data: Record<string, unknown> }> {
-  const type = request.headers.get('content-type') ?? ''
-  if (!type.toLowerCase().startsWith('multipart/form-data')) {
-    throw new HttpError(
-      'Uploads must be multipart/form-data with a "file" field, or JSON with a "url"',
-      415,
-    )
-  }
   // Leave room for the multipart envelope and the other fields.
   const bytes = await readBody(request, maxFileSize + 64 * 1024).catch((error: unknown) => {
     throw error instanceof HttpError && error.status === 413

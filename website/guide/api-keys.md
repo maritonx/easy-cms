@@ -68,7 +68,7 @@ Each row of the table is a collection or global; each column an action:
 |---|---|---|
 | **Read** | List and read documents, drafts included | Read |
 | **Create** | Create documents; for **Media**, upload files | — |
-| **Update** | Change documents, read their history, restore versions | Change |
+| **Update** | Change documents, read their history, restore versions, run [actions](./actions) and [transitions](./state-machines) | Change |
 | **Delete** | Delete documents | — |
 | **Publish** | Publish, unpublish and schedule (collections with drafts) | The same |
 

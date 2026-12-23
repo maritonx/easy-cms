@@ -8,7 +8,7 @@ import {
   UnauthorizedError,
   ValidationError,
 } from '@easy-cms/core'
-import { codeOfStatus } from '@easy-cms/core/internal'
+import { codeOfStatus, errorText } from '@easy-cms/core/internal'
 import {
   type DocumentNode,
   type ExecutionResult,
@@ -74,10 +74,13 @@ function formatError(error: GraphQLError, cms: EasyCMS): Json {
       extensions: { ...error.extensions, ...(original as GraphQLError | undefined)?.extensions },
     }
   }
-  cms.logger.error(`GraphQL: ${original.message}`, { error: original })
+  cms.logger.error(`GraphQL: ${errorText(original, Number.POSITIVE_INFINITY)}`, { error: original })
   return {
     ...base,
-    message: process.env.NODE_ENV === 'production' ? 'Internal server error' : original.message,
+    message:
+      process.env.NODE_ENV === 'production'
+        ? 'Internal server error'
+        : errorText(original, Number.POSITIVE_INFINITY),
     extensions: { code: 'INTERNAL_SERVER_ERROR' },
   }
 }
