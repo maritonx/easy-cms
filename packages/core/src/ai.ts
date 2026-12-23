@@ -29,6 +29,8 @@ export interface AiProviderRequest {
   readonly json?: Readonly<Record<string, unknown>>
   readonly maxTokens: number
   readonly signal: AbortSignal
+  /** `fetch` for an address an admin typed: kept off the private network (`integrationHosts`). */
+  readonly fetch?: (input: string | URL, init?: RequestInit) => Promise<Response>
 }
 
 export interface AiProviderResult {
@@ -347,7 +349,7 @@ export class Ai {
       user: AuthUser | null
       about?: { collection: string; id: ID } | undefined
       markConnection?: boolean
-      request: Omit<AiProviderRequest, 'signal'>
+      request: Omit<AiProviderRequest, 'signal' | 'fetch'>
     },
   ): Promise<AiResult> {
     const provider = this.ai.providers.find((p) => p.integration === conn.integration)
@@ -415,13 +417,17 @@ export class Ai {
   private async call(
     provider: AiProvider,
     values: Readonly<Record<string, string>>,
-    request: Omit<AiProviderRequest, 'signal'>,
+    request: Omit<AiProviderRequest, 'signal' | 'fetch'>,
     tries: { count: number } = { count: 0 },
   ): Promise<AiProviderResult> {
     for (let attempt = 0; ; attempt++) {
       tries.count = attempt + 1
       try {
-        return await provider.generate(values, { ...request, signal: AbortSignal.timeout(TIMEOUT) })
+        return await provider.generate(values, {
+          ...request,
+          signal: AbortSignal.timeout(TIMEOUT),
+          fetch: this.cms.outgoing.fetch,
+        })
       } catch (error) {
         const status = error instanceof AiProviderError ? error.status : undefined
         const busy = status === 429 || (status !== undefined && status >= 500)

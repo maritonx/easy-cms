@@ -33,6 +33,8 @@ export interface OidcOptions {
    * else from the userinfo endpoint. Default `groups`; `false` for a provider that sends none.
    */
   readonly groupsClaim?: string | false
+  /** `fetch` for the calls to the provider, e.g. through a proxy. Default: the global one. */
+  readonly fetch?: (url: string, init: RequestInit) => Promise<Response>
 }
 
 const str = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
@@ -59,6 +61,8 @@ function groupsIn(
     return { groupsTruncated: true }
   const value = Object.hasOwn(claims, claim) ? claims[claim] : undefined
   if (Array.isArray(value)) return { groups: value.filter((g) => typeof g === 'string') }
+  // Zitadel sends its roles as an object: `{ editor: { … } }`.
+  if (typeof value === 'object' && value !== null) return { groups: Object.keys(value) }
   // Some providers send one group as text.
   return typeof value === 'string' ? { groups: value === '' ? [] : [value] } : {}
 }
@@ -81,7 +85,18 @@ export function oidc(options: OidcOptions): AuthProvider {
   const clientAuth = options.clientSecret
     ? oauth.ClientSecretPost(options.clientSecret)
     : oauth.None()
-  const insecure = local(options.issuer) ? { [oauth.allowInsecureRequests]: true } : {}
+  const via = options.fetch
+  const http = {
+    ...(local(options.issuer) ? { [oauth.allowInsecureRequests]: true } : {}),
+    ...(via
+      ? {
+          [oauth.customFetch]: (url: string, init: { body?: unknown }) =>
+            via(url, init as RequestInit),
+        }
+      : {}),
+  }
+  // The provider's signing keys, kept between sign-ins; read again when one is missing.
+  const jwks: oauth.JWKSCacheInput = {}
   const scopes = options.scopes ?? ['openid', 'email', 'profile']
   const toProfile = options.profile ?? defaultProfile
   const groupsClaim = options.groupsClaim ?? 'groups'
@@ -90,7 +105,7 @@ export function oidc(options: OidcOptions): AuthProvider {
   let server: Promise<oauth.AuthorizationServer> | undefined
   const discover = () => {
     server ??= oauth
-      .discoveryRequest(issuer, { algorithm: 'oidc', ...insecure })
+      .discoveryRequest(issuer, { algorithm: 'oidc', ...http })
       .then((response) => oauth.processDiscoveryResponse(issuer, response))
       .catch((error: unknown) => {
         server = undefined
@@ -134,11 +149,16 @@ export function oidc(options: OidcOptions): AuthProvider {
         params,
         request.redirectUri,
         request.codeVerifier,
-        insecure,
+        http,
       )
       const result = await oauth.processAuthorizationCodeResponse(as, client, response, {
         expectedNonce: request.nonce,
         requireIdToken: true,
+      })
+      // Its claims are checked above; its signature, against the provider's own keys, here.
+      await oauth.validateApplicationLevelSignature(as, response, {
+        ...http,
+        [oauth.jwksCache]: jwks,
       })
       let claims: Claims = oauth.getValidatedIdTokenClaims(result) ?? {}
       const userInfo = async (): Promise<Claims> =>
@@ -146,7 +166,7 @@ export function oidc(options: OidcOptions): AuthProvider {
           as,
           client,
           String(claims.sub),
-          await oauth.userInfoRequest(as, client, result.access_token, insecure),
+          await oauth.userInfoRequest(as, client, result.access_token, http),
         )
       // Some providers keep the email out of the ID token: ask the userinfo endpoint.
       if (!str(claims.email) && as.userinfo_endpoint) {

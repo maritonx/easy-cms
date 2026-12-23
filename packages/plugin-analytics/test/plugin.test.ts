@@ -153,6 +153,34 @@ describe('analyticsPlugin', () => {
     }
   })
 
+  it('keeps one visitor from filling the records', async () => {
+    const { cms } = await setup()
+    const handle = createRestHandler(cms, { getClientIp: () => '198.51.100.7' })
+    const send = async () =>
+      (
+        await handle(
+          new Request('http://site.test/api/cms/analytics/consent', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              id: 'abcd-1234',
+              analytics: true,
+              marketing: false,
+              version: 'v1',
+            }),
+          }),
+        )
+      ).status
+    try {
+      const seen: number[] = []
+      for (let i = 0; i < 31; i++) seen.push(await send())
+      expect(seen.slice(0, 30)).not.toContain(429)
+      expect(seen[30]).toBe(429)
+    } finally {
+      await cms.destroy()
+    }
+  })
+
   it('keeps the records out of reach of visitors and editors', async () => {
     const { cms } = await setup()
     try {

@@ -43,6 +43,9 @@ plugin เพิ่ม collection `ai-usage` (บันทึกการใช�
 ถ้ามี key ใน environment ผู้ให้บริการนั้นจะมีการเชื่อมต่อ "Environment" ที่ใช้ model เริ่มต้น การ์ดของแต่ละการเชื่อมต่อแสดง
 จำนวนคำขอและ token ของเดือนนี้
 
+ถ้า server อยู่ในเครื่องหรือเครือข่ายภายใน เช่น Ollama ที่ `http://localhost:11434/v1` ให้ใส่ host ใน config:
+`integrationHosts: ['localhost']` ([ที่อยู่ในเครือข่ายภายใน](./integrations#private-addresses))
+
 ## ฟีเจอร์ {#features}
 
 ฟีเจอร์ที่ใช้ AI แสดงในกล่อง **ฟีเจอร์ AI** ด้านบนของหมวด AI แต่ละฟีเจอร์ปิดได้ หรือใช้การเชื่อมต่ออื่นแทน

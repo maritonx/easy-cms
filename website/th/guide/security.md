@@ -71,6 +71,9 @@ Easy CMS ป้องกันอะไรให้บ้าง อะไรย�
 - **ให้บทบาทเท่าที่จำเป็น**: ผู้แก้เนื้อหาใช้ `editor` ไม่ใช่ `admin` มีแต่ admin ที่จัดการผู้ใช้ได้
 - **ติดตั้งเฉพาะ plugin ที่เชื่อถือได้** plugin ทำงานบน server ของคุณ และ admin component
   ของมันทำงานด้วยสิทธิ์ของผู้ที่ login อยู่
+- **แยก script ของเว็บอื่นออกจากหน้า admin** แท็กในหน้าเว็บสาธารณะ (Tag Manager, โฆษณา, แชต) ทำงานด้วยสิทธิ์ของ origin นั้น
+  ถ้าหน้า admin อยู่ที่อยู่เดียวกัน แท็กที่ถูกแก้ให้เป็นอันตรายจะทำงานแทนผู้ที่ login อยู่ได้ จึงควรให้หน้า admin อยู่บน host ของตัวเอง เช่น
+  `cms.example.com`
 - **review migration** ก่อน deploy และอัปเดต dependency สม่ำเสมอ
 - **สำรองข้อมูล** ทั้งฐานข้อมูลและไฟล์อัปโหลด ดู [Backup](./backups)
 
@@ -145,6 +148,8 @@ export default defineConfig({
 - [ ] เว็บให้บริการผ่าน HTTPS เท่านั้น โดย proxy หรือ host redirect HTTP ไป HTTPS
 - [ ] กฎ `read` ของทุก collection เป็นไปตามที่ตั้งใจ ลองทดสอบตอนไม่ได้ login
 - [ ] `cors` และ `auth.trustedOrigins` มีเฉพาะ origin ของคุณเอง
+- [ ] การเชื่อมต่อไป[ฐานข้อมูล](./databases#connections)และ server [อีเมล](./email)เข้ารหัส และ
+  [`integrationHosts`](./integrations#private-addresses) มีเฉพาะ host ภายในที่ Integrations เรียกได้
 - [ ] ถ้าอยู่หลัง proxy ที่คุณควบคุม ให้เปิด trust proxy (`trustProxy` สำหรับ Nuxt และ Next.js,
   `--trust-proxy` สำหรับ standalone) เพื่อให้การจำกัด login เห็น IP จริงของผู้ใช้ ระบบใช้ที่อยู่ตัวสุดท้ายของ
   `X-Forwarded-For` และการตรวจ origin ของ CSRF จะใช้ `X-Forwarded-Host` ด้วย ถ้าไม่เปิด trust proxy

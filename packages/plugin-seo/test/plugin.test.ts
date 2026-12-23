@@ -10,7 +10,7 @@ import {
   silentLogger,
 } from '@easy-cms/core'
 import { sqlite } from '@easy-cms/db-sqlite'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { seoPlugin } from '../src/index.js'
 
 const SECRET = 'x'.repeat(32)
@@ -273,6 +273,33 @@ describe('sitemap', () => {
         ...extra,
       },
     )
+
+  it('reads the pages once for visitors who ask together, and again after a change', async () => {
+    const { llmsTxt, sitemap } = await import('../src/index.js')
+    const cms = await open(site())
+    const find = vi.spyOn(cms, 'find')
+    const reads = () => find.mock.calls.length
+    try {
+      const one = await cms.create('posts', { title: 'One', status: 'published' })
+      const [first, second] = await Promise.all([sitemap(cms), sitemap(cms)])
+      expect(second).toEqual(first)
+      await sitemap(cms)
+      expect(reads()).toBe(1)
+      // Another list, and another address of the site.
+      await llmsTxt(cms)
+      await sitemap(cms, { siteURL: 'https://other.test' })
+      expect(reads()).toBe(3)
+
+      const two = await cms.create('posts', { title: 'Two', status: 'published' })
+      expect((await sitemap(cms)).map((e) => e.url)).toContain('https://blog.test/th/posts/two')
+      await cms.update('posts', two.id, { status: 'draft' })
+      expect((await sitemap(cms)).map((e) => e.url)).not.toContain('https://blog.test/th/posts/two')
+      await cms.delete('posts', one.id)
+      expect((await sitemap(cms)).map((e) => e.url)).toEqual(['https://blog.test/th'])
+    } finally {
+      await cms.destroy()
+    }
+  })
 
   it('lists published pages visitors can see, with every locale', async () => {
     const { sitemap, sitemapXml } = await import('../src/index.js')

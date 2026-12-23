@@ -1562,6 +1562,13 @@ export interface Config {
    */
   readonly integrations?: readonly IntegrationConfig[]
   /**
+   * Hosts on the private network that addresses typed in Integrations may use, e.g.
+   * `['localhost']` for Ollama or `['*.corp.example']`: with a list (also an empty one), others
+   * are refused, so the page can't be used to reach services behind the server. Default: not
+   * set, any address works for admins, with a warning in production.
+   */
+  readonly integrationHosts?: readonly string[]
+  /**
    * AI providers and limits (#357), set by `@easy-cms/plugin-ai`: `cms.ai` answers the admin's AI
    * features with them. See `AiConfig`.
    */

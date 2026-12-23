@@ -42,6 +42,7 @@ import type { EasyCMS } from '../local-api.js'
 import { isJsonLogger } from '../logger.js'
 import { EXTENSIONS, PRIVATE_KEY, withCharset } from '../media.js'
 import { randomUUID } from '../runtime/crypto.js'
+import { isPrivateAddress } from '../runtime/node/outgoing.js'
 import { routeOf } from '../telemetry.js'
 import { adminDashboardData } from './admin-dashboard.js'
 import {
@@ -351,6 +352,8 @@ async function respondNow(
       headers,
       trustProxy: options.trustProxy === true,
     }
+
+    if (!options.trustProxy) warnProxy(cms, request, options.getClientIp?.(request))
 
     // Requests per client (`rateLimit`); a cron running jobs isn't counted.
     const isJobsRun = !root && segments[0] === 'jobs' && segments[1] === 'run'
@@ -1285,7 +1288,7 @@ async function route(
     }
     if (part === 'lookup' && cid !== undefined && action === undefined) {
       if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
-      return { body: await integrations.lookup(id, cid, await readJson(ctx.request)) }
+      return { body: await integrations.lookup(id, cid, await readJson(ctx.request), user) }
     }
     if (part === 'pending' && cid !== undefined && action === undefined) {
       const pid = parseId(cid)
@@ -2249,6 +2252,21 @@ export function readCookie(request: Request, name: string): string | undefined {
  * Vercel…) the request URL can name an internal host, while `x-forwarded-host` or `host` keep the
  * public one; a browser can't set either on a cross-site form or a simple request.
  */
+/**
+ * Behind a proxy nobody declared, every visitor has the proxy's address: one person's failed
+ * sign-ins would lock out everybody. Said once, in production.
+ */
+const warnedProxy = new WeakSet<object>()
+function warnProxy(cms: EasyCMS, request: Request, ip: string | undefined) {
+  if (warnedProxy.has(cms) || !ip || process.env.NODE_ENV !== 'production') return
+  if (!request.headers.has('x-forwarded-for') || !isPrivateAddress(ip)) return
+  if (process.env.VERCEL || process.env.NETLIFY) return
+  warnedProxy.add(cms)
+  cms.logger.warn(
+    `Requests come through a proxy (${ip}) that isn't trusted, so all visitors count as one client for sign-in limits and the audit log. If the proxy is yours, turn on trustProxy (--trust-proxy or EASY_CMS_TRUST_PROXY=true with easy-cms serve).`,
+  )
+}
+
 function sameHost(origin: string, request: Request, trustProxy: boolean): boolean {
   let host: string
   try {

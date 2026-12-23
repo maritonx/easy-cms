@@ -97,7 +97,8 @@ SQLite และ Postgres, S3 storage, อีเมล SMTP และ `sharp` �
 | ข้อมูล | `/app/data` เป็น volume: ชี้ SQLite (`file:./data/cms.db`) และไฟล์ upload บนดิสก์ (`upload: { dir: './data/uploads' }`) มาที่นี่ |
 | Port | `4000` (`PORT`) |
 | User | `node` ไม่ใช่ root |
-| ตอนเริ่ม | `easy-cms migrate` แล้ว `easy-cms serve --trust-proxy` ตั้ง `EASY_CMS_MIGRATE=false` เพื่อข้าม migration |
+| ตอนเริ่ม | `easy-cms migrate` แล้ว `easy-cms serve` ตั้ง `EASY_CMS_MIGRATE=false` เพื่อข้าม migration |
+| Proxy | เชื่อ proxy เพราะตั้งใจให้รันอยู่หลัง proxy ของคุณ ตั้ง `EASY_CMS_TRUST_PROXY=false` ถ้า client เข้าถึง container โดยตรง |
 | Health check | `/readyz`: ฐานข้อมูลตอบและไม่มี migration ค้าง |
 
 แพ็กเกจอื่นที่ config import เช่น plugin ให้ติดตั้งด้วย `npm install` ใน Dockerfile ของคุณ:
@@ -180,7 +181,7 @@ volumes:
 
 config อ่านฐานข้อมูลจาก `DATABASE_URL` เช่น `postgres({ url: process.env.DATABASE_URL })` หรือ
 `sqlite({ url: process.env.DATABASE_URL })` ถ้าใช้ SQLite ให้รัน container เดียว เพราะไฟล์ SQLite มี server ได้ตัวเดียว
-ถ้าใช้ image แบบ standalone ให้ map `"4000:4000"` และ mount volume `data` ที่ `/app/data`
+ถ้าใช้ image แบบ standalone ให้ map `"127.0.0.1:4000:4000"` และ mount volume `data` ที่ `/app/data`
 
 ใส่ secret ในไฟล์ `.env` ข้าง `compose.yaml` (ไม่ใส่ใน image) แล้ว start:
 
@@ -206,7 +207,8 @@ docker compose up -d --build
 
 วาง reverse proxy ไว้ข้างหน้าสำหรับ HTTPS เช่น Caddy, Traefik, nginx หรือของแพลตฟอร์ม proxy จะตั้ง
 `X-Forwarded-For` ให้ จึงต้องเชื่อมัน: `--trust-proxy` (standalone ซึ่งอยู่ใน image ข้างบนแล้ว) หรือ
-`trustProxy: true` (route handler ของ Next.js, module ของ Nuxt) จากนั้นตั้ง `serverURL` เป็นที่อยู่สาธารณะ
+`trustProxy: true` (route handler ของ Next.js, module ของ Nuxt) เปิด port ให้เฉพาะ proxy เช่น `127.0.0.1:4000:4000`
+หรือผ่าน Docker network เพราะ client ที่เข้าถึง container โดยตรงอ้าง IP ใดก็ได้ใน `X-Forwarded-For` จากนั้นตั้ง `serverURL` เป็นที่อยู่สาธารณะ
 proxy ควร redirect HTTP ไป HTTPS ด้วย ตัวอย่างการตั้งค่า Caddy อยู่ใน [VPS](./vps#https-with-caddy)
 
 ## สำรองข้อมูล {#backups}

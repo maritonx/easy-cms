@@ -339,7 +339,8 @@ oidc({
 })
 ```
 
-`groupsClaim` is the name of a claim at the top of the token, not a path into one. **Test sign-in** in
+`groupsClaim` is the name of a claim at the top of the token, not a path into one. A claim that is an object
+(Zitadel's roles) gives its keys. **Test sign-in** in
 Settings → Integrations says how many groups came.
 
 The `id` can't be one of the sign-in actions under `/auth/` (`login`, `logout`, `me`, `init`,

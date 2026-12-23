@@ -65,12 +65,19 @@ SQL on its tables may.
 |---|---|---|
 | `max` | `10` | Connections in the pool, per instance |
 | `writeConnections` | `0` | Connections kept for saves, on top of `max` (see below) |
+| `ssl` | from the URL | TLS to the server (see below) |
 | `prepare` | `true` | Prepared statements. Turn off behind a pooler that can't keep them |
 | `customPlans` | `true` | Plans each query for its own values. Not behind PgBouncer (see below) |
 | `statementTimeoutMs` | — | Cancels a statement that runs longer. Not behind PgBouncer (see below) |
 | `idleTimeoutMs` | — | Closes connections left idle this long |
 | `connectTimeoutMs` | `30000` | Gives up opening a connection after this long |
 | `applicationName` | `easy-cms` | Shown in `pg_stat_activity` (`easy-cms-write` for `writeConnections`). `PGAPPNAME` also works |
+
+**Encryption.** Over a network you don't control, add `?sslmode=verify-full` to the URL: the
+connection is encrypted and the server's certificate checked. `sslmode=require` encrypts without
+checking it. When your provider signs with its own CA, pass the certificate:
+`ssl: { ca: readFileSync('./provider-ca.pem', 'utf8') }`. In production the server log warns when
+the database is on another network and either is missing; `ssl: false` says that is on purpose.
 
 Options in the URL (`?prepare=false`) and the `PG*` environment variables still apply when
 the option isn't set. `statementTimeoutMs` has no default because migrations and backups can

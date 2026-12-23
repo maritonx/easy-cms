@@ -22,6 +22,8 @@ export default defineConfig({
   previousSecrets: (process.env.EASY_CMS_PREVIOUS_SECRETS ?? '').split(',').filter(Boolean),
   // Requests per minute: 300 per visitor's IP, 1200 per signed-in user and per API key.
   rateLimit: {},
+  // Private network hosts Integrations may call, e.g. ['localhost'] for Ollama.
+  integrationHosts: [],
 ${adapter}
   admin: { locale: 'en' },${
     options.standalone

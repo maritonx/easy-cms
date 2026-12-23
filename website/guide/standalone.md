@@ -72,7 +72,7 @@ easy-cms serve [--port <n>] [--host <host>] [--watch] [--trust-proxy]
 | `--port` | `PORT`, then `4000` | |
 | `--host` | `HOST`, then all interfaces | |
 | `--watch` | off | Reload on changes (development) |
-| `--trust-proxy` | off | Use `X-Forwarded-For` (login rate limiting) and `X-Forwarded-Proto` (secure cookies) from your reverse proxy |
+| `--trust-proxy` | off | Use `X-Forwarded-For` (login rate limiting) and `X-Forwarded-Proto` (secure cookies) from your reverse proxy. Or `EASY_CMS_TRUST_PROXY=true` |
 
 `easy-cms serve` reads `.env` from the project root, like every CLI command.
 

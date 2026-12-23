@@ -59,6 +59,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `realtime` | `RealtimeConfig` | ดูคู่มือ | ตัวเลือกของ collection ที่มี `realtime: true`: `{ retentionHours: 24, pollMs: 1000, heartbeatMs: 25000, maxPerUser: 10, maxConnections: 1000 }` [Realtime](/th/guide/realtime#options) |
 | `logs` | `LogsConfig` | บรรทัดที่อ่านง่าย | `{ format: 'json' }` เขียน JSON บรรทัดละหนึ่ง object พร้อม request id ดู [logs](#logs) |
 | `integrations` | `IntegrationConfig[]` | `[]` | ผู้ให้บริการภายนอกที่ผู้ดูแลเชื่อมบัญชีได้ในหน้าการเชื่อมต่อ ส่วนใหญ่เพิ่มโดย plugin [การเชื่อมต่อ](/th/guide/integrations) |
+| `integrationHosts` | `string[]` | — | host ในเครือข่ายภายในที่ใช้เป็นที่อยู่ในหน้าการเชื่อมต่อได้ เช่น `['localhost']` ถ้าตั้งไว้ แม้เป็น `[]` ที่อยู่ภายในอื่นจะถูกปฏิเสธ โปรเจกต์ใหม่ตั้งเป็น `[]` [ที่อยู่ในเครือข่ายภายใน](/th/guide/integrations#private-addresses) |
 | `ai` | `AiConfig` | — | ผู้ให้บริการ AI และ limit สำหรับ `cms.ai` ตั้งโดย `@easy-cms/plugin-ai` [AI](/th/guide/ai) |
 | `aiFeatures` | `AiFeatureConfig[]` | `[]` | ฟีเจอร์ที่ใช้ AI (`{ id, label, description?, default? }`) ผู้ดูแลปิดหรือเลือกการเชื่อมต่อให้แต่ละฟีเจอร์ได้ [AI](/th/guide/ai#features) |
 | `plugins` | `Plugin[]` | `[]` | `(config) => config` ทำงานตามลำดับก่อนตรวจ config `definePlugin(fn, { name, version, apiVersion? })` ตั้งชื่อให้แสดงบนแดชบอร์ด ส่วน `apiVersion` (`PLUGIN_API_VERSION`) หยุดการเริ่มทำงานถ้า plugin เขียนไว้สำหรับ plugin API เวอร์ชันอื่น [Plugins](/th/guide/plugins) |

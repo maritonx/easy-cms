@@ -8,6 +8,7 @@ import {
   NotFoundError,
   QueryError,
   type RequestContext,
+  TooManyRequestsError,
   ValidationError,
   type Where,
 } from '@easy-cms/core'
@@ -86,6 +87,8 @@ export interface Shop {
   readonly onOrder: (event: OrderEvent, order: OrderDoc, cms: EasyCMS) => Promise<void>
   /** Required fields of an address. */
   readonly addressRequired: readonly string[]
+  /** Orders one customer may have waiting for a manual payment; `false` for any number. */
+  readonly maxUnpaidOrders: number | false
 }
 
 export type OrderEvent = 'created' | 'paid' | 'fulfilled' | 'cancelled' | 'refunded'
@@ -601,6 +604,7 @@ export class Orders {
         })),
       )
     if (view.total < 0) throw invalid(ORDERS, 'total', 'can’t be below 0')
+    if (adapter.manual) await this.checkUnpaid(who, email)
 
     // Titles and SKUs as they are now: the order keeps them even if the product changes.
     const read = { overrideAccess: false, user: who.user, context: who.context, depth: 0 } as const
@@ -663,6 +667,27 @@ export class Orders {
       ...started.client,
     }
     return { transaction: tx.id as ID, payment: client, order: orderRef(order) }
+  }
+
+  /** An order waiting for its money holds stock and sends an email: only so many per customer. */
+  private async checkUnpaid(who: Who, email: string): Promise<void> {
+    const max = this.shop.maxUnpaidOrders
+    if (max === false || (who.user && who.user.member !== true)) return
+    const waiting = await this.cms.count(ORDERS, {
+      where: {
+        and: [
+          { status: { equals: 'pending' } },
+          who.user
+            ? { customer: { equals: who.user.id } }
+            : { and: [{ email: { equals: email } }, { customer: { exists: false } }] },
+        ],
+      },
+      context: who.context,
+    })
+    if (waiting >= max)
+      throw new TooManyRequestsError(
+        `${max} orders are waiting for payment already: pay for one, or ask the shop to cancel it`,
+      )
   }
 
   private async address(who: Who, input: { shippingAddress?: unknown; address?: unknown }) {

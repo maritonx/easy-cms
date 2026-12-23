@@ -31,7 +31,7 @@ import {
   type PreviewProps,
 } from './shared.js'
 import { sitemapXml } from './sitemap.js'
-import { absolute, type LlmsOptions, SEO_SOURCE, type SeoSource } from './source.js'
+import { absolute, type LlmsOptions, PageCache, SEO_SOURCE, type SeoSource } from './source.js'
 
 type MaybePromise<T> = T | Promise<T>
 
@@ -335,6 +335,8 @@ export function seoPlugin<const C extends string = never, const G extends string
       }
       indexNow.submit(await urlsOf(doc, { collection: slug }, cms), cms.logger)
     }
+    // The sitemap and llms.txt, read again after a change.
+    const cache = new PageCache()
     const indexNowDelete: AfterDeleteHook = async ({ doc, cms, slug }) => {
       if (indexNow && live(doc))
         indexNow.submit(await urlsOf(doc, { collection: slug }, cms), cms.logger)
@@ -494,6 +496,7 @@ export function seoPlugin<const C extends string = never, const G extends string
       generateURL: generators.url as SeoSource['generateURL'],
       llms: options.llms || {},
       markdown: options.markdown ?? {},
+      cache,
     }
     const xmlResponse = (body: string) =>
       new Response(body, {
@@ -605,6 +608,20 @@ export function seoPlugin<const C extends string = never, const G extends string
         modules: [...new Set([...(config.admin?.modules ?? []), ADMIN_MODULE])],
       },
       endpoints: [...(config.endpoints ?? []), endpoint, ...siteEndpoints],
+      // A listener, not a hook: with `outbox: true` a hook would add a row to every save.
+      listeners: [
+        ...(config.listeners ?? []),
+        {
+          events: '*',
+          handler: ({ about }) => {
+            if (
+              (about?.collection && collections.includes(about.collection)) ||
+              (about?.global && globals.includes(about.global))
+            )
+              cache.clear()
+          },
+        },
+      ],
       // Used only with an AI plugin (`ai` in the config): "Write with AI" on the SEO fields.
       aiFeatures: [
         ...(config.aiFeatures ?? []),
