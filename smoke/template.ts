@@ -6,6 +6,7 @@ import { type ChildProcess, spawn } from 'node:child_process'
 import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { registryRoot, reportFailures, run, windows } from './registry.ts'
+import { signIn } from './sign-in.ts'
 
 /** What each template checked here shows: its brand, and dashboard stats that have documents. */
 const EXPECTED: Record<string, { brand: string; stats: string[] }> = {
@@ -70,16 +71,7 @@ try {
   if (!shell.includes(expected.brand)) throw new Error(`no "${expected.brand}" in the admin's page`)
   console.log(`✓ the admin is ${expected.brand}`)
 
-  const login = await fetch(`${origin}/api/cms/auth/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', origin },
-    body: JSON.stringify({ email: 'admin@example.com', password: env.EASY_CMS_ADMIN_PASSWORD }),
-  })
-  if (!login.ok) throw new Error(`signing in as admin@example.com: ${login.status}`)
-  const cookie = login.headers
-    .getSetCookie()
-    .map((c) => c.split(';')[0])
-    .join('; ')
+  const { cookie } = await signIn(origin, 'admin@example.com', env.EASY_CMS_ADMIN_PASSWORD)
   const dashboard = await fetch(`${origin}/api/cms/admin/ui/dashboard`, { headers: { cookie } })
   const widgets = (await dashboard.json()) as Record<string, { value?: number }>
   for (const id of expected.stats) {

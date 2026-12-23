@@ -18,6 +18,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { checkApi } from './api.ts'
 import { registryRoot, reportFailures, run as runIn, windows } from './registry.ts'
+import { signIn } from './sign-in.ts'
 
 const PM = process.argv[2] as 'npm' | 'pnpm' | 'yarn' | 'bun'
 const REGISTRY = process.argv[3] ?? 'http://localhost:4873'
@@ -345,16 +346,11 @@ async function checkRealtime(origin: string) {
     if (!pattern.test(text)) throw new Error(`no ${pattern} in the stream:\n${text}`)
   }
   await until(/event: ready/)
-  const login = await fetch(`${api}/auth/login`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', origin },
-    body: JSON.stringify({ email: 'admin@smoke.test', password: env.EASY_CMS_ADMIN_PASSWORD }),
-  })
-  const { csrfToken } = (await login.json()) as { csrfToken: string }
-  const cookie = login.headers
-    .getSetCookie()
-    .map((c) => c.split(';')[0])
-    .join('; ')
+  const { csrfToken, cookie } = await signIn(
+    origin,
+    'admin@smoke.test',
+    String(env.EASY_CMS_ADMIN_PASSWORD),
+  )
   const created = await fetch(`${api}/posts`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin, cookie, 'x-csrf-token': csrfToken },
