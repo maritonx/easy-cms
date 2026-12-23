@@ -84,10 +84,8 @@ describe('errors of another copy of core', () => {
       expect(theirs.constructor, name).not.toBe(ours)
       expect(theirs instanceof ours, name).toBe(true)
     }
-    const { NotApplicableError, TotpRequiredError, ConfirmRequiredError, StreamLimitError } = others as Record<
-      string,
-      { theirs: Error }
-    >
+    const { NotApplicableError, TotpRequiredError, ConfirmRequiredError, StreamLimitError } =
+      others as Record<string, { theirs: Error }>
     expect(NotApplicableError?.theirs).toBeInstanceOf(errors.ActionError)
     expect(TotpRequiredError?.theirs).toBeInstanceOf(errors.UnauthorizedError)
     expect(ConfirmRequiredError?.theirs).toBeInstanceOf(errors.ForbiddenError)
