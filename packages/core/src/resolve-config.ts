@@ -249,9 +249,10 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
 
 /**
  * A container's fields as the admin shows them: `ui` and `join` fields included (see
- * `withoutUiFields`).
+ * `withoutUiFields`). `Symbol.for`: a server can have several copies of core (Next.js bundles one for
+ * pages and one for route handlers), and one reads the config another resolved.
  */
-export const ADMIN_FIELDS = Symbol('easy-cms.adminFields')
+export const ADMIN_FIELDS = Symbol.for('easy-cms.adminFields')
 
 type WithAdminFields = { [ADMIN_FIELDS]?: readonly Field[] }
 
