@@ -1,5 +1,14 @@
 # @easy-cms/drizzle
 
+## 1.69.0
+
+### Patch Changes
+
+- b56c861: A sign-in, or a link from an email, no longer answers 500 when another request from the same network succeeds at the same moment. Creating a document that another request deletes right away now returns it as it was saved, instead of `null`.
+- Updated dependencies [677416a]
+- Updated dependencies [a5e039c]
+  - @easy-cms/core@1.69.0
+
 ## 1.68.0
 
 ### Patch Changes

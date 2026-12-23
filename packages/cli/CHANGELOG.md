@@ -1,5 +1,37 @@
 # easy-cms
 
+## 1.69.0
+
+### Minor Changes
+
+- 677416a: Accounts are harder to take over:
+  
+  - **Sessions of staff end after 24 hours without use** (`auth.idleTimeout`, `false` to turn it off). Account lists where you are signed in, to end one session or all others.
+  - **A setup code is always asked for the first admin in production**: without `EASY_CMS_SETUP_CODE` the server makes one and writes it to its log. `auth.setupCode: false` asks for none. Sites with an admin aren't affected.
+  - **`auth.breachedPasswords`** refuses new passwords known from data breaches. Only 5 characters of the password's hash leave the server.
+  - **Linking or unlinking a provider, setting a first password and ending sessions** need a sign-in of the last 10 minutes, or `POST /auth/confirm`; the API answers `403` with `CONFIRM_REQUIRED`. Changing your own password or email needs the authenticator app's code too (`currentCode`), counts as a login attempt when it is wrong, and the owner gets an email.
+  - `auth.totp.requiredRoles` counts roles in a tenant, and providers can say whether they ask for a second factor (`mfa`). The dashboard names admins who sign in with a password alone.
+  - New projects ask admins for an authenticator app in production, refuse breached passwords and keep an audit log.
+  - Deactivating a user ends their sessions for good, and unlinking a provider ends those started with it.
+  
+  **Create a migration** (`easy-cms migrate:create session-activity`): it adds three columns to `sessions`.
+- a5e039c: Safer connections (#170):
+  
+  - `integrationHosts` lists the private network hosts that addresses typed on the Integrations page may use, e.g. `['localhost']` for Ollama. New projects start with `[]`; without the option they keep working, with a warning in production, and only admins may enter them. `cms.outgoing.fetch` checks addresses in your own integrations.
+  - Sign-in with OpenID Connect checks the ID token's signature, and reads groups from a claim that is an object.
+  - `smtp()` needs STARTTLS for a server elsewhere on any port, not only 587. **If your server has no TLS, set `requireTLS: false`.**
+  - `postgres({ ssl })`, and a warning in production when the database is on another network without encryption or a checked certificate.
+  - A warning when requests come through a proxy that isn't trusted. `EASY_CMS_TRUST_PROXY` does what `--trust-proxy` does; `false` turns it off in the Docker image.
+  - The shop limits guests' checkouts per IP and orders waiting for a manual payment per customer (`checkout.rateLimit`, `checkout.maxUnpaidOrders`); consent records are limited per IP.
+  - The sitemap and `llms.txt` are kept for a minute, and read again after a change.
+
+### Patch Changes
+
+- Updated dependencies [677416a]
+- Updated dependencies [a5e039c]
+  - @easy-cms/core@1.69.0
+  - @easy-cms/admin@1.69.0
+
 ## 1.68.0
 
 ### Patch Changes

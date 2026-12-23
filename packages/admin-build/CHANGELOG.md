@@ -1,5 +1,9 @@
 # @easy-cms/admin-build
 
+## 1.69.0
+
+No changes in this release.
+
 ## 1.68.0
 
 No changes in this release.
