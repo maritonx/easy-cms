@@ -18,7 +18,8 @@ import {
 import { AuditLog, auditContext } from './audit.js'
 import { Auth, asMember } from './auth/auth.js'
 import { COMMON_PASSWORDS } from './auth/common-passwords.js'
-import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from './auth/password.js'
+import { hashPassword, MIN_PASSWORD_LENGTH } from './auth/password.js'
+import { requireRecent } from './auth/recent.js'
 import { SignInProviders } from './auth/sign-in-providers.js'
 import { secretsOf, signedWith, signPreviewToken, verifyPreviewToken } from './auth/tokens.js'
 import { backupUnavailable, runDueBackups } from './backups.js'
@@ -449,14 +450,16 @@ export async function createEasyCMS<const C extends Config>(
     await cms.auth.totp
       .applyPolicy()
       .catch((error) => logger.error(`Authenticator app policy: ${errorText(error)}`, { error }))
-  // Until the first admin exists, whoever opens the admin first becomes it.
+  // Until the first admin exists, whoever has the setup code becomes it.
   if (
     process.env.NODE_ENV === 'production' &&
     !resolved.auth.setupCode &&
     (await cms.auth.hasUsers().catch(() => true)) === false
   )
     logger.warn(
-      'No admin exists yet and no setup code is set: whoever opens the admin first becomes the admin. Set EASY_CMS_SETUP_CODE, or create the admin with `easy-cms admin:create`.',
+      resolved.auth.setupCode === false
+        ? 'No admin exists yet and `auth.setupCode` is false: whoever opens the admin first becomes the admin.'
+        : `No admin exists yet. To create the first one, open the admin and enter this setup code: ${cms.auth.setupCode()} (or choose your own with EASY_CMS_SETUP_CODE, or run \`easy-cms admin:create\`).`,
     )
   return cms
 }
@@ -2361,7 +2364,11 @@ export class EasyCMS<C extends Config = Config> {
     }
 
     const { input, password } = splitPassword(config, raw)
-    if (config.slug === USERS) await this.checkOwnCredentials(guard, existing, raw, password)
+    const own =
+      config.slug === USERS
+        ? await this.checkOwnCredentials(guard, existing, raw, password)
+        : undefined
+    if (password !== undefined) await this.auth.checkBreached(password)
     const filtered = await filterInput(
       config.fields,
       input,
@@ -2522,8 +2529,12 @@ export class EasyCMS<C extends Config = Config> {
     if (!live) await this.saveVersion(config, collectionParent(collection), parsed, doc, guard)
     // A new password signs the user out everywhere.
     if (password !== undefined) await this.auth.revokeSessions(parsed)
-    else if (config.slug === USERS && doc.role !== existing.role)
-      await this.auth.totp.roleChanged(parsed, doc.role)
+    else if (config.slug === USERS && doc.active === false && existing.active !== false)
+      await this.auth.revokeSessions(parsed)
+    else if (config.slug === USERS) await this.auth.totp.roleChanged(existing, doc)
+    // Changed by its owner, or whoever sits at their session: the address it had hears of it.
+    if (own?.password) await this.auth.tellOwner(existing, 'password')
+    if (own?.email) await this.auth.tellOwner(existing, 'email')
     if (outbox) this.kickOutbox()
     else {
       await this.notify(config.hooks?.afterChange, 'afterChange', config.slug, {
@@ -2881,29 +2892,33 @@ export class EasyCMS<C extends Config = Config> {
     existing: RawDocument,
     raw: Data,
     password: string | undefined,
-  ): Promise<void> {
+  ): Promise<{ password: boolean; email: boolean } | undefined> {
     const user = guard.user
     if (!guard.enforce || !user || user.apiKey || String(user.id) !== String(existing.id)) return
     const email = typeof raw.email === 'string' ? raw.email.trim().toLowerCase() : undefined
     const emailChanges = email !== undefined && email !== String(existing.email ?? '').toLowerCase()
     if (password === undefined && !emailChanges) return
-    const hash = typeof existing.passwordHash === 'string' ? existing.passwordHash : undefined
+    const changes = { password: password !== undefined, email: emailChanges }
     // Without a password (single sign-on only), the email stays; a first password may be set.
-    if (!hash) {
+    if (typeof existing.passwordHash !== 'string') {
       if (emailChanges)
         throw new ValidationError(USERS, [
           { field: 'email', message: "can't be changed on an account without a password" },
         ])
-      return
+      // A new way in: a session alone, which may be stolen, isn't enough.
+      requireRecent(user)
+      return changes
     }
-    const current = typeof raw.currentPassword === 'string' ? raw.currentPassword : ''
-    if (!current || !(await verifyPassword(current, hash)))
+    if (typeof raw.currentPassword !== 'string' || raw.currentPassword === '')
       throw new ValidationError(USERS, [
-        {
-          field: 'currentPassword',
-          message: current ? 'is not right' : 'is required to change your password or email',
-        },
+        { field: 'currentPassword', message: 'is required to change your password or email' },
       ])
+    await this.auth.checkOwner(
+      existing,
+      { password: raw.currentPassword, code: raw.currentCode },
+      { password: 'currentPassword', code: 'currentCode' },
+    )
+    return changes
   }
 
   /**
@@ -4524,6 +4539,7 @@ export class EasyCMS<C extends Config = Config> {
 
     // A user without a password can't log in until they set one from an invitation link.
     const { input, password } = splitPassword(config, raw)
+    if (password !== undefined) await this.auth.checkBreached(password)
     const filtered = await filterInput(
       config.fields,
       input,
@@ -5631,7 +5647,7 @@ function deny(user: AuthUser | null) {
 /** Pulls `password` out of users input and checks it. */
 function splitPassword(config: CollectionConfig, raw: Data): { input: Data; password?: string } {
   if (config.slug !== USERS) return { input: raw }
-  const { currentPassword: _current, ...rest } = raw
+  const { currentPassword: _current, currentCode: _code, ...rest } = raw
   if (!Object.hasOwn(rest, 'password')) return { input: rest }
   const { password, ...input } = rest
   if (password === undefined || password === null || password === '') return { input }

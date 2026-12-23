@@ -12,6 +12,7 @@ import { trimChar } from '../trim.js'
 import type { Session } from './auth.js'
 import { type NoRoleReason, type ProviderRoleRule, roleFromGroups } from './provider-roles.js'
 import type { AuthProvider, AuthProviderProfile } from './providers.js'
+import { requireRecent } from './recent.js'
 import type { SignInConnection } from './sign-in-providers.js'
 import { passwordAllowedBy, type SignUpRule } from './sign-in-rules.js'
 import { type Secrets, safeEqual, secretsOf } from './tokens.js'
@@ -112,6 +113,8 @@ export type SsoOutcome =
   | 'no-role'
   /** The provider didn't send their groups. */
   | 'no-groups'
+  /** Their role needs a second factor, and the provider didn't say they used one. */
+  | 'no-mfa'
   | 'tested'
 
 interface Pending {
@@ -165,6 +168,8 @@ export function passwordFor(
 
 /** Single sign-on with `auth.providers`. Available as `cms.auth.sso`. */
 export class SingleSignOn {
+  /** Providers the log has already said this of. */
+  private readonly unknownMfa = new Set<string>()
   constructor(private readonly cms: EasyCMS) {}
 
   private get config() {
@@ -215,6 +220,8 @@ export class SingleSignOn {
       origin?: string
       redirect?: string | null
       user?: AuthUser
+      /** They prove again that it is them: the provider should ask, not remember. */
+      again?: boolean
       /** Tests a connection that may not be on yet, for this admin (`user`): nobody signs in. */
       test?: SignInConnection
     },
@@ -245,6 +252,7 @@ export class SingleSignOn {
       state: pending.s,
       codeVerifier: pending.v,
       nonce: pending.n,
+      ...(options.again ? { again: true } : {}),
     })
     return { url: url.toString(), cookie: seal(this.config.secret, pending) }
   }
@@ -345,7 +353,11 @@ export class SingleSignOn {
         return await back('account', 'failed')
       const existing = await this.identity(provider.id, subject)
       if (existing && String(existing.user) !== pending.u) return await back('account', 'taken')
-      if (!existing) await this.addIdentity(options.user.id, provider.id, subject, email)
+      if (!existing) {
+        await this.addIdentity(options.user.id, provider.id, subject, email)
+        const owner = await this.cms.db.findById({ collection: USERS, id: options.user.id })
+        if (owner) await this.cms.auth.tellOwner(owner, 'linked', provider.name)
+      }
       await this.cms.audit.record({
         action: 'sso.link',
         target: 'auth',
@@ -441,6 +453,7 @@ export class SingleSignOn {
         data: { ...rest, email, lastUsedAt: new Date().toISOString() },
       })
     }
+    if (!(await this.secondFactor(provider, profile, user.id))) return await back('login', 'no-mfa')
     const session = await this.cms.auth.createSession(user.id, { method: provider.id })
     await this.cms.audit.record({
       action: 'sso.login',
@@ -449,6 +462,28 @@ export class SingleSignOn {
       detail: { provider: provider.id, email },
     })
     return { redirect: pending.r, session }
+  }
+
+  /**
+   * Whether a sign-in is as strong as the account's role needs (`auth.totp.requiredRoles`): the
+   * provider asks for a second factor itself, so what it says decides.
+   */
+  private async secondFactor(
+    provider: AuthProvider,
+    profile: AuthProviderProfile,
+    userId: ID,
+  ): Promise<boolean> {
+    if (provider.mfa === true) return true
+    const user = await this.cms.db.findById({ collection: USERS, id: userId })
+    if (!user || !(await this.cms.auth.totp.requires(user))) return true
+    if (provider.mfa === 'claims') return profile.mfa === true
+    if (!this.unknownMfa.has(provider.id)) {
+      this.unknownMfa.add(provider.id)
+      this.cms.logger.warn(
+        `The role "${user.role}" must use an authenticator app with a password, but signing in with ${provider.name} doesn't show whether a second factor was used. Require one at ${provider.name} and set \`mfa: true\` on the provider, or \`mfa: 'claims'\` to check each sign-in.`,
+      )
+    }
+    return true
   }
 
   /** A user's outside accounts. */
@@ -479,14 +514,16 @@ export class SingleSignOn {
 
   /**
    * Unlinks an outside account: the user's own, or anyone's for admins. Refuses to unlink the
-   * last way a user has to sign in.
+   * last way a user has to sign in. Their own needs a session that signed in or confirmed
+   * recently. Sessions started with it end, but for the one of the signed `token`.
    */
-  async unlink(actor: AuthUser, identityId: ID): Promise<void> {
+  async unlink(actor: AuthUser, identityId: ID, token?: string): Promise<void> {
     if (!this.enabled) throw new NotFoundError(USER_IDENTITIES, identityId)
     const row = await this.cms.db.findById({ collection: USER_IDENTITIES, id: identityId })
     if (!row) throw new NotFoundError(USER_IDENTITIES, identityId)
     const own = String(row.user) === String(actor.id)
     if (!own && (!isSystemAdmin(actor) || actor.apiKey)) throw new ForbiddenError()
+    if (own) requireRecent(actor)
     const user = await this.cms.db.findById({ collection: USERS, id: row.user as ID })
     const others = (await this.identities(row.user as ID)).length - 1
     const password = !!user?.passwordHash && (await this.passwordAllowed(user))
@@ -495,6 +532,12 @@ export class SingleSignOn {
         { field: 'provider', message: 'is the only way left to sign in to this account' },
       ])
     await this.cms.db.delete({ collection: USER_IDENTITIES, id: row.id })
+    await this.cms.auth.totp.endSessions(row.user as ID, (s) => s.method === row.provider, token)
+    if (user) {
+      const providers = [...this.config.auth.providers, ...(await this.cms.signIn.providers())]
+      const name = providers.find((p) => p.id === row.provider)?.name ?? String(row.provider)
+      await this.cms.auth.tellOwner(user, 'unlinked', name)
+    }
     await this.cms.audit.record({
       action: 'sso.unlink',
       target: USERS,

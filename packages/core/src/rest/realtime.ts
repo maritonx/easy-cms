@@ -188,7 +188,7 @@ export async function realtimeResponse(
     if (auth.token && Date.now() - checked >= RECHECK_MS) {
       checked = Date.now()
       void cms.auth
-        .verify(auth.token)
+        .verify(auth.token, { idle: true })
         .then((still) => {
           if (!still) end()
         })

@@ -763,8 +763,20 @@ of its own. Run it once after adding the plugin to a site that has content.
       },
     }
 
+    const rolesOf = config.auth?.totp?.rolesOf
     return {
       ...config,
+      // A role someone has in a tenant only counts too for `auth.totp.requiredRoles`.
+      auth: {
+        ...config.auth,
+        totp: {
+          ...config.auth?.totp,
+          rolesOf: (user) => [
+            ...(rolesOf?.(user) ?? []),
+            ...membershipsOf(user).map((m) => m.role),
+          ],
+        },
+      },
       collections,
       globals,
       onRequest: [...(typeof previous === 'function' ? [previous] : (previous ?? [])), onRequest],

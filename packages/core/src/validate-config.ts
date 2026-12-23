@@ -719,8 +719,22 @@ function validateAuth(config: Config, add: Add) {
       )
   } else if (auth.password !== undefined && typeof auth.password !== 'boolean')
     add('auth.password', 'must be true, false or { breakGlass: [emails] }')
-  if (auth.setupCode !== undefined && typeof auth.setupCode !== 'string')
-    add('auth.setupCode', 'must be a string')
+  if (
+    auth.setupCode !== undefined &&
+    auth.setupCode !== false &&
+    typeof auth.setupCode !== 'string'
+  )
+    add('auth.setupCode', 'must be a string, or false')
+  const idle: unknown = auth.idleTimeout
+  if (idle !== undefined && idle !== false && !(typeof idle === 'number' && idle > 0))
+    add('auth.idleTimeout', 'must be a number of seconds above 0, or false')
+  const breached: unknown = auth.breachedPasswords
+  if (
+    breached !== undefined &&
+    typeof breached !== 'boolean' &&
+    !/^https?:\/\//.test(String((breached as { url?: unknown } | null)?.url ?? ''))
+  )
+    add('auth.breachedPasswords', 'must be true, false or { url }')
   const providers: unknown = auth.providers
   // Providers in the code, or sign-in integrations to turn on in the admin.
   const signsIn =

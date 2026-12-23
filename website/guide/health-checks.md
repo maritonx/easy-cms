@@ -108,6 +108,12 @@ database. See [tamper evidence](./audit-log#tamper-evidence).
 **Shown when** the config has no `email`. Without it there are no forgotten-password links, no
 invitations and no form notifications. Set one up: [Email](./email).
 
+## Admins without an app {#admins-without-app}
+
+These admins sign in with a password alone, so whoever gets the password gets the site. Each can turn
+on an [authenticator app](./auth#authenticator-app) in Account, or require it of every admin with
+`auth.totp.requiredRoles`. Shown in production only.
+
 ## No serverURL
 
 **Shown when** the site runs in production (`NODE_ENV=production`) without `serverURL`. Links in

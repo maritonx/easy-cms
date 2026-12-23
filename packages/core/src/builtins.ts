@@ -443,6 +443,12 @@ export const internalCollections: readonly CollectionConfig[] = [
       { name: 'expiresAt', type: 'date', required: true, index: true },
       // How it started: `password`, a sign-in provider's id, or empty (before 1.43, other ways).
       { name: 'method', type: 'text', index: true },
+      // Written at most every few minutes: a session idle for `auth.idleTimeout` ends.
+      { name: 'lastUsedAt', type: 'date' },
+      // When its owner last proved who they are, after signing in (`POST <api>/auth/confirm`).
+      { name: 'confirmedAt', type: 'date' },
+      // The browser, for the owner's list of sessions.
+      { name: 'userAgent', type: 'text' },
     ],
   },
   {

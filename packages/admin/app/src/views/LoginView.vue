@@ -29,6 +29,7 @@ const SSO_ERRORS = [
   'cancelled',
   'no-role',
   'no-groups',
+  'no-mfa',
 ] as const
 const ssoError = computed(() => {
   const code = route.query.sso

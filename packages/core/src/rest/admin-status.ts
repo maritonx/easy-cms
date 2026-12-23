@@ -14,6 +14,8 @@ export type AdminAttention =
   | { id: 'scheduled'; count: number }
   /** No `email` in the config: no forgotten-password links, invitations or form emails. */
   | { id: 'no-email' }
+  /** In production: admins who sign in with a password alone, without an authenticator app. */
+  | { id: 'admins-without-app'; count: number; emails: string[] }
   /** In production without `serverURL`: links in emails can't be made. */
   | { id: 'no-server-url' }
   /** The last scheduled backup failed, or none finished in two periods (`backups.every`). */
@@ -141,8 +143,14 @@ export async function adminStatus(cms: EasyCMS): Promise<AdminStatus> {
 
   const email = await cms.emailAdapter().catch(() => undefined)
   if (!email) attention.push({ id: 'no-email' })
-  if (!config.serverURL && process.env.NODE_ENV === 'production')
-    attention.push({ id: 'no-server-url' })
+  if (process.env.NODE_ENV === 'production') {
+    if (!config.serverURL) attention.push({ id: 'no-server-url' })
+    const emails: string[] = []
+    for (const admin of await cms.auth.totp.without(['admin']))
+      if (await cms.auth.sso.passwordAllowed(admin)) emails.push(String(admin.email))
+    if (emails.length > 0)
+      attention.push({ id: 'admins-without-app', count: emails.length, emails: emails.slice(0, 5) })
+  }
 
   return {
     system: {

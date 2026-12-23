@@ -35,6 +35,7 @@ export {
   type AuditPage,
   type AuditVerification,
 } from './audit.js'
+export type { OwnSessions, SessionSummary } from './auth/auth.js'
 export {
   Auth,
   type LoginArgs,
@@ -59,6 +60,7 @@ export type {
   AuthProviderProfile,
   AuthProviderRequest,
 } from './auth/providers.js'
+export { ConfirmRequiredError } from './auth/recent.js'
 export type {
   ActiveProvider,
   SignInConnection,

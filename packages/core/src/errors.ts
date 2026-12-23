@@ -23,6 +23,8 @@ export type ErrorCode =
   | 'PAYLOAD_TOO_LARGE'
   | 'UNSUPPORTED_MEDIA_TYPE'
   | 'TOO_MANY_REQUESTS'
+  /** Prove who you are again first (`POST <api>/auth/confirm`); comes with 403. */
+  | 'CONFIRM_REQUIRED'
   | 'CONFIG_ERROR'
   | 'INTERNAL_SERVER_ERROR'
 
@@ -228,8 +230,8 @@ export class ForbiddenError extends EasyCMSError {
   /** @internal */
   static override readonly [ERROR_KIND]: string = 'ForbiddenError'
 
-  constructor(message = 'You are not allowed to do this') {
-    super(message, 403)
+  constructor(message = 'You are not allowed to do this', code?: ErrorCode) {
+    super(message, 403, code)
     this.name = 'ForbiddenError'
   }
 }

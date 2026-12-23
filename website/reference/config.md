@@ -193,8 +193,10 @@ The other entries of `admin.dashboard`:
 | `providerSignUp` | `{ domains, role? }` | — | With `providers`: people from these email domains get an account on their first sign-in, with `role` (not `admin`). |
 | `providerRoles` | `Record<id, { groups, default? }>` | — | Roles from the groups people are in at a provider, set at each sign-in: `{ okta: { groups: [{ group: 'editors', role: 'editor' }] } }`. [Roles from groups](/guide/sso#roles-from-groups) |
 | `password` | `boolean \| { breakGlass }` | `true` | `false`: only admins sign in with a password; `{ breakGlass: [emails] }`: only those accounts ([single sign-on for everyone](/guide/sso#single-sign-on-for-everyone)). Everyone else uses `providers`. |
-| `totp` | `{ requiredRoles? }` | `{ requiredRoles: [] }` | Roles that also need a code from an authenticator app to sign in with a password, e.g. `['admin']`. Anyone else can turn it on. [Authenticator app](/guide/auth#authenticator-app) |
-| `setupCode` | `string` | `EASY_CMS_SETUP_CODE` | The code the first admin must enter on `/admin`, so nobody else claims a fresh site. Without one, no code is asked, and in production the server warns while no admin exists. [One-click deploy](/guide/one-click-deploy) |
+| `totp` | `{ requiredRoles?, rolesOf? }` | `{ requiredRoles: [] }` | Roles that also need a code from an authenticator app to sign in with a password, e.g. `['admin']`. Anyone else can turn it on. [Authenticator app](/guide/auth#authenticator-app) |
+| `setupCode` | `string \| false` | `EASY_CMS_SETUP_CODE` | The code the first admin must enter on `/admin`, so nobody else claims a fresh site. Without one, production asks for a code it writes to the server log. `false`: none. [Setup code](/guide/auth#setup-code) |
+| `breachedPasswords` | `boolean \| { url }` | `false` | Refuses new passwords known from data breaches. [More](/guide/auth#breached-passwords) |
+| `idleTimeout` | `number \| false` | `86400` (24 hours) | Seconds without use after which a session of staff ends. |
 | `tokenExpiration` | `number` | `604800` (7 days) | Session lifetime in seconds. |
 | `maxLoginAttempts` | `number` | `5` | Failed logins allowed per email (and IP) within `lockWindow`. |
 | `lockWindow` | `number` | `900` (15 minutes) | In seconds. |

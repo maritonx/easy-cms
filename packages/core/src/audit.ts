@@ -130,6 +130,8 @@ export interface AuditVerification {
   at: string
 }
 
+/** Sign-ins that worked, for the server's log without the audit log. */
+const SIGN_INS = new Set(['login', 'login.breakGlass', 'sso.login', 'setup', 'password.reset'])
 /** Recorded in the server's log too when there is no audit log. */
 const SIGN_IN_FAILURES = new Set(['login.failed', 'login.locked', 'sso.failed'])
 
@@ -233,6 +235,8 @@ export class AuditLog {
           `${entry.action}: ${entry.email ?? entry.user?.email ?? 'unknown'}${ip ? ` from ${ip}` : ''}`,
         )
       }
+      if (SIGN_INS.has(entry.action))
+        this.cms.logger.info(`${entry.action}: ${entry.user?.email ?? entry.email ?? 'unknown'}`)
       return
     }
     try {

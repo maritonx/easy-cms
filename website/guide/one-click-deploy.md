@@ -52,8 +52,9 @@ used Netlify DB (beta), which can no longer be created: update `package.json` an
 `easy-cms.config.ts` from the [starter](https://github.com/maritonx/easy-cms/tree/main/templates/next-starter),
 or set `DATABASE_URL` to any Postgres, then redeploy.
 
-**`/admin` doesn't ask for a setup code.** `EASY_CMS_SETUP_CODE` isn't set: add it in the project's
-environment variables and redeploy before anyone creates the first admin.
+**`/admin` asks for a setup code you didn't choose.** `EASY_CMS_SETUP_CODE` isn't set, so the site made
+one and wrote it to its log ([more](./auth#setup-code)). Copy it from there, or set the variable and
+redeploy.
 
 ## For real use
 

@@ -49,6 +49,7 @@ export const DEFAULT_ADMIN_PATH = '/admin'
 export const DEFAULT_API_PATH = '/api/cms'
 export const DEFAULT_MAX_FILE_SIZE = 10 * 1024 * 1024
 export const DEFAULT_TOKEN_EXPIRATION = 7 * 24 * 60 * 60
+const DEFAULT_IDLE_TIMEOUT = 24 * 60 * 60
 
 const resolved = new WeakSet<object>()
 
@@ -163,7 +164,10 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       providers: config.auth?.providers ?? [],
       providerSignUp: config.auth?.providerSignUp ?? { domains: [] },
       providerRoles: config.auth?.providerRoles ?? {},
-      totp: { requiredRoles: [...(config.auth?.totp?.requiredRoles ?? [])] },
+      totp: {
+        requiredRoles: [...(config.auth?.totp?.requiredRoles ?? [])],
+        ...(config.auth?.totp?.rolesOf ? { rolesOf: config.auth.totp.rolesOf } : {}),
+      },
       locked: config.auth?.locked === true,
       password:
         typeof config.auth?.password === 'object'
@@ -171,6 +175,8 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
           : config.auth?.password !== false,
       setupCode: config.auth?.setupCode ?? process.env.EASY_CMS_SETUP_CODE ?? '',
       tokenExpiration: config.auth?.tokenExpiration ?? DEFAULT_TOKEN_EXPIRATION,
+      idleTimeout: config.auth?.idleTimeout ?? DEFAULT_IDLE_TIMEOUT,
+      breachedPasswords: config.auth?.breachedPasswords ?? false,
       maxLoginAttempts: config.auth?.maxLoginAttempts ?? 5,
       lockWindow: config.auth?.lockWindow ?? 15 * 60,
       trustedOrigins: config.auth?.trustedOrigins ?? [],

@@ -56,6 +56,7 @@ export const AUDIT_ACTIONS = [
   'totp.reset',
   'totp.recoveryCodes',
   'totp.policy',
+  'sessions.end',
 ] as const
 
 export function actionLabel(action: string): string {

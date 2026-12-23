@@ -15,6 +15,11 @@ export interface AuthProviderRequest {
   readonly nonce: string
   /** On `callback`: roles come from groups, so the provider should look for them everywhere. */
   readonly groups?: boolean
+  /**
+   * On `authorizationURL`: the person proves again that it is them, so the provider should ask
+   * them to sign in rather than remember them.
+   */
+  readonly again?: boolean
 }
 
 /** Who signed in, as the provider says. */
@@ -32,6 +37,8 @@ export interface AuthProviderProfile {
   readonly groups?: readonly string[] | undefined
   /** The account is in more groups than the provider sends (Entra ID: over 200). */
   readonly groupsTruncated?: boolean | undefined
+  /** They signed in with more than one factor, as far as the provider says. */
+  readonly mfa?: boolean | undefined
 }
 
 export interface AuthProvider {
@@ -61,6 +68,13 @@ export interface AuthProvider {
    * controls (e.g. its Google Workspace). Default `false`; site members are always matched.
    */
   readonly linkByEmail?: boolean
+  /**
+   * How it takes part in `auth.totp.requiredRoles`. `true`: it always asks for a second factor
+   * (your organization's rules there say so). `'claims'`: it says so at each sign-in
+   * (`AuthProviderProfile.mfa`), and people whose role must use an app don't get in without.
+   * Left out: nothing is known, and the server's log says so.
+   */
+  readonly mfa?: true | 'claims'
   /** It can say which groups people are in, so `auth.providerRoles` works with it. */
   readonly groups?: boolean
 }

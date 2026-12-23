@@ -47,8 +47,8 @@
 `package.json` และ `easy-cms.config.ts` ตาม [starter](https://github.com/maritonx/easy-cms/tree/main/templates/next-starter)
 หรือตั้ง `DATABASE_URL` เป็น Postgres ใดก็ได้ แล้ว redeploy
 
-**`/admin` ไม่ถามรหัส setup** แปลว่ายังไม่ได้ตั้ง `EASY_CMS_SETUP_CODE` ให้เพิ่มใน environment variable ของโปรเจกต์
-แล้ว redeploy ก่อนที่จะมีใครสร้าง admin คนแรก
+**`/admin` ถามรหัส setup ที่คุณไม่ได้ตั้ง** แปลว่ายังไม่ได้ตั้ง `EASY_CMS_SETUP_CODE` เว็บจึงสร้างรหัสเองและเขียนไว้ใน log
+([เพิ่มเติม](./auth#setup-code)) คัดลอกจาก log หรือตั้งตัวแปรนี้แล้ว deploy ใหม่
 
 ## เมื่อใช้งานจริง {#for-real-use}
 

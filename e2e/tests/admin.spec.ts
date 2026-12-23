@@ -142,6 +142,7 @@ test('shows Thai by default and asks for the first admin (FR-ADM-02, FR-ADM-11)'
 
   await page.getByRole('button', { name: 'English' }).click()
   await expect(page.getByRole('heading', { name: 'Create the first admin' })).toBeVisible()
+  await page.getByLabel('Setup code').fill('e2e-setup-code')
   await page.getByLabel('Name').fill('Ada Admin')
   await page.getByLabel('Email').fill(ADMIN.email)
   await page.getByLabel('Password').fill(ADMIN.password)
@@ -2754,6 +2755,46 @@ test.describe('logged in as admin', () => {
     await expect(panel.getByText('You have no API keys.')).toBeVisible()
     const keys = await page.request.get('/api/cms/api-keys')
     expect((await keys.json()).totalDocs).toBe(0)
+  })
+
+  test('ends a session elsewhere from Account, after asking for the password (#170)', async ({
+    page,
+    playwright,
+    baseURL,
+  }) => {
+    const phone = await playwright.request.newContext({
+      baseURL: baseURL as string,
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Version/19.0 Safari/604.1',
+      extraHTTPHeaders: { origin: baseURL as string },
+    })
+    expect((await phone.post('/api/cms/auth/login', { data: ADMIN })).status()).toBe(200)
+    // As if this browser signed in long ago: the server asks once.
+    let asked = false
+    await page.route('**/api/cms/auth/sessions/*', (route) => {
+      if (asked) return route.continue()
+      asked = true
+      return route.fulfill({
+        status: 403,
+        json: { errors: [{ message: 'Confirm', code: 'CONFIRM_REQUIRED' }] },
+      })
+    })
+    await openAccount(page)
+    const panel = page.getByRole('region', { name: 'Where you are signed in' })
+    await expect(panel).toContainText('This browser')
+    const row = panel.getByRole('listitem').filter({ hasText: 'Safari on iOS' })
+    await shot(page, 'account-sessions')
+    await row.getByRole('button', { name: 'Sign out' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Confirm it’s you' })
+    await dialog.getByLabel('Your password').fill('wrong-password')
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await shot(page, 'account-confirm')
+    await dialog.getByLabel('Your password').fill(ADMIN.password)
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(row).toHaveCount(0)
+    expect((await (await phone.get('/api/cms/auth/me')).json()).user).toBeNull()
+    await phone.dispose()
   })
 
   test('redirects old addresses, and renamed posts (redirects plugin)', async ({ page }) => {
