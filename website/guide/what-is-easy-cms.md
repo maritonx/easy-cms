@@ -32,7 +32,7 @@ for:
 |---|---|
 | **C**ode-first | The content model, access rules and hooks are TypeScript in your repository, and the Local API is typed from them. |
 | **M**any systems, one app | Content, site members, jobs, events and webhooks are built in; [plugins](./plugins) add a shop, forms, SEO, several sites and more. All of them share one set of users, roles and one database. |
-| **S**ecure | [Secure defaults](./security), self-reviewed against OWASP ASVS level 1, and an audit log signed against tampering. |
+| **S**ecure | [Secure defaults](./security), self-reviewed against OWASP ASVS 5.0 level 2, and an audit log signed against tampering. |
 
 ## How it fits together
 
