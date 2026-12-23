@@ -163,6 +163,21 @@ describe('signing up', () => {
     expect((await call('/auth/verify-email', { method: 'POST', body: { token } })).status).toBe(400)
   })
 
+  it('signs in once with a link opened twice at the same time', async () => {
+    await call('/auth/signup', {
+      method: 'POST',
+      body: { email: 'dee@example.com', password: 'dee-password-1', token: oldToken() },
+      headers: { 'x-test-ip': '10.0.0.22' },
+    })
+    const { token } = await linkTo('dee@example.com')
+    const verify = () => call('/auth/verify-email', { method: 'POST', body: { token } })
+    const answers = await Promise.all([verify(), verify()])
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 400])
+    const user = await cms.find('users', { where: { email: { equals: 'dee@example.com' } } })
+    const sessions = { user: { equals: user.docs[0]?.id as number } }
+    expect(await cms.db.count({ collection: 'sessions', where: sessions })).toBe(1)
+  })
+
   it('leaves the password to whoever confirms the email', async () => {
     const signUp = (password: string, ip: string) =>
       call('/auth/signup', {
