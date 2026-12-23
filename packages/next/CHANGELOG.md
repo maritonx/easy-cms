@@ -1,5 +1,14 @@
 # @easy-cms/next
 
+## 1.69.0
+
+### Patch Changes
+
+- Updated dependencies [677416a]
+- Updated dependencies [a5e039c]
+  - @easy-cms/core@1.69.0
+  - @easy-cms/admin@1.69.0
+
 ## 1.68.0
 
 ### Patch Changes
