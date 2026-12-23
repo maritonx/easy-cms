@@ -1,5 +1,16 @@
 # @easy-cms/plugin-graphql
 
+## 1.67.0
+
+### Patch Changes
+
+- 21410a9: Security fixes: update as soon as you can. A security advisory with the details follows this release. What you may notice: only staff can read form submissions, not site members (`auth.members`); GraphQL queries of more than 10,000 tokens are refused; bulk operations still running during the update stop and have to be started again; and the first time single sign-on matches a site member by email, the password the account had is removed.
+- Updated dependencies [ff6de1a]
+- Updated dependencies [3e2150e]
+- Updated dependencies [ac292dc]
+- Updated dependencies [21410a9]
+  - @easy-cms/core@1.67.0
+
 ## 1.66.0
 
 ### Patch Changes
