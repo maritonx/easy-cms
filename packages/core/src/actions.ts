@@ -14,6 +14,7 @@ import { validateFields } from './document.js'
 import {
   ActionError,
   EasyCMSError,
+  ERROR_KIND,
   errorText,
   ForbiddenError,
   NotFoundError,
@@ -24,6 +25,9 @@ import type { EasyCMS } from './local-api.js'
 
 /** An action whose `when` says no for this document: skipped in bulk. */
 export class NotApplicableError extends ActionError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'NotApplicableError'
+
   constructor() {
     super('This doesn’t apply to this document now')
     this.name = 'NotApplicableError'

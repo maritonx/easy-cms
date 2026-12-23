@@ -22,4 +22,5 @@
 - ✅ แพ็กเกจ framework ถัดไปเหลือแค่ต่อ route และ helper ของ framework นั้น
 - ✅ Next และ Nuxt จัดการ instance และผู้ใช้แบบเดียวกัน
 - ⚠️ instance เดียวต่อ process: ถ้าแอปเดียวมีหลาย config ต้องใช้ `createEasyCMS` เอง (เหมือนเดิมใน Next)
+- ⚠️ instance เดียวอาจถูกใช้จาก core หลายชุดใน server เดียว (เช่น Next.js bundle core แยกให้หน้าเว็บกับ route handler) คลาส error ของ core จึงบอกชนิดด้วย `Symbol.for` ให้ `instanceof` รู้จัก error จากอีกชุด (`SharedError` ใน `errors.ts`)
 - ❌ ยังไม่มีแพ็กเกจของ Astro หรือ framework อื่น

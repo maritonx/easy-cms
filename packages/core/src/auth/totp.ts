@@ -3,6 +3,7 @@ import { SESSIONS, USER_TOTP, USERS } from '../builtins.js'
 import type { RawDocument } from '../database.js'
 import { hasEmail } from '../email-providers.js'
 import {
+  ERROR_KIND,
   errorText,
   ForbiddenError,
   NotFoundError,
@@ -47,6 +48,9 @@ export interface TotpChallenge {
  * REST API answers 401 with `totp`; pass its token and the code to `cms.auth.confirmTotp`.
  */
 export class TotpRequiredError extends UnauthorizedError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'TotpRequiredError'
+
   readonly totp: TotpChallenge
 
   constructor(totp: TotpChallenge) {

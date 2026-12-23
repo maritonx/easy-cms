@@ -50,8 +50,48 @@ export function codeOfStatus(status: number): ErrorCode {
   }
 }
 
+/** Which of core's errors a class is, the same in every copy of core. */
+export const ERROR_KIND = Symbol.for('easy-cms.errorKind')
+
+/**
+ * An error that `instanceof` knows across copies of core. A bundler can put core in one server
+ * more than once (Next.js: pages and route handlers), while they share one CMS (`sharedEasyCMS`):
+ * an error thrown by one copy is then checked against another copy's class, which plain
+ * `instanceof` says no to, and the REST API answered 500 instead of the error's own status.
+ *
+ * Each class names itself with `ERROR_KIND`. By a string, not `name`: minifiers rename classes.
+ * A subclass without its own (an app's) is only itself, as with plain `instanceof`.
+ */
+export class SharedError extends Error {
+  /** @internal */
+  static readonly [ERROR_KIND]: string = 'SharedError'
+
+  /** @internal */
+  static override [Symbol.hasInstance](value: unknown): boolean {
+    // biome-ignore lint/complexity/noThisInStatic: the class `instanceof` was asked about, often a subclass
+    const asked: typeof SharedError = this
+    if (Function.prototype[Symbol.hasInstance].call(asked, value)) return true
+    if (typeof value !== 'object' || value === null || !Object.hasOwn(asked, ERROR_KIND))
+      return false
+    // The error's class and the ones it extends.
+    for (let p = Object.getPrototypeOf(value); p; p = Object.getPrototypeOf(p)) {
+      const type: unknown = Object.hasOwn(p, 'constructor') ? p.constructor : undefined
+      if (
+        typeof type === 'function' &&
+        Object.hasOwn(type, ERROR_KIND) &&
+        (type as unknown as typeof SharedError)[ERROR_KIND] === asked[ERROR_KIND]
+      )
+        return true
+    }
+    return false
+  }
+}
+
 /** Base class for Easy CMS's errors: an HTTP status for the REST API, and a code for programs. */
-export class EasyCMSError extends Error {
+export class EasyCMSError extends SharedError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'EasyCMSError'
+
   readonly status: number
   readonly code: ErrorCode
 
@@ -64,6 +104,9 @@ export class EasyCMSError extends Error {
 }
 
 export class ConfigError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'ConfigError'
+
   readonly issues: readonly ConfigIssue[]
 
   constructor(issues: readonly ConfigIssue[]) {
@@ -110,6 +153,9 @@ export interface FieldError {
 }
 
 export class ValidationError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'ValidationError'
+
   readonly errors: readonly FieldError[]
 
   constructor(collection: string, errors: readonly FieldError[]) {
@@ -121,6 +167,9 @@ export class ValidationError extends EasyCMSError {
 }
 
 export class NotFoundError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'NotFoundError'
+
   constructor(collection: string, id: unknown) {
     super(`No document with id ${JSON.stringify(id)} in "${collection}"`, 404)
     this.name = 'NotFoundError'
@@ -129,6 +178,9 @@ export class NotFoundError extends EasyCMSError {
 
 /** A bad `where`, `sort` or unknown collection/global. */
 export class QueryError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'QueryError'
+
   constructor(message: string) {
     super(message, 400)
     this.name = 'QueryError'
@@ -137,6 +189,9 @@ export class QueryError extends EasyCMSError {
 
 /** The database schema does not match the config (pending or missing migrations). */
 export class SchemaError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'SchemaError'
+
   constructor(message: string) {
     super(message, 500)
     this.name = 'SchemaError'
@@ -145,6 +200,9 @@ export class SchemaError extends EasyCMSError {
 
 /** Not logged in, or the session is invalid. */
 export class UnauthorizedError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'UnauthorizedError'
+
   constructor(message = 'You must be logged in') {
     super(message, 401)
     this.name = 'UnauthorizedError'
@@ -156,6 +214,9 @@ export class UnauthorizedError extends EasyCMSError {
  * cancel')`. Other errors in an action are logged and shown as a general failure.
  */
 export class ActionError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'ActionError'
+
   constructor(message: string) {
     super(message, 400)
     this.name = 'ActionError'
@@ -164,6 +225,9 @@ export class ActionError extends EasyCMSError {
 
 /** Logged in, but not allowed to do this. */
 export class ForbiddenError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'ForbiddenError'
+
   constructor(message = 'You are not allowed to do this') {
     super(message, 403)
     this.name = 'ForbiddenError'
@@ -171,6 +235,9 @@ export class ForbiddenError extends EasyCMSError {
 }
 
 export class TooManyRequestsError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'TooManyRequestsError'
+
   /** When to try again, in seconds (the REST API sends it as `Retry-After`). */
   readonly retryAfter: number | undefined
 
@@ -182,6 +249,9 @@ export class TooManyRequestsError extends EasyCMSError {
 }
 
 export class PayloadTooLargeError extends EasyCMSError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'PayloadTooLargeError'
+
   constructor(message: string) {
     super(message, 413)
     this.name = 'PayloadTooLargeError'
