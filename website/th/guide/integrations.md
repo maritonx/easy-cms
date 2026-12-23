@@ -30,6 +30,23 @@ field ที่เป็น `type: 'url'` ถือเป็นที่อย�
 
 **environment variable** ที่ระบุใน `env` ใช้ก่อนค่าใน admin ถ้าตั้งครบทุกช่อง ผู้ให้บริการจะมีการเชื่อมต่อชื่อ "Environment" ที่แก้ใน admin ไม่ได้
 
+## ที่อยู่ในเครือข่ายภายใน {#private-addresses}
+
+การเชื่อมต่อบางแบบรับที่อยู่ เช่น webhook, เซิร์ฟเวอร์แบบ OpenAI หรือผู้ให้บริการ login ซึ่ง server เป็นผู้เรียก ที่อยู่ในเครือข่ายภายใน
+(`localhost`, `10.…`, metadata ของ cloud) จึงไปถึงสิ่งที่คนนอกเข้าไม่ถึง `integrationHosts` ระบุ host ภายในที่อนุญาต:
+
+```ts
+export default defineConfig({
+  integrationHosts: ['localhost', '*.corp.example'], // [] คือไม่อนุญาตเลย
+})
+```
+
+เมื่อตั้งไว้ ที่อยู่ภายในอื่นจะถูกปฏิเสธตอนบันทึกหรือทดสอบการเชื่อมต่อ และการเชื่อมต่อในตัวแบบ webhook, OpenAI-compatible และ OpenID Connect
+ตรวจซ้ำทุกครั้งที่เรียก รวมถึงตอน redirect โปรเจกต์ใหม่เริ่มที่ `[]` ถ้าไม่ได้ตั้ง admin ใช้ที่อยู่ใดก็ได้ (บทบาทอื่นใช้ที่อยู่ภายในไม่ได้)
+และ log ของ server บน production จะบอก host ภายในที่ถูกเรียก เพื่อให้คุณนำไปใส่ในรายการ
+
+ใน integration ของคุณเอง ให้เรียกที่อยู่ที่คนพิมพ์ด้วย `cms.outgoing.fetch(url, init)` ซึ่งตรวจแบบเดียวกัน
+
 ## ประกาศ integration {#declaring-an-integration}
 
 plugin เพิ่มของตัวเองใน `integrations` (เว็บประกาศเองก็ได้):

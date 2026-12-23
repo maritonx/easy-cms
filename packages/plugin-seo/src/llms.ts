@@ -49,6 +49,16 @@ const DEFAULT_MAX_BYTES = 5_000_000
  */
 export async function llmsTxt(cms: SeoCMS, options: LlmsTxtOptions = {}): Promise<string> {
   const source = findSource(cms, 'llmsTxt')
+  return source.cache.get(cms, ['llmsTxt', siteOf(cms, options.siteURL), options.context], () =>
+    makeLlmsTxt(cms, source, options),
+  )
+}
+
+async function makeLlmsTxt(
+  cms: SeoCMS,
+  source: SeoSource,
+  options: LlmsTxtOptions,
+): Promise<string> {
   const locale = localeOf(cms, source)
   const site = siteOf(cms, options.siteURL)
   const sections = new Map<string, string[]>()
@@ -81,6 +91,18 @@ export async function llmsTxt(cms: SeoCMS, options: LlmsTxtOptions = {}): Promis
  */
 export async function llmsFullTxt(cms: SeoCMS, options: LlmsFullTxtOptions = {}): Promise<string> {
   const source = findSource(cms, 'llmsFullTxt')
+  return source.cache.get(
+    cms,
+    ['llmsFullTxt', siteOf(cms, options.siteURL), options.context, options.maxBytes],
+    () => makeLlmsFullTxt(cms, source, options),
+  )
+}
+
+async function makeLlmsFullTxt(
+  cms: SeoCMS,
+  source: SeoSource,
+  options: LlmsFullTxtOptions,
+): Promise<string> {
   const locale = localeOf(cms, source)
   const site = siteOf(cms, options.siteURL)
   const max = options.maxBytes ?? DEFAULT_MAX_BYTES

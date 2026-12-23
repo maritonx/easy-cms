@@ -101,7 +101,8 @@ data
 | Data | `/app/data`, a volume: point SQLite (`file:./data/cms.db`) and local uploads (`upload: { dir: './data/uploads' }`) at it |
 | Port | `4000` (`PORT`) |
 | User | `node`, not root |
-| Start | `easy-cms migrate`, then `easy-cms serve --trust-proxy`; `EASY_CMS_MIGRATE=false` skips the migration |
+| Start | `easy-cms migrate`, then `easy-cms serve`; `EASY_CMS_MIGRATE=false` skips the migration |
+| Proxy | Trusted: made to run behind yours. `EASY_CMS_TRUST_PROXY=false` when clients reach the container directly |
 | Health check | `/readyz`: the database answers and no migration is pending |
 
 Other packages your config imports, such as plugins, go in with `npm install` in your Dockerfile:
@@ -186,7 +187,7 @@ tables, and those queries fail with "could not resize shared memory segment".
 The config reads the database from `DATABASE_URL`, for example
 `postgres({ url: process.env.DATABASE_URL })` or `sqlite({ url: process.env.DATABASE_URL })`. With
 SQLite, run one container only: a SQLite file has one server. With the standalone image, map
-`"4000:4000"` and mount the `data` volume at `/app/data`.
+`"127.0.0.1:4000:4000"` and mount the `data` volume at `/app/data`.
 
 Put the secrets in a `.env` file next to `compose.yaml` (not in the image), then start:
 
@@ -214,7 +215,9 @@ docker compose up -d --build
 
 Put a reverse proxy in front for HTTPS: Caddy, Traefik, nginx, or your platform's. It sets
 `X-Forwarded-For`, so trust it: `--trust-proxy` (standalone, already in the image above) or
-`trustProxy: true` (Next.js route handlers, Nuxt module). Then set `serverURL` to the public
+`trustProxy: true` (Next.js route handlers, Nuxt module). Publish the port to the proxy only, as
+`127.0.0.1:4000:4000` or on a Docker network: a client that reaches the container directly could
+claim any address in `X-Forwarded-For`. Then set `serverURL` to the public
 address. The proxy should also redirect HTTP to HTTPS. A Caddy setup is in
 [VPS](./vps#https-with-caddy).
 

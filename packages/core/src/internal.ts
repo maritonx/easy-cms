@@ -84,6 +84,7 @@ export {
 } from './runtime/node/files.js'
 export {
   checkFormToken,
+  clientLimiter,
   formToken,
   honeypotName,
   rateKeys,

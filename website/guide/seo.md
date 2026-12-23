@@ -247,6 +247,9 @@ These build their own addresses (such as the pages of a sitemap index) from `ser
 is set, not from the request's host: a client can send any `Host`, and the answers are cached.
 Set `serverURL` in production.
 
+The list is kept for a minute, as is `llms.txt`, and read again when a page changes. With several
+servers, a change made on another one shows within the minute.
+
 ## robots.txt
 
 `robotsTxt({ config })` keeps crawlers out of the admin and the API (but not uploaded files, so

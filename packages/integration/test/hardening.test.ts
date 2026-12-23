@@ -426,7 +426,7 @@ describe('connections', () => {
     )
     const moved = { url: 'https://evil.test' }
     await expect(
-      cms.integrations.lookup('server', 'model', { connection: id, values: moved }),
+      cms.integrations.lookup('server', 'model', { connection: id, values: moved }, boss),
     ).rejects.toMatchObject({ errors: [{ field: 'token' }] })
     await expect(
       cms.integrations.update('server', id, { values: moved }, boss),
@@ -441,7 +441,7 @@ describe('connections', () => {
       boss,
     )
     await cms.integrations.update('server', id, { values: { ...moved, token: 'secret-2' } }, boss)
-    await cms.integrations.lookup('server', 'model', { connection: id, values: {} })
+    await cms.integrations.lookup('server', 'model', { connection: id, values: {} }, boss)
     expect(asked).toEqual([{ url: 'https://evil.test', token: 'secret-2', model: 'm' }])
   })
 })

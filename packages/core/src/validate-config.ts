@@ -2915,6 +2915,16 @@ function validateAdapterVersions(config: Config, add: Add) {
 
 /** Plugins' integrations (#311): ids, categories, and what connecting needs. */
 function validateIntegrations(config: Config, add: Add) {
+  const hosts: unknown = config.integrationHosts
+  if (hosts !== undefined && !Array.isArray(hosts))
+    add('integrationHosts', 'must be an array of host names', "e.g. ['localhost']")
+  else
+    for (const [i, host] of ((hosts as unknown[] | undefined) ?? []).entries())
+      if (typeof host !== 'string' || !(HOST_PATTERN.test(host) || /^[\da-f:.]+$/i.test(host)))
+        add(
+          `integrationHosts[${i}]`,
+          `must be a host name or IP address like "localhost" or "*.corp.example", without a port (got ${JSON.stringify(host)})`,
+        )
   const list: unknown = config.integrations
   if (list === undefined) return
   if (!Array.isArray(list)) {

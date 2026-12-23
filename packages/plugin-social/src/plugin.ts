@@ -384,17 +384,21 @@ export function socialPlugin(options: SocialPluginOptions = {}) {
           continue
         }
         try {
-          const result = await channel.send(conn.values, {
-            post: id,
-            channel: connection,
-            title: String(doc.title ?? ''),
-            text: String(row.text || doc.text || ''),
-            link: typeof doc.link === 'string' && doc.link ? doc.link : null,
-            image,
-            source: sourceRef
-              ? { collection: sourceRef.collection, id: sourceRef.id as string }
-              : null,
-          })
+          const result = await channel.send(
+            conn.values,
+            {
+              post: id,
+              channel: connection,
+              title: String(doc.title ?? ''),
+              text: String(row.text || doc.text || ''),
+              link: typeof doc.link === 'string' && doc.link ? doc.link : null,
+              image,
+              source: sourceRef
+                ? { collection: sourceRef.collection, id: sourceRef.id as string }
+                : null,
+            },
+            { cms },
+          )
           delivery.channels[connection] = {
             state: 'posted',
             attempts,

@@ -63,12 +63,18 @@ Postgres ที่ออกวันที่ 12 กุมภาพันธ์ 
 |---|---|---|
 | `max` | `10` | จำนวน connection ใน pool ต่อ instance |
 | `writeConnections` | `0` | connection ที่กันไว้ให้การบันทึก เพิ่มจาก `max` (ดูข้างล่าง) |
+| `ssl` | จาก URL | TLS ไปยัง server (ดูข้างล่าง) |
 | `prepare` | `true` | prepared statement ปิดเมื่ออยู่หลัง pooler ที่เก็บไว้ไม่ได้ |
 | `customPlans` | `true` | วางแผนแต่ละ query ตามค่าของมันเอง ใช้หลัง PgBouncer ไม่ได้ (ดูข้างล่าง) |
 | `statementTimeoutMs` | — | ยกเลิก statement ที่รันนานเกินนี้ ใช้หลัง PgBouncer ไม่ได้ (ดูข้างล่าง) |
 | `idleTimeoutMs` | — | ปิด connection ที่ว่างนานเท่านี้ |
 | `connectTimeoutMs` | `30000` | เลิกรอเปิด connection หลังจากนี้ |
 | `applicationName` | `easy-cms` | แสดงใน `pg_stat_activity` (`easy-cms-write` สำหรับ `writeConnections`) ใช้ `PGAPPNAME` ได้ด้วย |
+
+**การเข้ารหัส** ถ้าต่อผ่านเครือข่ายที่คุณไม่ได้ควบคุม ให้เพิ่ม `?sslmode=verify-full` ใน URL การเชื่อมต่อจะเข้ารหัสและตรวจ certificate ของ server
+ส่วน `sslmode=require` เข้ารหัสแต่ไม่ตรวจ ถ้าผู้ให้บริการใช้ CA ของตัวเอง ให้ส่ง certificate:
+`ssl: { ca: readFileSync('./provider-ca.pem', 'utf8') }` บน production log ของ server จะเตือนเมื่อฐานข้อมูลอยู่คนละเครือข่ายและขาดอย่างใดอย่างหนึ่ง
+ตั้ง `ssl: false` เพื่อบอกว่าตั้งใจ
 
 ตัวเลือกใน URL (`?prepare=false`) และตัวแปร `PG*` ยังใช้ได้ถ้าไม่ได้ตั้งตัวเลือกนั้น `statementTimeoutMs`
 ไม่มีค่าเริ่มต้น เพราะ migration และ backup อาจใช้เวลานาน และ `easy-cms migrate` กับ `easy-cms backup` อ่าน config เดียวกัน จึงควรเผื่อเวลาไว้

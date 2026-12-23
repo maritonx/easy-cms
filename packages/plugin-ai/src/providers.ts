@@ -19,16 +19,23 @@ export interface AiProviderDefinition {
   readonly integration: IntegrationConfig
   readonly generate: AiProvider['generate']
   /** The models it offers, for the model's Find button. */
-  readonly models: (values: Values) => Promise<Choice[]>
+  readonly models: (values: Values, via?: Fetch) => Promise<Choice[]>
   readonly defaultModel?: string
 }
 
 const trim = (url: string) => url.replace(/\/+$/, '')
 
-async function request(url: string, init: RequestInit & { signal?: AbortSignal }) {
+/** `via`: core's `fetch` for an address typed in the admin, which stays off the private network. */
+type Fetch = (input: string, init?: RequestInit) => Promise<Response>
+
+async function request(
+  url: string,
+  init: RequestInit & { signal?: AbortSignal },
+  via: Fetch = fetch,
+) {
   let response: Response
   try {
-    response = await fetch(url, {
+    response = await via(url, {
       ...init,
       signal: init.signal ?? AbortSignal.timeout(30_000),
     })
@@ -76,7 +83,7 @@ const modelField = (defaultModel: string | undefined, models: AiProviderDefiniti
           required: true,
           description: { en: 'Find lists the models offered.', th: 'ปุ่มค้นหาแสดง model ที่มี' },
         }),
-    lookup: (values) => models(values),
+    lookup: (values, { cms }) => models(values, cms.outgoing.fetch),
   }) satisfies IntegrationField
 
 const consent = (provider: string, policy: string) => ({
@@ -177,8 +184,13 @@ function openAiCompatible(options: {
     'content-type': 'application/json',
     ...(values.apiKey ? { authorization: `Bearer ${values.apiKey}` } : {}),
   })
-  const models = async (values: Values) => {
-    const body = await request(`${options.base(values)}/models`, { headers: headers(values) })
+  const typed = (via: Fetch | undefined) => (options.official ? undefined : via)
+  const models = async (values: Values, via?: Fetch) => {
+    const body = await request(
+      `${options.base(values)}/models`,
+      { headers: headers(values) },
+      typed(via),
+    )
     return ((body.data ?? []) as { id: string }[])
       .map((m) => ({ value: m.id, label: m.id }))
       .sort((a, b) => a.value.localeCompare(b.value))
@@ -206,21 +218,25 @@ function openAiCompatible(options: {
         type: 'image_url',
         image_url: { url: `data:${i.mediaType};base64,${i.data}` },
       }))
-      const body = await request(`${options.base(values)}/chat/completions`, {
-        method: 'POST',
-        headers: headers(values),
-        signal: req.signal,
-        body: JSON.stringify({
-          model: values.model || options.defaultModel,
-          [options.official ? 'max_completion_tokens' : 'max_tokens']: req.maxTokens,
-          messages: [
-            ...(system ? [{ role: 'system', content: system }] : []),
-            // Text alone as a string: some compatible servers take nothing else.
-            { role: 'user', content: images.length > 0 ? [text, ...images] : req.prompt },
-          ],
-          ...(req.json ? { response_format: { type: 'json_object' } } : {}),
-        }),
-      })
+      const body = await request(
+        `${options.base(values)}/chat/completions`,
+        {
+          method: 'POST',
+          headers: headers(values),
+          signal: req.signal,
+          body: JSON.stringify({
+            model: values.model || options.defaultModel,
+            [options.official ? 'max_completion_tokens' : 'max_tokens']: req.maxTokens,
+            messages: [
+              ...(system ? [{ role: 'system', content: system }] : []),
+              // Text alone as a string: some compatible servers take nothing else.
+              { role: 'user', content: images.length > 0 ? [text, ...images] : req.prompt },
+            ],
+            ...(req.json ? { response_format: { type: 'json_object' } } : {}),
+          }),
+        },
+        typed(req.fetch),
+      )
       const choices = (body.choices ?? []) as { message?: { content?: string } }[]
       const usage = (body.usage ?? {}) as { prompt_tokens?: number; completion_tokens?: number }
       return {

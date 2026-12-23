@@ -86,6 +86,9 @@ What Easy CMS protects for you, what stays your job, and a checklist before goin
   can manage users.
 - **Install plugins you trust.** A plugin runs on your server, and its admin components run with
   the rights of whoever is logged in.
+- **Keep other sites' scripts away from the admin.** Tags on your public pages (Tag Manager, ads,
+  chat) run with the rights of that origin. When the admin is on the same address, a tag that goes
+  bad can act as whoever is logged in: serve the admin on its own host, e.g. `cms.example.com`.
 - **Review migrations** before deploying and keep dependencies updated.
 - **Back up** the database and uploads. See [Backups](./backups).
 
@@ -176,6 +179,9 @@ theirs again.
   trust-proxy, a proxy that changes the `Host` makes admin writes fail with `403`. Vercel and
   Netlify are recognized automatically and need nothing. Without an IP, failed logins count
   per email, and the server log says so.
+- [ ] The connections to the [database](./databases#connections) and the [email](./email) server are
+  encrypted, and [`integrationHosts`](./integrations#private-addresses) lists the private hosts
+  Integrations may call.
 - [ ] `EASY_CMS_SECRET` is random (`openssl rand -hex 32`): in production, one that looks like an
   example or a pattern is refused.
 - [ ] `EASY_CMS_SETUP_CODE` is set until the first admin exists (in production the server warns

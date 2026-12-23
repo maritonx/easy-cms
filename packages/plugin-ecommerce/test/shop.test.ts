@@ -487,6 +487,39 @@ describe('paying by card', () => {
           expect(tx).toMatchObject({ status: 'failed', error: expect.stringContaining('already') })
     }))
 
+  it('lets a customer have only so many orders waiting for money', () =>
+    withStock(async () => {
+      const order = async (email: string, method = 'bank-transfer') =>
+        call('POST', '/shop/checkout', { body: { cart: await redCart(), method, email } })
+      await cms.update('variants', red, { inventory: 100 })
+      for (let i = 0; i < 5; i++) expect((await order('hoard@example.com')).status).toBe(200)
+      const sixth = await order('Hoard@Example.com')
+      expect(sixth.status).toBe(429)
+      expect(sixth.body.errors[0].message).toContain('5 orders are waiting')
+      // Another customer, or a payment that is taken at once, still goes through.
+      expect((await order('other@example.com')).status).toBe(200)
+      expect((await order('hoard@example.com', 'card')).status).toBe(200)
+    }))
+
+  it('limits the checkouts of guests from one address', async () => {
+    const at = (ip: string) => createRestHandler(cms, { getClientIp: () => ip })
+    const send = async (ip: string) =>
+      (
+        await at(ip)(
+          new Request(`${ORIGIN}/api/cms/shop/checkout`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ method: 'bank-transfer', email: 'a@example.com' }),
+          }),
+        )
+      ).status
+    const seen: number[] = []
+    for (let i = 0; i < 21; i++) seen.push(await send(`2001:db8:1:2::${i + 1}`))
+    expect(seen.slice(0, 20)).not.toContain(429)
+    expect(seen[20]).toBe(429)
+    expect(await send('198.51.100.7')).not.toBe(429)
+  })
+
   it('still makes the order of a second card payment taken for the same cart', () =>
     withStock(async () => {
       const cart = await redCart()

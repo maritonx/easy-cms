@@ -146,6 +146,7 @@ import {
 } from './media.js'
 import { MediaFolders, PUBLIC_FILES } from './media-folders.js'
 import { Outbox, type OutboxEntry, type OutboxStep } from './outbox.js'
+import { Outgoing } from './outgoing.js'
 import { DEFAULT_DEPTH, type Loader, MAX_DEPTH, populate } from './populate.js'
 import { RateLimiter } from './rate-limit.js'
 import {
@@ -530,6 +531,8 @@ export class EasyCMS<C extends Config = Config> {
   readonly folders: MediaFolders
   /** Accounts connected to plugins' integrations (`integrations`, Settings → Integrations). */
   readonly integrations: Integrations
+  /** Calls to addresses typed in Integrations, kept off the private network (`integrationHosts`). */
+  readonly outgoing: Outgoing
   /** Email providers chosen in the admin, their webhooks and the suppression list (#404). */
   readonly emailProviders: EmailProviders
   /** Sign-in providers: the config's and those turned on in the admin. */
@@ -592,6 +595,7 @@ export class EasyCMS<C extends Config = Config> {
       (entry) => this.audit.record(entry),
     )
     this.audit = new AuditLog(this as unknown as EasyCMS, (fn) => this.afterCommit(fn))
+    this.outgoing = new Outgoing(config, logger)
     this.integrations = new Integrations(this as unknown as EasyCMS)
     this.emailProviders = new EmailProviders(this as unknown as EasyCMS)
     this.signIn = new SignInProviders(this as unknown as EasyCMS)

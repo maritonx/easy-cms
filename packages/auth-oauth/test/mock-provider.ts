@@ -23,6 +23,8 @@ export interface MockProvider {
   readonly url: string
   readonly clientId: string
   readonly clientSecret: string
+  /** ID tokens are signed with a key the provider doesn't publish, as a forged one would be. */
+  forge(on: boolean): void
   /** The next sign-in is this account, without the form. */
   signInAs(account: MockAccount): void
   close(): Promise<void>
@@ -46,6 +48,8 @@ export async function startMockProvider(port = 0): Promise<MockProvider> {
   const grants = new Map<string, Grant>()
   const tokens = new Map<string, MockAccount>()
   let next: MockAccount | undefined
+  let forged = false
+  const { privateKey: anotherKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
   let url = ''
 
   const json = (res: ServerResponse, status: number, body: unknown) => {
@@ -77,7 +81,9 @@ export async function startMockProvider(port = 0): Promise<MockProvider> {
         ...account.claims,
       }),
     )
-    const signature = createSign('RSA-SHA256').update(`${header}.${payload}`).sign(privateKey)
+    const signature = createSign('RSA-SHA256')
+      .update(`${header}.${payload}`)
+      .sign(forged ? anotherKey : privateKey)
     return `${header}.${payload}.${b64(signature)}`
   }
   /** Back to the client with a code for this account. */
@@ -213,6 +219,9 @@ export async function startMockProvider(port = 0): Promise<MockProvider> {
     url,
     clientId,
     clientSecret,
+    forge: (on) => {
+      forged = on
+    },
     signInAs: (account) => {
       next = account
     },

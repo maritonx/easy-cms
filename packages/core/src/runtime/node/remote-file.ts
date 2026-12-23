@@ -125,7 +125,7 @@ export function hostAllowed(host: string, allowedHosts: readonly string[]): bool
 }
 
 /** A DNS lookup that refuses private addresses, so a public name can't point inside. */
-function guardedLookup(allowPrivate: boolean): LookupFunction {
+export function guardedLookup(allowPrivate: boolean): LookupFunction {
   return (hostname, options, callback) => {
     dnsLookup(hostname, { ...options, all: true }, (error, addresses: LookupAddress[]) => {
       if (error) return callback(error, '', 4)

@@ -305,7 +305,8 @@ oidc({
 })
 ```
 
-`groupsClaim` เป็นชื่อ claim ชั้นบนสุดของ token ไม่ใช่ path เข้าไปข้างใน ปุ่ม **ทดสอบเข้าสู่ระบบ** ที่ ตั้งค่า → Integrations
+`groupsClaim` เป็นชื่อ claim ชั้นบนสุดของ token ไม่ใช่ path เข้าไปข้างใน ถ้า claim เป็น object (role ของ Zitadel) จะใช้ชื่อ key
+ปุ่ม **ทดสอบเข้าสู่ระบบ** ที่ ตั้งค่า → Integrations
 บอกว่าได้กลุ่มมากี่กลุ่ม
 
 `id` ห้ามซ้ำกับ action ของการเข้าสู่ระบบใต้ `/auth/` (`login`, `logout`, `me`, `init`, `signup`,

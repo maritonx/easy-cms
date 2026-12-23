@@ -7,6 +7,7 @@ import type {
   GlobalConfig,
 } from '@easy-cms/core'
 import { definePlugin } from '@easy-cms/core'
+import { clientLimiter } from '@easy-cms/core/internal'
 import { AUDIENCE, audienceCollection } from './audience.js'
 import { GA4, ga4Integration, HITS, hitsCollection, hitsJob, onOrder } from './ga4.js'
 import { importCommand } from './import.js'
@@ -291,10 +292,13 @@ export function analyticsPlugin(options: AnalyticsPluginOptions = {}) {
       },
     }
 
+    // A choice is a row that stays: one visitor can't fill the table.
+    const limitConsent = clientLimiter(config.secret, 'easy-consent-rate', { max: 30, window: 600 })
     const consentEndpoint: Endpoint = {
       path: '/analytics/consent',
       method: 'post',
-      handler: async ({ json, cms, context }) => {
+      handler: async ({ json, cms, context, ip }) => {
+        if (limitConsent(ip)) return new Response(null, { status: 429 })
         const body = (await json().catch(() => null)) as Record<string, unknown> | null
         const id = body?.id
         const version = body?.version

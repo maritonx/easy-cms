@@ -1,10 +1,15 @@
+import type { EasyCMS } from '@easy-cms/core'
 import { ChannelError, type SocialChannel, type SocialMessage } from './channel.js'
 import { hmac } from './runtime.js'
 
 // A URL that gets each post as signed JSON: a Make, n8n or Zapier scenario that posts it to LinkedIn or
 // anywhere else. Signed like Easy CMS's webhooks, so `verifyWebhook` checks it.
 
-async function post(values: Readonly<Record<string, string>>, body: Record<string, unknown>) {
+async function post(
+  cms: EasyCMS,
+  values: Readonly<Record<string, string>>,
+  body: Record<string, unknown>,
+) {
   const url = values.url ?? ''
   if (!/^https?:\/\//.test(url)) throw new ChannelError('The webhook URL is not http(s)', true)
   const json = JSON.stringify(body)
@@ -21,7 +26,7 @@ async function post(values: Readonly<Record<string, string>>, body: Record<strin
       `v1=${hmac(values.secret, `${delivery}.${timestamp}.${json}`, 'hex')}`
   let response: Response
   try {
-    response = await fetch(url, {
+    response = await cms.outgoing.fetch(url, {
       method: 'POST',
       headers,
       body: json,
@@ -70,14 +75,14 @@ export const webhook: SocialChannel = {
       },
     ],
     // Test sends `{ test: true }`: the scenario can ignore it.
-    async test(values) {
+    async test(values, { cms }) {
       try {
-        await post(values, { test: true })
+        await post(cms, values, { test: true })
         return { ok: true, account: new URL(values.url ?? '').host }
       } catch (error) {
         return { ok: false, message: (error as Error).message }
       }
     },
   },
-  send: (values, message: SocialMessage) => post(values, { ...message }),
+  send: (values, message: SocialMessage, { cms }) => post(cms, values, { ...message }),
 }

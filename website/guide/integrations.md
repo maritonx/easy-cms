@@ -38,6 +38,27 @@ many still use it.
 An **environment variable** named in `env` wins over the admin. When every field is set there,
 the provider has an "Environment" connection that can't be changed in the admin.
 
+## Private addresses
+
+Some connections take an address: a webhook, an OpenAI-compatible server, a sign-in provider. The
+server calls it, so an address on your private network (`localhost`, `10.…`, a cloud's metadata
+service) would reach things visitors can't. `integrationHosts` lists the private hosts allowed:
+
+```ts
+export default defineConfig({
+  integrationHosts: ['localhost', '*.corp.example'], // [] for none
+})
+```
+
+With a list, every other private address is refused when a connection is saved or tested, and by
+the built-in webhook, OpenAI-compatible and OpenID Connect integrations each time they call it,
+redirects included. New projects start with `[]`. Without the option, admins may use any address
+(other roles can't use private ones) and the server log names the private hosts called in
+production, so you can list them.
+
+In your own integration, call typed addresses with `cms.outgoing.fetch(url, init)`, which checks
+them the same way.
+
 ## Declaring an integration
 
 Plugins add theirs to `integrations` (a site can too):

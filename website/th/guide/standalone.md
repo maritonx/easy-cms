@@ -72,7 +72,7 @@ easy-cms serve [--port <n>] [--host <host>] [--watch] [--trust-proxy]
 | `--port` | `PORT` จากนั้น `4000` | |
 | `--host` | `HOST` จากนั้นทุก interface | |
 | `--watch` | ปิด | โหลดใหม่เมื่อมีการเปลี่ยนแปลง (ช่วงพัฒนา) |
-| `--trust-proxy` | ปิด | ใช้ `X-Forwarded-For` (จำกัดอัตราการเข้าสู่ระบบ) และ `X-Forwarded-Proto` (secure cookie) จาก reverse proxy ของคุณ |
+| `--trust-proxy` | ปิด | ใช้ `X-Forwarded-For` (จำกัดอัตราการเข้าสู่ระบบ) และ `X-Forwarded-Proto` (secure cookie) จาก reverse proxy ของคุณ หรือตั้ง `EASY_CMS_TRUST_PROXY=true` |
 
 `easy-cms serve` อ่าน `.env` จาก root ของโปรเจกต์ เช่นเดียวกับคำสั่ง CLI อื่นๆ ทั้งหมด
 

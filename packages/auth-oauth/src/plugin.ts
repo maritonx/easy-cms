@@ -213,13 +213,13 @@ export const oidcSignIn: IntegrationConfig = {
     }),
   ],
   // Reads the provider's discovery document: the issuer is right and it answers.
-  test: async (values) => {
+  test: async (values, { cms }) => {
     try {
       const url = new URL(
         '.well-known/openid-configuration',
         `${withoutSlash(values.issuer ?? '')}/`,
       )
-      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+      const response = await cms.outgoing.fetch(url, { signal: AbortSignal.timeout(10_000) })
       if (!response.ok) return { ok: false, message: `${url} answered ${response.status}` }
       const doc = (await response.json()) as { issuer?: string }
       return { ok: true, ...(doc.issuer ? { account: doc.issuer } : {}) }
@@ -228,8 +228,9 @@ export const oidcSignIn: IntegrationConfig = {
     }
   },
   signIn: {
-    create: (values) =>
+    create: (values, { cms }) =>
       oidc({
+        fetch: cms.outgoing.fetch,
         id: values.id ?? '',
         name: values.label || 'SSO',
         issuer: values.issuer ?? '',

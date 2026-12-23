@@ -1,4 +1,4 @@
-import type { IntegrationConfig } from '@easy-cms/core'
+import type { EasyCMS, IntegrationConfig } from '@easy-cms/core'
 
 /** What a channel posts: the text for it, a link, a public image URL, and the source document. */
 export interface SocialMessage {
@@ -36,6 +36,7 @@ export interface SocialChannel {
   readonly send: (
     values: Readonly<Record<string, string>>,
     message: SocialMessage,
+    args: { readonly cms: EasyCMS },
   ) => Promise<{ url?: string | null }>
 }
 

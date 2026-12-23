@@ -259,6 +259,7 @@ Runs Easy CMS without Nuxt or Next.js: the admin at /admin, the REST API at /api
   --host <host>    Interface to listen on (default: HOST, then all interfaces)
   --watch          Reload when the config or files it imports change (development)
   --trust-proxy    Trust X-Forwarded-For / X-Forwarded-Proto from your reverse proxy
+                   (or EASY_CMS_TRUST_PROXY=true)
 
 In production (NODE_ENV=production) pending migrations stop the server from starting.
 `,
@@ -921,7 +922,7 @@ async function serve(
     logger: serverLogger,
     loadConfig: load,
     watch: values.watch ?? false,
-    trustProxy: values['trust-proxy'] ?? false,
+    trustProxy: values['trust-proxy'] ?? process.env.EASY_CMS_TRUST_PROXY === 'true',
   })
   const admin = `${server.url}/${config.admin.path.replace(/^\/+|\/+$/g, '')}`
   if (json) {

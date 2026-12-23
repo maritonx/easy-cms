@@ -45,7 +45,7 @@ describe('smtp', () => {
         { key: 'host', value: 'smtp.env.example', source: 'SMTP_HOST' },
         { key: 'port', value: '587', source: 'default' },
         { key: 'secure', value: 'false', source: 'port 465 or not' },
-        { key: 'requireTLS', value: 'true', source: 'port 587 or not' },
+        { key: 'requireTLS', value: 'true', source: 'default' },
         { key: 'user', value: 'mailer', source: 'SMTP_USER' },
         { key: 'password', value: 'set', source: 'SMTP_PASSWORD' },
         { key: 'from', value: 'Site <site@example.org>', source: 'smtp({ from })' },
@@ -54,6 +54,21 @@ describe('smtp', () => {
     } finally {
       process.env = saved
     }
+  })
+
+  it('asks for STARTTLS on every port of a server elsewhere', () => {
+    const requires = (host: string, port: number, more = {}) =>
+      smtp({ host, port, ...more })
+        .describe?.()
+        .find((s) => s.key === 'requireTLS')?.value
+    for (const port of [25, 587, 2525]) expect(requires('smtp.example.org', port)).toBe('true')
+    // TLS from the start.
+    expect(requires('smtp.example.org', 465)).toBe('false')
+    expect(requires('smtp.example.org', 2465, { secure: true })).toBe('false')
+    // A mail catcher or a relay nearby.
+    for (const host of ['localhost', '127.0.0.1', '10.0.0.4', '::1', 'mailpit', 'mail.internal'])
+      expect(requires(host, 1025), host).toBe('false')
+    expect(requires('smtp.example.org', 25, { requireTLS: false })).toBe('false')
   })
 
   it('checks the connection without sending', async () => {
