@@ -1253,6 +1253,8 @@ const en = {
   'sessions.end': 'Sign out',
   'sessions.endOthers': 'Sign out everywhere else',
   'sessions.ended': 'Signed out there',
+  'sessions.showAll': 'Show all ({count})',
+  'confirmOwner.wrong': 'That password is not right.',
   'confirmOwner.title': 'Confirm it’s you',
   'confirmOwner.password':
     'This changes how your account is signed in to. Enter your password to go on.',
@@ -2874,6 +2876,8 @@ const th: Record<MessageKey, string> = {
   'sessions.end': 'ออกจากระบบ',
   'sessions.endOthers': 'ออกจากระบบเครื่องอื่นทั้งหมด',
   'sessions.ended': 'ออกจากระบบเครื่องนั้นแล้ว',
+  'sessions.showAll': 'แสดงทั้งหมด ({count})',
+  'confirmOwner.wrong': 'รหัสผ่านไม่ถูกต้อง',
   'confirmOwner.title': 'ยืนยันว่าเป็นคุณ',
   'confirmOwner.password': 'การเปลี่ยนนี้มีผลกับวิธีเข้าสู่ระบบของบัญชี ใส่รหัสผ่านเพื่อทำต่อ',
   'confirmOwner.provider': 'การเปลี่ยนนี้มีผลกับวิธีเข้าสู่ระบบของบัญชี เข้าสู่ระบบอีกครั้งแล้วลองใหม่',

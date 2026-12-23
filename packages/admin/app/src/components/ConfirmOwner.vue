@@ -49,7 +49,7 @@ async function submit() {
     code.value = ''
     if (!(e instanceof ApiError)) error.value = String(e)
     else if (e.status === 429) error.value = t('login.locked')
-    else if (e.fieldErrors.password) error.value = t('login.failed')
+    else if (e.fieldErrors.password) error.value = t('confirmOwner.wrong')
     else if (e.fieldErrors.code) error.value = t('totp.wrong')
     else error.value = e.message
   } finally {

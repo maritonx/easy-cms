@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { OwnSessions, SessionSummary } from '@easy-cms/core'
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { ApiError, api } from '../lib/api'
 import { asOwner } from '../lib/confirm-owner'
 import { formatDate, t } from '../lib/i18n'
@@ -10,10 +10,14 @@ import { notify } from '../lib/toast'
 /** Where the user is signed in, to end what they don't recognise. */
 const sessions = ref<SessionSummary[]>([])
 const busy = ref(false)
+/** This browser first, then the ones used last; a long list is folded. */
+const FIRST = 5
+const all = ref(false)
+const shown = computed(() => (all.value ? sessions.value : sessions.value.slice(0, FIRST)))
 
 async function load() {
   sessions.value = await api<OwnSessions>('GET', '/auth/sessions')
-    .then((r) => r.docs)
+    .then((r) => [...r.docs].sort((a, b) => Number(b.current) - Number(a.current)))
     .catch(() => [])
 }
 onMounted(load)
@@ -66,7 +70,7 @@ async function end(id?: SessionSummary['id']) {
     <h2 id="sessions-heading" class="section-title">{{ t('sessions.title') }}</h2>
     <p class="muted hint">{{ t('sessions.hint') }}</p>
     <ul class="list">
-      <li v-for="s in sessions" :key="String(s.id)">
+      <li v-for="s in shown" :key="String(s.id)">
         <span class="who">
           <strong>{{ browser(s.userAgent) }}</strong>
           <span class="muted small">{{ s.current ? t('sessions.current') : t('sessions.lastUsed', { date: formatDate(s.lastUsedAt) }) }}{{ method(s.method) }}</span>
@@ -74,13 +78,19 @@ async function end(id?: SessionSummary['id']) {
         <button v-if="!s.current" type="button" class="btn btn-sm btn-ghost" :disabled="busy" @click="end(s.id)">{{ t('sessions.end') }}</button>
       </li>
     </ul>
-    <div v-if="sessions.length > 2">
+    <div v-if="sessions.length > 2" class="row">
+      <button v-if="sessions.length > shown.length" type="button" class="btn btn-sm" @click="all = true">{{ t('sessions.showAll', { count: sessions.length }) }}</button>
       <button type="button" class="btn btn-sm" :disabled="busy" @click="end()">{{ t('sessions.endOthers') }}</button>
     </div>
   </section>
 </template>
 
 <style scoped>
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
 .hint {
   margin: 0;
   font-size: 0.875rem;
