@@ -1,5 +1,22 @@
 # easy-cms
 
+## 1.67.0
+
+### Minor Changes
+
+- ff6de1a: Codes from an authenticator app (TOTP) when signing in with a password. Anyone can turn it on in Account, with ten recovery codes, and `auth.totp.requiredRoles`, or Settings → Single sign-on, says which roles must: they set one up at their next login, before they get in. An admin can reset another user's app, and `easy-cms reset-totp <email>` does it on the server. `POST /auth/login` and the other routes that sign in then answer `401` with `totp`, to finish at `POST /auth/totp`. Single sign-on, site members and API keys aren't affected. **Create a migration** (`easy-cms migrate:create authenticator-apps`): it adds the `user-totp` table. After rotating the secret, run `easy-cms secrets:rotate` before removing the old one: it encrypts the apps again too.
+- 3e2150e: `postgres({ schema: 'easy_cms' })` keeps every table in a Postgres schema of its own: queries name it, whatever the role's `search_path`. Migration files don't, so the ones you have stay as they are. `easy-cms migrate:schema` moves an existing install's tables there in one transaction; the Database isolation guide shows how to do it with the site up. In your own `cms.sql`, name the schema: `easy_cms.ecms_posts`.
+- ac292dc: Roles from identity-provider groups. `auth.providerRoles`, or Settings → Single sign-on, says which group at Microsoft Entra ID or another OpenID Connect provider gives which role, and people get it again each time they sign in. In none of the groups they get the default role, or can't sign in and lose their sessions; when the provider doesn't send the groups, they can't sign in and nothing else changes. A role that comes from groups can't be changed by hand. Not yet tested with a real Entra ID organization. Also: `auth.locked` no longer logs a warning as an unknown option.
+
+### Patch Changes
+
+- Updated dependencies [ff6de1a]
+- Updated dependencies [3e2150e]
+- Updated dependencies [ac292dc]
+- Updated dependencies [21410a9]
+  - @easy-cms/core@1.67.0
+  - @easy-cms/admin@1.67.0
+
 ## 1.66.0
 
 ### Patch Changes

@@ -1,5 +1,20 @@
 # @easy-cms/drizzle
 
+## 1.67.0
+
+### Minor Changes
+
+- e3501de: In production the app can connect to Postgres as a role that only reads and writes data: starting up and `/readyz` read the migrations table and no longer run `CREATE TABLE IF NOT EXISTS`. Run `easy-cms migrate` as the role that owns the schema; run as another, it now says so. The Database isolation guide shows how to set up both roles.
+- 3e2150e: `postgres({ schema: 'easy_cms' })` keeps every table in a Postgres schema of its own: queries name it, whatever the role's `search_path`. Migration files don't, so the ones you have stay as they are. `easy-cms migrate:schema` moves an existing install's tables there in one transaction; the Database isolation guide shows how to do it with the site up. In your own `cms.sql`, name the schema: `easy_cms.ecms_posts`.
+
+### Patch Changes
+
+- Updated dependencies [ff6de1a]
+- Updated dependencies [3e2150e]
+- Updated dependencies [ac292dc]
+- Updated dependencies [21410a9]
+  - @easy-cms/core@1.67.0
+
 ## 1.66.0
 
 ### Minor Changes

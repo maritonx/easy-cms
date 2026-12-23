@@ -1,5 +1,19 @@
 # @easy-cms/auth-oauth
 
+## 1.67.0
+
+### Minor Changes
+
+- ac292dc: Roles from identity-provider groups. `auth.providerRoles`, or Settings → Single sign-on, says which group at Microsoft Entra ID or another OpenID Connect provider gives which role, and people get it again each time they sign in. In none of the groups they get the default role, or can't sign in and lose their sessions; when the provider doesn't send the groups, they can't sign in and nothing else changes. A role that comes from groups can't be changed by hand. Not yet tested with a real Entra ID organization. Also: `auth.locked` no longer logs a warning as an unknown option.
+
+### Patch Changes
+
+- Updated dependencies [ff6de1a]
+- Updated dependencies [3e2150e]
+- Updated dependencies [ac292dc]
+- Updated dependencies [21410a9]
+  - @easy-cms/core@1.67.0
+
 ## 1.66.0
 
 ### Patch Changes
