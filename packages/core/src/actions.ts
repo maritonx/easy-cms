@@ -2,6 +2,7 @@
 // on several documents at once (through bulk operations), and over REST and `cms.runAction`.
 import type { AuthUser, ID, RequestContext, Where } from './access.js'
 import { evaluateAccess } from './access-control.js'
+import { keyAllows } from './api-keys.js'
 import type {
   ActionArgs,
   ActionPlace,
@@ -70,6 +71,8 @@ async function refusal(
   context: RequestContext | undefined,
 ): Promise<'forbidden' | 'not-applicable' | null> {
   if (!(await roleAllows(cms, args.user, args.collection, action))) return 'forbidden'
+  // An API key only narrows its user, whatever the action's own `access` says.
+  if (!keyAllows(args.user, { collection: args.collection }, 'update')) return 'forbidden'
   const allowed = action.access
     ? await action.access(args)
     : (await cms.documentPermissions(args.collection as never, args.doc.id, args.user, context))

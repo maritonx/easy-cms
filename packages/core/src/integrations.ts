@@ -59,6 +59,12 @@ export interface IntegrationField {
   readonly required?: boolean
   /** Encrypted at rest and never sent back to the admin (shown as `••••1234`). */
   readonly secret?: boolean
+  /**
+   * Where the connection's secrets are sent, e.g. a server's address: changing it (for a URL, its
+   * origin) asks for the secrets again, so nobody can point a stored one at a server of their own.
+   * Default: `true` for `type: 'url'`.
+   */
+  readonly destination?: boolean
 }
 
 export interface IntegrationTestResult {
@@ -910,6 +916,26 @@ export class Integrations {
     }
     return out
   }
+  /** Secrets kept from before go only where they went before (`IntegrationField.destination`). */
+  private checkDestination(
+    def: IntegrationConfig,
+    kept: Readonly<Record<string, string>>,
+    given: Readonly<Record<string, string>>,
+  ) {
+    const fields = def.fields ?? []
+    const moved = fields.some(
+      (f) =>
+        !f.secret &&
+        (f.destination ?? f.type === 'url') &&
+        given[f.name] !== undefined &&
+        serverOf(given[f.name]) !== serverOf(kept[f.name]),
+    )
+    if (!moved) return
+    const errors = fields
+      .filter((f) => f.secret && kept[f.name] && !given[f.name])
+      .map((f) => ({ field: f.name, message: 'must be entered again when the address changes' }))
+    if (errors.length) throw new ValidationError(CONNECTIONS, errors)
+  }
   private async uniqueName(id: string, name: string, self?: ID) {
     const trimmed = name.trim()
     if (!trimmed || trimmed.length > 60)
@@ -993,7 +1019,10 @@ export class Integrations {
     if (input.name !== undefined) next.name = await this.uniqueName(id, String(input.name), cid)
     if (input.values !== undefined) {
       await this.cms.signIn.guard(id, cid)
-      const values = { ...this.decrypt(row), ...this.cleanValues(def, input.values) }
+      const stored = this.decrypt(row)
+      const given = this.cleanValues(def, input.values)
+      this.checkDestination(def, stored, given)
+      const values = { ...stored, ...given }
       this.checkFields(def, values, false)
       Object.assign(next, this.seal(def, values), { lastError: null })
     }
@@ -1149,7 +1178,10 @@ export class Integrations {
       input.connection !== undefined && input.connection !== null
         ? this.decrypt(await this.row(id, input.connection as ID))
         : {}
-    const values = { ...stored, ...this.envValues(def), ...this.cleanValues(def, input.values) }
+    const given = this.cleanValues(def, input.values)
+    const kept = { ...stored, ...this.envValues(def) }
+    this.checkDestination(def, kept, given)
+    const values = { ...kept, ...given }
     try {
       return { choices: [...(await field.lookup(values, { cms: this.cms }))].slice(0, 100) }
     } catch (error) {
@@ -1329,5 +1361,15 @@ export class Integrations {
         name: String(r.name),
         error: String(r.lastError),
       }))
+  }
+}
+
+/** The server a destination names: a URL's origin (its path may change), or the text itself. */
+function serverOf(value: string | undefined): string | undefined {
+  try {
+    const { origin } = new URL(value ?? '')
+    return origin === 'null' ? value : origin
+  } catch {
+    return value
   }
 }

@@ -599,6 +599,18 @@ describe('limits', () => {
       options,
     )
     expect((result.body as Result).errors?.[0]?.extensions?.code).toBe('QUERY_TOO_LARGE')
+    // Lists count before they run, empty ones too: aliases can't ask for any number of them.
+    const lists = (count: number) =>
+      runGraphQL(
+        cms as unknown as EasyCMS,
+        null,
+        {
+          query: `{ ${Array.from({ length: count }, (_, i) => `a${i}: posts(where: { title: { equals: "none" } }) { totalDocs }`).join(' ')} }`,
+        },
+        { ...options, documents: 100 },
+      ).then((r) => (r.body as Result).errors?.[0]?.extensions?.code)
+    expect(await lists(10)).toBeUndefined()
+    expect(await lists(11)).toBe('QUERY_TOO_LARGE')
     const introspection = await runGraphQL(
       cms as unknown as EasyCMS,
       null,

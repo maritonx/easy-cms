@@ -18,7 +18,8 @@ Easy CMS ป้องกันอะไรให้บ้าง อะไรย�
   (`__Host-ecms-session`, `__Host-ecms-csrf`, `__Host-ecms-sso`) จึงตั้งได้จาก host นี้เท่านั้น subdomain ตั้งไม่ได้
   ส่วนตอนพัฒนาผ่าน HTTP ธรรมดาจะใช้ชื่อเดิม cookie ชื่อเดิมยังอ่านได้อยู่ และการ logout จะล้างทั้งสองแบบ
 - **จำกัดการ login**: ล้มเหลว 5 ครั้งต่อ email (และ IP ถ้ารู้) ภายใน 15 นาที การ login จะตอบ `429`
-  (`auth.maxLoginAttempts`, `auth.lockWindow`)
+  (`auth.maxLoginAttempts`, `auth.lockWindow`) เครือข่ายเดียวที่ลองหลาย email และ email เดียวที่ถูกลองจากหลายเครือข่าย
+  ก็[ถูกจำกัดเช่นกัน](./auth#login-limits)
 - **ขั้นที่สอง** ด้วยรหัสจาก[แอปยืนยันตัวตน](./auth#authenticator-app) สำหรับคนที่เปิดใช้ และ role ที่กำหนดให้ต้องใช้
   คีย์ของแอปเข้ารหัสด้วย `EASY_CMS_SECRET`
 - การ logout การเปลี่ยนรหัสผ่าน หรือการปิดใช้งานผู้ใช้ จะปิดทุก session ของคนนั้น

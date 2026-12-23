@@ -191,6 +191,22 @@ export class PayloadTooLargeError extends EasyCMSError {
 const SEPARATOR = ' → '
 
 /**
+ * A database driver's `Failed query: <SQL>` message without its `params:`, the values of the
+ * query: password hashes, emails and whatever else was being saved don't belong in a log.
+ */
+export function withoutParams(message: string): string {
+  if (!message.includes('Failed query')) return message
+  const at = message.search(/\r?\nparams:/)
+  return at < 0 ? message : message.slice(0, at)
+}
+
+/** An error's stack, its message without the values of a failed query. */
+export function safeStack(error: Error): string | undefined {
+  const safe = withoutParams(error.message)
+  return safe === error.message ? error.stack : error.stack?.replace(error.message, () => safe)
+}
+
+/**
  * An error's message with the messages of its causes, e.g. `Failed query: … → fetch failed`: a
  * database driver's own error is often only in `cause`. At most `max` characters; when it's
  * longer, the first message is shortened, so the reason at the end stays.
@@ -200,7 +216,11 @@ export function errorText(error: unknown, max = 500): string {
   let current: unknown = error
   for (let depth = 0; current && depth < 5; depth++) {
     const message =
-      current instanceof Error ? current.message : typeof current === 'string' ? current : ''
+      current instanceof Error
+        ? withoutParams(current.message)
+        : typeof current === 'string'
+          ? withoutParams(current)
+          : ''
     // Easy CMS's own `code` (`VALIDATION_ERROR`, …) is a kind of error, not its reason: the
     // message says it, and a stored or shown error doesn't need it.
     const code = current instanceof EasyCMSError ? undefined : (current as { code?: unknown }).code
@@ -210,7 +230,7 @@ export function errorText(error: unknown, max = 500): string {
     if (text && !parts.some((p) => p.includes(text))) parts.push(text)
     current = (current as { cause?: unknown }).cause
   }
-  const text = parts.join(SEPARATOR) || String(error)
+  const text = parts.join(SEPARATOR) || withoutParams(String(error))
   if (text.length <= max) return text
   const reason = parts.slice(1).join(SEPARATOR)
   const room = max - reason.length - SEPARATOR.length - 1

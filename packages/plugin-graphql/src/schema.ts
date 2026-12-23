@@ -88,6 +88,8 @@ export interface SchemaOptions {
 
 /** The most documents one list returns, as in REST. */
 export const MAX_LIMIT = 100
+/** What a list counts for at least towards `limits.documents`: its queries cost that much. */
+const LIST_COST = 10
 
 /** Type names the schema always has. */
 const RESERVED = new Set([
@@ -779,12 +781,12 @@ class Builder {
       args: { id: { type: new GraphQLNonNull(GraphQLID) }, ...this.readArgs(drafts) },
       resolve: async (_source, args: Data, ctx: GraphQLContext) => {
         const read = this.readOf(args, ctx)
+        ctx.count(1)
         const doc = await ctx.cms.findById(slug, toId(args.id), {
           ...access(ctx),
           depth: 0,
           ...read,
         })
-        if (doc) ctx.count(1)
         return tag(doc, read)
       },
     }
@@ -817,6 +819,8 @@ class Builder {
         if (!Number.isInteger(limit) || limit < 1 || limit > MAX_LIMIT)
           throw userError(`limit must be between 1 and ${MAX_LIMIT}`)
         const read = this.readOf(args, ctx)
+        // Before the query, so many aliased lists in one request stop at the limit, empty or not.
+        ctx.count(LIST_COST)
         const result = await ctx.cms.find(slug, {
           ...access(ctx),
           depth: 0,
@@ -826,7 +830,7 @@ class Builder {
           ...(Array.isArray(args.sort) && args.sort.length ? { sort: args.sort as string[] } : {}),
           ...read,
         })
-        ctx.count(result.docs.length)
+        ctx.count(Math.max(0, result.docs.length - LIST_COST))
         return { ...result, docs: result.docs.map((d) => tag(d, read)) }
       },
     }

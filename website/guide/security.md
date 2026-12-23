@@ -21,7 +21,8 @@ What Easy CMS protects for you, what stays your job, and a checklist before goin
   can set them, not a subdomain. Over plain HTTP in development they keep the plain names.
   Cookies under the old plain names are still read, and logging out clears both.
 - **Logins are rate-limited**: after 5 failures for an email (and IP, when known) within 15
-  minutes, login answers `429` (`auth.maxLoginAttempts`, `auth.lockWindow`).
+  minutes, login answers `429` (`auth.maxLoginAttempts`, `auth.lockWindow`). One network trying many
+  emails, and one email tried from many networks, are [limited too](./auth#login-limits).
 - **A second step** with a code from an [authenticator app](./auth#authenticator-app) for anyone who
   turns it on, and for the roles that must. The app's key is encrypted with `EASY_CMS_SECRET`.
 - Logging out, changing the password or deactivating a user ends all of their sessions.

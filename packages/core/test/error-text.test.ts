@@ -13,7 +13,7 @@ function failedQuery(sql: string, reason: string): Error {
 describe('errorText', () => {
   it('follows the causes, with the code when the message lacks it', () => {
     expect(errorText(failedQuery('select 1', 'remaining connection slots are reserved'))).toBe(
-      'Failed query: select 1\nparams: 1 → remaining connection slots are reserved 53300',
+      'Failed query: select 1 → remaining connection slots are reserved 53300',
     )
     expect(errorText('plain')).toBe('plain')
     expect(errorText(new Error('same', { cause: new Error('same') }))).toBe('same')

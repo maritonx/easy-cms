@@ -187,7 +187,8 @@ export class SignInRules {
    * can't be read, rather than letting people in with the role they had. @internal
    */
   async roleRule(provider: string): Promise<ProviderRoleRule | null> {
-    const { roles } = await this.current(false, true)
+    // Fresh: a group taken out of the rules loses its role at the next sign-in, not 30 s later.
+    const { roles } = await this.current(true, true)
     return Object.hasOwn(roles, provider) ? (roles[provider] ?? null) : null
   }
 
