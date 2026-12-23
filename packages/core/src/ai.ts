@@ -2,9 +2,11 @@ import type { AuthUser, ID } from './access.js'
 import { AI_USAGE, CONNECTIONS, MEDIA } from './builtins.js'
 import type { ResolvedConfig } from './config.js'
 import {
+  ERROR_KIND,
   errorText,
   ForbiddenError,
   QueryError,
+  SharedError,
   TooManyRequestsError,
   ValidationError,
 } from './errors.js'
@@ -35,7 +37,10 @@ export interface AiProviderResult {
 }
 
 /** A provider's refusal: `status` says whether to retry (429, 5xx) or the key is wrong (401, 403). */
-export class AiProviderError extends Error {
+export class AiProviderError extends SharedError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'AiProviderError'
+
   readonly status: number | undefined
   constructor(message: string, status?: number) {
     super(message)
