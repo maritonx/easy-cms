@@ -444,6 +444,12 @@ export class Auth {
   async verifyEmail(args: { token: string; ip?: string | undefined }): Promise<Session> {
     const key = this.attemptKey('verify-token', args.ip)
     await this.checkRateLimit(key)
+    const refuse = async (): Promise<never> => {
+      await this.recordFailure(key)
+      throw new ValidationError(USERS, [
+        { field: 'token', message: 'This link has expired or is not valid' },
+      ])
+    }
     const token = String(args.token ?? '')
     const claims = readPasswordToken(token)
     const id = claims && (/^\d+$/.test(claims.userId) ? Number(claims.userId) : claims.userId)
@@ -459,20 +465,18 @@ export class Auth {
       (claims?.email !== undefined && claims.email !== emailFingerprint(user.email)) ||
       !passwordTokenMatches(this.secrets, token, passwordFingerprint(user.passwordHash))
     ) {
-      await this.recordFailure(key)
-      throw new ValidationError(USERS, [
-        { field: 'token', message: 'This link has expired or is not valid' },
-      ])
+      return refuse()
     }
+    const { id: _id, ...rest } = user
+    // Two requests with one link: only the first writes.
+    const saved = await this.db.update({
+      collection: USERS,
+      id: user.id,
+      data: { ...rest, emailVerified: true },
+      where: { and: [{ emailVerified: { equals: false } }, sameAccount(user)] },
+    })
+    if (!saved) return refuse()
     await this.clearFailures(key)
-    {
-      const { id: _id, ...rest } = user
-      await this.db.update({
-        collection: USERS,
-        id: user.id,
-        data: { ...rest, emailVerified: true },
-      })
-    }
     const verified = (await this.db.findById({ collection: USERS, id: user.id })) as RawDocument
     await this.cms.audit.record({
       action: 'email.verified',
@@ -819,15 +823,23 @@ export class Auth {
   }): Promise<Session & { purpose: PasswordPurpose }> {
     const key = this.attemptKey('reset-token', args.ip)
     await this.checkRateLimit(key)
-    const found = await this.passwordTokenUser(String(args.token ?? ''))
-    if (!found) {
+    const refuse = async (): Promise<never> => {
       await this.recordFailure(key)
       throw new ValidationError(USERS, [
         { field: 'token', message: 'This link has expired or was already used' },
       ])
     }
-    // The Local API hashes the password and signs the account out everywhere.
-    await this.cms.update(USERS, found.user.id as ID, { password: args.password })
+    const found = await this.passwordTokenUser(String(args.token ?? ''))
+    if (!found) return refuse()
+    // The Local API hashes the password and signs the account out everywhere. Two requests with
+    // one link: only the first writes.
+    const saved = await this.cms.update(
+      USERS,
+      found.user.id as ID,
+      { password: args.password },
+      { where: sameAccount(found.user) },
+    )
+    if (!saved) return refuse()
     await this.clearFailures(key)
     const user = (await this.db.findById({ collection: USERS, id: found.user.id })) as RawDocument
     await this.cms.audit.record({
@@ -1102,6 +1114,19 @@ export class Auth {
 
 /** One network, or one email, may fail `auth.maxLoginAttempts` times this in all. */
 const LOGIN_TOTAL = 20
+
+/**
+ * Matches the account while it is as its link was checked: the same email, and the password it
+ * was read with (none yet, when invited).
+ */
+const sameAccount = ({ email, passwordHash }: RawDocument): Where => ({
+  and: [
+    { email: { equals: email as string } },
+    {
+      passwordHash: typeof passwordHash === 'string' ? { equals: passwordHash } : { exists: false },
+    },
+  ],
+})
 
 /** Where the password policy last applied is kept, to see it change. */
 const PASSWORD_POLICY = 'easy-cms:password-policy'
