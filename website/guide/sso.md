@@ -47,6 +47,11 @@ Turning providers on adds the `user-identities` table: create a migration
 - **Matched by email** instead, for a provider whose emails your organization controls (its own
   Google Workspace or Entra ID): `google({ linkByEmail: true })`. Only emails the provider has
   verified count. Site members (`auth.members`) are always matched by email.
+- **The first match by email is a fresh start** for a site member, and for staff other than admins
+  whose role [their groups](#roles-from-groups) change: the account's password, authenticator app,
+  other linked accounts and sessions are removed and its API keys expire, so only the owner of the
+  email can use it. They can set a password again with "forgot password". The
+  [audit log](./audit-log) records it as `sso.claim`.
 - **People from your domains**, when you allow it: they get an account the first time they sign in.
 
   ```ts

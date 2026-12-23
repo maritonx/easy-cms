@@ -650,11 +650,19 @@ export class Auth {
     return this.toAuthUser(user)
   }
 
-  /** An active user by id, as requests see them; `null` when deleted or deactivated. @internal */
-  async activeUser(id: ID): Promise<AuthUser | null> {
+  /**
+   * An active user by id, as requests see them; `null` when deleted or deactivated. With `keyId`,
+   * limited by that API key as it is now; `null` when the key is gone, expired or someone else's.
+   * @internal
+   */
+  async activeUser(id: ID, keyId?: ID): Promise<AuthUser | null> {
     const user = await this.db.findById({ collection: USERS, id })
     if (!user || user.active === false) return null
-    return this.toAuthUser(user)
+    if (keyId === undefined) return this.toAuthUser(user)
+    if (!this.cms.config.collections.some((c) => c.slug === API_KEYS)) return null
+    const key = await this.db.findById({ collection: API_KEYS, id: keyId })
+    if (!key || String(key.user) !== String(user.id) || keyExpired(key)) return null
+    return { ...(await this.toAuthUser(user)), apiKey: keyContext(key) }
   }
 
   /** The CSRF token clients must echo for a signed session token. @internal */
@@ -920,7 +928,7 @@ export class Auth {
     const key = await this.findFirst(API_KEYS, { prefix: { equals: parsed.prefix } })
     if (!key || !secretMatches(parsed.secret, key.keyHash)) return null
     const now = new Date()
-    if (typeof key.expiresAt === 'string' && key.expiresAt <= now.toISOString()) return null
+    if (keyExpired(key, now)) return null
     const owner = await this.db.findById({ collection: USERS, id: key.user as ID })
     if (!owner || owner.active === false) return null
     // At most one write a minute per key, so busy keys don't write on every request.
@@ -933,12 +941,7 @@ export class Auth {
         data: { ...rest, lastUsedAt: now.toISOString() },
       })
     }
-    const apiKey: ApiKeyContext = {
-      id: key.id,
-      name: String(key.name ?? ''),
-      permissions: (key.permissions ?? {}) as ApiKeyPermissions,
-    }
-    return { ...(await this.toAuthUser(owner)), apiKey }
+    return { ...(await this.toAuthUser(owner)), apiKey: keyContext(key) }
   }
 
   // -------------------------------------------------------------------------
@@ -1053,3 +1056,15 @@ export class Auth {
 
 /** Where the password policy last applied is kept, to see it change. */
 const PASSWORD_POLICY = 'easy-cms:password-policy'
+
+function keyExpired(key: RawDocument, now: Date = new Date()): boolean {
+  return typeof key.expiresAt === 'string' && key.expiresAt <= now.toISOString()
+}
+
+function keyContext(key: RawDocument): ApiKeyContext {
+  return {
+    id: key.id,
+    name: String(key.name ?? ''),
+    permissions: (key.permissions ?? {}) as ApiKeyPermissions,
+  }
+}

@@ -200,7 +200,7 @@ describe('bulk actions on every match, in the background (#280)', () => {
       data: {
         collection: 'posts',
         action: 'publish',
-        query: null,
+        query: { startedAs: {}, where: null },
         folder: null,
         transferTo: null,
         user: String(admin.user.id),
@@ -225,5 +225,35 @@ describe('bulk actions on every match, in the background (#280)', () => {
       done: 5,
     })
     expect(await published()).toBe(5)
+  })
+
+  it('does not go on when it is not known what the request was allowed to do', async () => {
+    await seed(2)
+    const now = new Date().toISOString()
+    const admin = await cms.auth.login({ email: 'admin@x.co', password: 'password123' })
+    // As versions before 1.67 stored it: the filters alone.
+    const row = await cms.db.create({
+      collection: 'bulk-operations',
+      data: {
+        collection: 'posts',
+        action: 'publish',
+        query: null,
+        user: String(admin.user.id),
+        state: 'pending',
+        total: 2,
+        done: 0,
+        skipped: 0,
+        failed: 0,
+        problems: [],
+        createdAt: now,
+        updatedAt: now,
+      },
+    })
+    await cms.runJobs()
+    expect(await cms.db.findById({ collection: 'bulk-operations', id: row.id })).toMatchObject({
+      state: 'failed',
+      done: 0,
+    })
+    expect(await published()).toBe(0)
   })
 })

@@ -635,6 +635,9 @@ importers:
       '@easy-cms/drizzle':
         specifier: workspace:^
         version: link:../drizzle
+      '@easy-cms/plugin-multi-tenant':
+        specifier: workspace:^
+        version: link:../plugin-multi-tenant
       '@easy-cms/storage-s3':
         specifier: workspace:^
         version: link:../storage-s3

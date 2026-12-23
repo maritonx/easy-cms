@@ -423,3 +423,28 @@ describe('forms', () => {
     }
   })
 })
+
+describe('site members', () => {
+  it('never see what others sent, or where notifications go', async () => {
+    const { cms, call, load, submit, good } = await setup(
+      {},
+      { auth: { roles: ['admin', 'editor', 'customer'], members: { roles: ['customer'] } } },
+    )
+    const { token } = await load()
+    expect((await submit({ data: good, token })).status).toBe(200)
+    const as = async (role: string) => {
+      const email = `${role}@x.co`
+      await cms.create('users', { email, password: 'password123', role } as never)
+      const session = await cms.auth.login({ email, password: 'password123' })
+      return { headers: { authorization: `Bearer ${session.token}` } }
+    }
+    const editor = await as('editor')
+    const customer = await as('customer')
+    const list = await call('/form-submissions', editor)
+    expect(((await list.json()) as { docs: unknown[] }).docs).toHaveLength(1)
+    expect((await call('/form-submissions', customer)).status).toBe(403)
+    // The form itself too: its notification addresses are for staff.
+    expect((await call('/forms', editor)).status).toBe(200)
+    expect((await call('/forms', customer)).status).toBe(403)
+  })
+})

@@ -9,11 +9,13 @@ import {
   NotApplicableError,
   runOn,
 } from './actions.js'
+import type { ApiKeyContext } from './api-keys.js'
 import { auditContext } from './audit.js'
 import { BULK_OPERATIONS, MEDIA } from './builtins.js'
 import type { RawDocument } from './database.js'
 import { errorText, ForbiddenError, NotFoundError, QueryError } from './errors.js'
 import type { EasyCMS } from './local-api.js'
+import { hash } from './runtime/crypto.js'
 
 /** The built-in actions, and a collection's own as `action:<name>` (#386). */
 export type BulkAction = 'publish' | 'unpublish' | 'delete' | 'move' | `action:${string}`
@@ -71,6 +73,64 @@ export interface BulkOperation {
 }
 
 const ACTIVE = ['pending', 'running', 'cancelling']
+
+/**
+ * Who started an operation and where, so that its steps, which run without the request, may do
+ * exactly what the request could.
+ */
+interface StartedAs {
+  /** The API key of the request: read again at every step, so revoking it stops the operation. */
+  key?: ID
+  /** The request's context (`onRequest`), e.g. its tenant. */
+  context?: RequestContext
+  /** What `onRequest` changed on the account, e.g. its role in the tenant (`null`: removed). */
+  user?: Record<string, unknown>
+  /** With `user`: a hash of the account as it was, as those changes were worked out from it. */
+  account?: string
+}
+
+/** What an operation's `query` column holds. */
+interface StoredQuery {
+  startedAs: StartedAs
+  where: Where | null
+  input?: unknown
+}
+
+const accountState = (user: AuthUser) => hash('sha256', JSON.stringify(user), 'hex')
+
+async function startedAs(cms: EasyCMS, options: BulkOptions): Promise<StartedAs> {
+  const { apiKey, ...user } = options.user
+  const key = (apiKey as ApiKeyContext | undefined)?.id
+  const account = await cms.auth.activeUser(user.id)
+  const changed: Record<string, unknown> = {}
+  if (account)
+    for (const name of new Set([...Object.keys(user), ...Object.keys(account)])) {
+      const value = (user as Record<string, unknown>)[name]
+      if (JSON.stringify(value) !== JSON.stringify(account[name])) changed[name] = value ?? null
+    }
+  return {
+    ...(key !== undefined ? { key } : {}),
+    ...(options.context ? { context: options.context } : {}),
+    ...(account && Object.keys(changed).length
+      ? { user: changed, account: accountState(account) }
+      : {}),
+  }
+}
+
+/** The user a step runs as, or why it can't go on. */
+async function runsAs(
+  cms: EasyCMS,
+  id: ID,
+  as: StartedAs,
+): Promise<{ user: AuthUser } | { error: string }> {
+  const account = await cms.auth.activeUser(id)
+  if (!account) return { error: 'The user who started it is no longer active' }
+  if (as.user && accountState(account) !== as.account)
+    return { error: 'The account that started it has changed: start it again' }
+  const limited = as.key === undefined ? account : await cms.auth.activeUser(id, as.key)
+  if (!limited) return { error: 'The API key that started it no longer works' }
+  return { user: { ...limited, ...as.user } }
+}
 
 function check(cms: EasyCMS, collection: string, action: string, options: BulkOptions) {
   if (action.startsWith(ACTION_PREFIX)) {
@@ -196,10 +256,12 @@ export async function startBulk(
     data: {
       collection,
       action,
-      // A collection's own action keeps its form's values beside the list's `where`.
-      query: action.startsWith(ACTION_PREFIX)
-        ? { where: where ?? null, input: options.input ?? {} }
-        : (where ?? null),
+      query: {
+        startedAs: await startedAs(cms, options),
+        where: where ?? null,
+        // A collection's own action: its form's values.
+        ...(action.startsWith(ACTION_PREFIX) ? { input: options.input ?? {} } : {}),
+      } satisfies StoredQuery,
       folder: options.folder === undefined ? null : JSON.stringify(options.folder),
       transferTo: options.transferTo === undefined ? null : JSON.stringify(options.transferTo),
       user: String(options.user.id),
@@ -254,15 +316,25 @@ export async function stepBulk(cms: EasyCMS, id: ID, now: Date = new Date()): Pr
     await finish(cms, claimed, 'cancelled')
     return false
   }
-  const user = await cms.auth.activeUser(String(claimed.user))
-  if (!user) {
-    await finish(cms, claimed, 'failed', 'The user who started it is no longer active')
+  const stored = claimed.query as StoredQuery | null
+  // From before 1.67, which kept only the user: what the request was allowed to do isn't known.
+  if (!stored?.startedAs) {
+    await finish(cms, claimed, 'failed', 'Easy CMS was updated while it ran: start it again')
     return false
   }
+  const as = await runsAs(cms, String(claimed.user), stored.startedAs)
+  if ('error' in as) {
+    await finish(cms, claimed, 'failed', as.error)
+    return false
+  }
+  const { user } = as
+  const { context } = stored.startedAs
   const collection = String(claimed.collection)
   const action = claimed.action as BulkAction
   const options: BulkOptions = {
     user,
+    ...(context ? { context } : {}),
+    ...(stored.input ? { input: stored.input } : {}),
     ...(claimed.folder !== null && claimed.folder !== undefined
       ? { folder: JSON.parse(String(claimed.folder)) as ID | null }
       : {}),
@@ -271,15 +343,7 @@ export async function stepBulk(cms: EasyCMS, id: ID, now: Date = new Date()): Pr
       : {}),
   }
   const handled = Number(claimed.done) + Number(claimed.skipped) + Number(claimed.failed)
-  const stored = (claimed.query ?? undefined) as
-    | Where
-    | { where: Where | null; input: Record<string, unknown> }
-    | undefined
-  const own = action.startsWith(ACTION_PREFIX) && stored !== undefined
-  const query = (own ? ((stored as { where: Where | null }).where ?? undefined) : stored) as
-    | Where
-    | undefined
-  if (own) options.input = (stored as { input: Record<string, unknown> }).input
+  const query = stored.where ?? undefined
   const after = claimed.after as ID | null
   const conditions = [query, after === null ? undefined : { id: { gt: after } }].filter(
     (w): w is Where => w !== undefined,
@@ -295,6 +359,7 @@ export async function stepBulk(cms: EasyCMS, id: ID, now: Date = new Date()): Pr
       count: false,
       overrideAccess: false,
       user,
+      ...(context ? { context } : {}),
     })
   } catch (error) {
     await finish(cms, claimed, 'failed', errorText(error))

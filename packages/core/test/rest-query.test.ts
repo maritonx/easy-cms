@@ -5,6 +5,24 @@ import { parseListQuery, parseNested } from '../src/rest/query.js'
 const url = (q: string) => new URL(`http://x.test/api?${q}`)
 
 describe('parseNested', () => {
+  it('keeps parameters named like built-in functions apart from the real ones', () => {
+    const { call } = Object.prototype.hasOwnProperty
+    const { name } = Object.prototype.toString
+    try {
+      const parsed = parseNested(
+        new URLSearchParams('hasOwnProperty[call]=x&where[toString][name]=y'),
+      )
+      expect(Object.hasOwn(Object.prototype.hasOwnProperty, 'call')).toBe(false)
+      expect(Object.prototype.toString.name).toBe(name)
+      expect(parsed).toEqual({ hasOwnProperty: { call: 'x' }, where: { toString: { name: 'y' } } })
+    } finally {
+      // So that a failure here doesn't break the tests after it.
+      if (Object.hasOwn(Object.prototype.hasOwnProperty, 'call'))
+        Reflect.deleteProperty(Object.prototype.hasOwnProperty, 'call')
+      expect(Object.prototype.hasOwnProperty.call).toBe(call)
+    }
+  })
+
   it('builds nested objects and arrays from brackets', () => {
     expect(parseNested(new URLSearchParams('a[b][c]=1&a[list][0]=x&a[list][1]=y&plain=z'))).toEqual(
       {
