@@ -134,7 +134,11 @@ describe('admin status', () => {
         }),
       )
       const body = (await response.json()) as AdminStatus
-      expect(body.attention).toEqual([{ id: 'no-email' }, { id: 'no-server-url' }])
+      expect(body.attention).toEqual([
+        { id: 'no-email' },
+        { id: 'no-server-url' },
+        { id: 'admins-without-app', count: 1, emails: ['a@x.co'] },
+      ])
       expect(body.system.email).toBeNull()
     } finally {
       process.env.NODE_ENV = production

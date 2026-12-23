@@ -12,7 +12,8 @@ What Easy CMS protects for you, what stays your job, and a checklist before goin
 
 - **Passwords** are hashed with scrypt (N=2¹⁵, r=8, p=3: 32 MB) and never returned by any API. They must be at
   least 8 characters, and not one of the ~2,000 most common passwords (such as `password1` or
-  `iloveyou`).
+  `iloveyou`). With `auth.breachedPasswords`, on in new projects, [passwords known from data
+  breaches](./auth#breached-passwords) are refused too.
 - **Session tokens** are random, signed with `EASY_CMS_SECRET`, and stored only as hashes, so a
   copy of the database does not let anyone log in.
 - **Cookies** are `HttpOnly`, `SameSite=Lax`, and `Secure` in production (or over HTTPS).
@@ -25,7 +26,12 @@ What Easy CMS protects for you, what stays your job, and a checklist before goin
   emails, and one email tried from many networks, are [limited too](./auth#login-limits).
 - **A second step** with a code from an [authenticator app](./auth#authenticator-app) for anyone who
   turns it on, and for the roles that must. The app's key is encrypted with `EASY_CMS_SECRET`.
-- Logging out, changing the password or deactivating a user ends all of their sessions.
+- **Sessions of staff end after 24 hours without use** (`auth.idleTimeout`), and after 7 days in any
+  case. Changing the password or deactivating a user ends all of their sessions. Account lists them,
+  [to end one](./auth#your-sessions).
+- **Changing how an account is signed in to** needs the password (and code), or a
+  [recent sign-in](./auth#confirm). The owner gets an email about it.
+- **The first admin** needs a [setup code](./auth#setup-code) in production.
 - **Logging out** answers with `Clear-Site-Data: "cache"`, so the browser drops cached pages.
   It is not `"storage"`, because your site may share the origin and keep its own data (such as
   a guest's cart). The admin also forgets what it kept in the browser about content: unsaved

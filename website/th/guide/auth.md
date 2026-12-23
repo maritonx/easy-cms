@@ -125,6 +125,28 @@ export default defineConfig({
 `POST /api/cms/users/:id/password-link` ในโค้ดใช้ `cms.auth.requestPasswordReset({ email })` และ
 `cms.auth.sendPasswordLink(userId)`
 
+## รหัสผ่านที่เคยรั่ว {#breached-passwords}
+
+```ts
+auth: { breachedPasswords: true },
+```
+
+รหัสผ่านใหม่จะถูกเทียบกับรายการรหัสผ่านที่เคยรั่วของ [Have I Been Pwned](https://haveibeenpwned.com/Passwords) ถ้าอยู่ในรายการจะไม่รับ
+**รหัสผ่านไม่ออกจาก server ของคุณ** ส่งไปแค่ 5 ตัวแรกจาก 40 ตัวของค่า SHA-1 ซึ่งซ้ำกับรหัสผ่านอื่นอีกหลายร้อยอัน
+ถ้าติดต่อบริการไม่ได้ภายใน 3 วินาที ระบบจะรับรหัสผ่านและบันทึกใน log เปิดไว้ในโปรเจกต์ที่สร้างด้วย `create-easy-cms` และ starter
+ที่อื่นปิดเป็นค่าเริ่มต้น ถ้า server ออกอินเทอร์เน็ตไม่ได้ ใช้ `{ url }` ชี้ไปที่สำเนาของ range API
+
+## รหัส setup ของ admin คนแรก {#setup-code}
+
+ตราบใดที่ยังไม่มี admin หน้า `/admin` จะให้สร้างคนแรก บน production จะถาม**รหัส setup** กันคนอื่นแย่งเว็บที่เพิ่ง deploy:
+
+- `EASY_CMS_SETUP_CODE` ถ้าคุณตั้งไว้ (หรือ `auth.setupCode`)
+- ถ้าไม่ได้ตั้ง server จะสร้างรหัสเองและเขียนใน log ตอนเริ่มทำงาน: `No admin exists yet … enter this setup code: 1A2B-3C4D-5E6F`
+  ทุก server ของเว็บได้รหัสเดียวกัน
+
+`auth.setupCode: false` คือไม่ถาม สำหรับเว็บที่คุณเข้าได้คนเดียว ส่วน `easy-cms admin:create` บน server ไม่ต้องใช้รหัส
+เว็บที่มี admin แล้วไม่ได้รับผลกระทบ
+
 ## แอปยืนยันตัวตน {#authenticator-app}
 
 ให้ระบบถามรหัส 6 หลักจากแอปในโทรศัพท์ของผู้ใช้ (TOTP) ร่วมกับรหัสผ่านได้ เช่น Google Authenticator, Microsoft Authenticator
@@ -150,7 +172,11 @@ auth: { totp: { requiredRoles: ['admin'] } },
 ไม่มีช่วงผ่อนผัน: เมื่อกฎเริ่มใช้ session ที่เข้าด้วยรหัสผ่านของบัญชีที่ยังไม่มีแอปจะจบทันที และระบบบอกจำนวนก่อนบันทึก
 
 ระบบถามรหัสทุกครั้งที่รหัสผ่านทำให้เกิด session คือ ตอน login หลัง "ลืมรหัสผ่าน" หรือคำเชิญ และบัญชีฉุกเฉิน ไม่มีผลกับ
-[single sign-on](./sso) (ให้เปิดการยืนยันสองขั้นที่ผู้ให้บริการ), [สมาชิกของเว็บ](./members) และ [API key](./api-keys)
+[สมาชิกของเว็บ](./members) และ [API key](./api-keys) ถ้าใช้ [multi-tenant plugin](./multi-tenant) role ที่มีเฉพาะใน tenant เดียวก็นับด้วย
+
+**กรณี [single sign-on](./sso)** ผู้ให้บริการเป็นคนถามขั้นที่สอง จึงต้องเปิดที่นั่น แล้วบอก CMS ด้วย `mfa` ของผู้ให้บริการ:
+`mfa: true` เมื่อผู้ให้บริการถามเสมอ หรือ `mfa: 'claims'` ให้ตรวจ claim `amr` ทุกครั้งที่เข้าสู่ระบบ คนที่มี role เหล่านี้แต่ไม่ได้ใช้ขั้นที่สอง
+จะเข้าไม่ได้ ถ้าไม่ตั้ง `mfa` จะเข้าได้ และ log ของ server จะบอกว่าไม่รู้ว่าใช้หรือไม่
 
 ### โทรศัพท์หาย {#lost-phone}
 
@@ -169,12 +195,26 @@ auth: { totp: { requiredRoles: ['admin'] } },
    ปรับด้วย `auth.tokenExpiration` เป็นวินาที) และคืน CSRF token
 2. browser ส่ง cookie ไปเอง การเขียนข้อมูลต้องส่ง CSRF token ใน header `x-csrf-token` ด้วย
    (ดู [REST API](./rest-api#authentication))
-3. `POST /api/cms/auth/logout` ปิด session
+3. `POST /api/cms/auth/logout` ปิดเฉพาะ session นี้
 
-การ logout การเปลี่ยนรหัสผ่าน หรือการปิดใช้งานผู้ใช้ จะปิดทุก session ของคนนั้น
+**session ของทีมงานจบเมื่อไม่ได้ใช้ 24 ชั่วโมง** (`auth.idleTimeout` เป็นวินาที ตั้ง `false` ถ้าไม่ต้องการ) ภายในอายุ 7 วันเดิม
+หน้า admin ที่เปิดทิ้งไว้โดยไม่มีใครแตะไม่นับว่าใช้ ส่วนสมาชิกของเว็บอยู่ในระบบได้ครบ `tokenExpiration`
+การเปลี่ยนรหัสผ่านหรือการปิดใช้งานผู้ใช้จะปิดทุก session ของคนนั้น การยกเลิกเชื่อมผู้ให้บริการจะปิด session ที่เข้าด้วยผู้ให้บริการนั้น
+
+### เครื่องที่เข้าสู่ระบบอยู่ {#your-sessions}
+
+**บัญชีของฉัน → เครื่องที่เข้าสู่ระบบอยู่** แสดง session ของคุณพร้อมเบราว์เซอร์และเวลาที่ใช้ล่าสุด เลือกปิดทีละอันหรือปิดเครื่องอื่นทั้งหมดได้
+ผ่าน REST: `GET /auth/sessions`, `DELETE /auth/sessions/:id` และ `DELETE /auth/sessions` (เครื่องอื่นทั้งหมด) ระบบไม่เก็บ IP ไว้กับ session
+
+### ยืนยันว่าเป็นคุณ {#confirm}
+
+การเปลี่ยนบางอย่างทำให้คนอื่นเข้าบัญชีได้ถาวร แค่มี session เปิดอยู่จึงไม่พอ ได้แก่ การเชื่อมหรือยกเลิกเชื่อมผู้ให้บริการ การตั้งรหัสผ่านครั้งแรก
+และการปิด session ทำได้ภายใน 10 นาทีหลังเข้าสู่ระบบ หลังจากนั้น API ตอบ `403` พร้อมรหัส `CONFIRM_REQUIRED` และหน้า admin
+จะถามรหัสผ่าน (และรหัสจากแอป): `POST /auth/confirm` พร้อม `{ password, code }` บัญชีที่ไม่มีรหัสผ่านให้เข้าสู่ระบบกับผู้ให้บริการอีกครั้ง
+เจ้าของบัญชีได้อีเมลเมื่ออีเมลหรือรหัสผ่านเปลี่ยน หรือมีการเชื่อมหรือยกเลิกเชื่อมผู้ให้บริการ (`auth.emails.account`)
 
 ผู้ใช้ที่เปลี่ยนรหัสผ่านหรืออีเมลของ**ตัวเอง** ต้องส่งรหัสผ่านปัจจุบันด้วย (`PATCH /api/cms/users/<id>` พร้อม
-`{ password, currentPassword }`) คนที่ได้ session ไปจึงล็อกเจ้าของออกไม่ได้ admin ที่แก้ให้คนอื่นไม่ต้องส่ง บัญชีที่ไม่มีรหัสผ่าน
+`{ password, currentPassword }` และ `currentCode` ถ้าใช้[แอปยืนยันตัวตน](#authenticator-app)) คนที่ได้ session ไปจึงล็อกเจ้าของออกไม่ได้ admin ที่แก้ให้คนอื่นไม่ต้องส่ง บัญชีที่ไม่มีรหัสผ่าน
 (ใช้ single sign-on อย่างเดียว) เปลี่ยนอีเมลเองไม่ได้ ต้องให้ admin เปลี่ยน
 
 ### Token สำหรับแอปอื่น {#tokens-for-other-apps}
@@ -224,6 +264,9 @@ const { docs } = await cms.find('posts', { user, overrideAccess: false, draft: u
 |---|---|---|
 | `auth.roles` | `['admin', 'editor']` | บทบาทที่ผู้ใช้มีได้ ต้องมี `admin` |
 | `auth.tokenExpiration` | 7 วัน | อายุของ session เป็นวินาที |
+| `auth.idleTimeout` | 24 ชั่วโมง | session ของทีมงานจบเมื่อไม่ได้ใช้กี่วินาที `false` คือไม่จบ |
+| `auth.breachedPasswords` | `false` | ไม่รับ[รหัสผ่านที่เคยรั่ว](#breached-passwords) |
+| `auth.setupCode` | `EASY_CMS_SETUP_CODE` | [รหัสของ admin คนแรก](#setup-code) |
 | `auth.maxLoginAttempts` | `5` | จำนวนครั้งที่ login ผิดได้ภายใน `lockWindow` |
 | `auth.lockWindow` | 15 นาที | เป็นวินาที |
 | `auth.trustedOrigins` | `[]` | origin อื่นที่ส่ง request ด้วย cookie ได้ |

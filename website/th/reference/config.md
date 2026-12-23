@@ -190,8 +190,10 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `providerSignUp` | `{ domains, role? }` | — | เมื่อมี `providers`: คนจากโดเมนอีเมลเหล่านี้ได้บัญชีตอนเข้าสู่ระบบครั้งแรก เป็น `role` (ห้ามเป็น `admin`) |
 | `providerRoles` | `Record<id, { groups, default? }>` | — | role จากกลุ่มที่แต่ละคนอยู่ในผู้ให้บริการ ตั้งใหม่ทุกครั้งที่เข้าสู่ระบบ: `{ okta: { groups: [{ group: 'editors', role: 'editor' }] } }` [role จากกลุ่ม](/th/guide/sso#roles-from-groups) |
 | `password` | `boolean \| { breakGlass }` | `true` | `false`: เฉพาะ admin ที่ใช้รหัสผ่านได้ `{ breakGlass: [emails] }`: เฉพาะบัญชีเหล่านั้น ([single sign-on สำหรับทุกคน](/th/guide/sso#single-sign-on-for-everyone)) คนอื่นใช้ `providers` |
-| `totp` | `{ requiredRoles? }` | `{ requiredRoles: [] }` | role ที่ต้องใช้รหัสจากแอปยืนยันตัวตนด้วยเมื่อเข้าสู่ระบบด้วยรหัสผ่าน เช่น `['admin']` คนอื่นเปิดใช้เองได้ [แอปยืนยันตัวตน](/th/guide/auth#authenticator-app) |
-| `setupCode` | `string` | `EASY_CMS_SETUP_CODE` | รหัสที่ admin คนแรกต้องกรอกที่ `/admin` กันคนอื่นแย่งเว็บที่เพิ่ง deploy ถ้าไม่ตั้งจะไม่ถาม และบน production server จะเตือนตราบใดที่ยังไม่มี admin [Deploy ด้วยคลิกเดียว](/th/guide/one-click-deploy) |
+| `totp` | `{ requiredRoles?, rolesOf? }` | `{ requiredRoles: [] }` | role ที่ต้องใช้รหัสจากแอปยืนยันตัวตนด้วยเมื่อเข้าสู่ระบบด้วยรหัสผ่าน เช่น `['admin']` คนอื่นเปิดใช้เองได้ [แอปยืนยันตัวตน](/th/guide/auth#authenticator-app) |
+| `setupCode` | `string \| false` | `EASY_CMS_SETUP_CODE` | รหัสที่ admin คนแรกต้องกรอกที่ `/admin` กันคนอื่นแย่งเว็บที่เพิ่ง deploy ถ้าไม่ตั้ง production จะใช้รหัสที่เขียนไว้ใน log ของ server ตั้ง `false` คือไม่ถาม [รหัส setup](/th/guide/auth#setup-code) |
+| `breachedPasswords` | `boolean \| { url }` | `false` | ไม่รับรหัสผ่านใหม่ที่เคยรั่ว [เพิ่มเติม](/th/guide/auth#breached-passwords) |
+| `idleTimeout` | `number \| false` | `86400` (24 ชั่วโมง) | session ของทีมงานจบเมื่อไม่ได้ใช้กี่วินาที |
 | `tokenExpiration` | `number` | `604800` (7 วัน) | อายุของ session เป็นวินาที |
 | `maxLoginAttempts` | `number` | `5` | จำนวนครั้งที่ login ผิดได้ต่อ email (และ IP) ภายใน `lockWindow` |
 | `lockWindow` | `number` | `900` (15 นาที) | เป็นวินาที |

@@ -98,7 +98,14 @@ export default defineConfig({
   },
   admin: { brand: { name: 'Easy CMS Starter' } },
   // Settings → Roles and Settings → Audit log.
-  auth: { rbac: true },
+  auth: {
+    rbac: true,
+    // Admins sign in with a code from an authenticator app too (not while developing).
+    totp: { requiredRoles: process.env.NODE_ENV === 'production' ? ['admin'] : [] },
+    // New passwords known from data breaches are refused (asks Have I Been Pwned with the first
+    // 5 characters of the password's hash).
+    breachedPasswords: true,
+  },
   audit: true,
   plugins: [
     seoPlugin({

@@ -59,7 +59,7 @@ async function submit() {
       <label v-if="session.setupCode" class="field">
         <span class="field-label">{{ t('setup.code') }}</span>
         <input v-model="setupCode" class="input" autocomplete="off" required :aria-invalid="!!errors.setupCode" />
-        <span class="field-hint">{{ t('setup.codeHint') }}</span>
+        <span class="field-hint">{{ t(session.setupCodeInLog ? 'setup.codeInLog' : 'setup.codeHint') }}</span>
         <span v-for="m in errors.setupCode" :key="m" class="field-error">{{ m }}</span>
       </label>
       <label class="field">

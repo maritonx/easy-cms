@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { NotApplicableError } from '../src/actions.js'
 import { AiProviderError } from '../src/ai.js'
+import { ConfirmRequiredError } from '../src/auth/recent.js'
 import { TotpRequiredError } from '../src/auth/totp.js'
 import * as errors from '../src/errors.js'
 import { StreamLimitError } from '../src/realtime.js'
@@ -42,6 +43,10 @@ beforeAll(async () => {
         step: 'code',
       } as never),
     },
+    ConfirmRequiredError: {
+      ours: ConfirmRequiredError,
+      theirs: new (await import('../src/auth/recent.js')).ConfirmRequiredError(),
+    },
     AiProviderError: {
       ours: AiProviderError,
       theirs: new (await import('../src/ai.js')).AiProviderError('no', 429),
@@ -79,12 +84,13 @@ describe('errors of another copy of core', () => {
       expect(theirs.constructor, name).not.toBe(ours)
       expect(theirs instanceof ours, name).toBe(true)
     }
-    const { NotApplicableError, TotpRequiredError, StreamLimitError } = others as Record<
+    const { NotApplicableError, TotpRequiredError, ConfirmRequiredError, StreamLimitError } = others as Record<
       string,
       { theirs: Error }
     >
     expect(NotApplicableError?.theirs).toBeInstanceOf(errors.ActionError)
     expect(TotpRequiredError?.theirs).toBeInstanceOf(errors.UnauthorizedError)
+    expect(ConfirmRequiredError?.theirs).toBeInstanceOf(errors.ForbiddenError)
     expect(StreamLimitError?.theirs).not.toBeInstanceOf(errors.EasyCMSError)
   })
 

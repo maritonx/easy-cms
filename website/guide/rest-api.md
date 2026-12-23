@@ -66,6 +66,8 @@ the collections that have `search`, best match first.
 | Method | Path | |
 |---|---|---|
 | POST | `/auth/login` | `{ email, password }` → session cookie, `{ user, exp, csrfToken }` |
+| GET, DELETE | `/auth/sessions` | Your sessions; `DELETE` ends the others, `DELETE /auth/sessions/:id` one ([more](./auth#your-sessions)) |
+| POST | `/auth/confirm` | `{ password, code? }` → for 10 minutes this session may change how the account is signed in to |
 | POST | `/auth/totp` | `{ token, code }` → finishes a login that answered `401` with `totp` (below) |
 | POST | `/auth/logout` | Ends the session |
 | GET | `/auth/me` | `{ user, csrfToken }` for the current session |
@@ -151,6 +153,7 @@ those origins; other origins get no CORS headers, so the browser blocks the resp
 | `BAD_USER_INPUT` | 400 | A wrong query or argument, e.g. an unknown field in `where` or `limit=500`. |
 | `UNAUTHORIZED` | 401 | Not signed in where that is needed (with `WWW-Authenticate: Bearer`). |
 | `FORBIDDEN` | 403 | Not allowed. |
+| `CONFIRM_REQUIRED` | 403 | [Confirm it's you](./auth#confirm) first, with `POST /auth/confirm`. |
 | `NOT_FOUND` | 404 | No such document, collection or route. |
 | `METHOD_NOT_ALLOWED` | 405 | The route takes other methods (listed in `Allow`). |
 | `PAYLOAD_TOO_LARGE` | 413 | The body or the file is over the limit. |
