@@ -1,5 +1,25 @@
 # @easy-cms/core
 
+## 1.68.0
+
+### Minor Changes
+
+- da3c8a6: Security hardening from a review against OWASP ASVS 5.0: update when you can. What you may notice:
+  
+  - An API key needs **update** on a collection to run its state transitions and actions, also those with an `access` of their own.
+  - A transition with its own `access` works only on documents its user may read. Its answer leaves out fields they may not read, and `transitionHistory` tells visitors and site members no names or form values.
+  - `create` access of media fields applies to uploads too.
+  - Failed sign-ins are also counted per network and per account, and an IPv6 /64 counts as one client.
+  - A connection in Integrations asks for its secrets again when its address changes. Integrations mark such fields with `destination: true` (the default for `type: 'url'`).
+  - A GraphQL list counts for at least 10 documents towards `limits.documents`.
+  - Password links stop working when the account's email changes, and logs leave out the values of failed queries.
+
+### Patch Changes
+
+- f09e747: Fixed: `ui` and `join` fields were missing from the admin, and a state machine's actions didn't say which transition they make, when the server's bundle had more than one copy of `@easy-cms/core`, e.g. a Next.js app in the same monorepo as the package.
+- 179e9b1: Fixed: the REST API answered 500 instead of the error's own status (401, 400, 404, 429) when the server's bundle had more than one copy of `@easy-cms/core`, e.g. a Next.js app in the same monorepo as the package. Pages and route handlers each got a copy but share one CMS, so an error from one wasn't recognized by the other. `instanceof` with Easy CMS's error classes (`EasyCMSError`, `ValidationError`, `NonRetryableError`, …) now works across copies, in your code too.
+- 0217035: The links that confirm an email or set a password work once, also when two requests use one at the same time. Before, both were signed in, and of two new passwords both were answered as saved while only one was. If your site confirms emails on its own page (`auth.members.pages.verifyEmail`), send the token when the visitor presses a button, not when the page opens: mail scanners open links too.
+
 ## 1.67.0
 
 ### Minor Changes

@@ -1,5 +1,15 @@
 # @easy-cms/storage-netlify-blobs
 
+## 1.68.0
+
+### Patch Changes
+
+- Updated dependencies [f09e747]
+- Updated dependencies [179e9b1]
+- Updated dependencies [da3c8a6]
+- Updated dependencies [0217035]
+  - @easy-cms/core@1.68.0
+
 ## 1.67.0
 
 ### Patch Changes
