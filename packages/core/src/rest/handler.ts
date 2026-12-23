@@ -10,6 +10,7 @@ import { API_KEYS, type ApiKeyPermissions } from '../api-keys.js'
 import { auditContext } from '../audit.js'
 import { type Session, SIGNUP_HONEYPOT } from '../auth/auth.js'
 import { cookieValue, hostCookie, SESSION_COOKIE } from '../auth/cookie.js'
+import { requireRecent } from '../auth/recent.js'
 import type { SignInRulesChange } from '../auth/sign-in-rules.js'
 import { SSO_COOKIE } from '../auth/sso.js'
 import { safeEqual } from '../auth/tokens.js'
@@ -328,10 +329,14 @@ async function respondNow(
     // Who asks, and the context. For a request that may write, on the connections for writes
     // like the save itself: on the others, it waited behind slow reads before every save.
     const identify = async () => {
-      const signedIn = token ? await cms.auth.verify(token) : null
+      // The admin's own timers say so: they don't keep an unattended session alive.
+      const idle = request.headers.get('x-ecms-idle') === '1' || segments[0] === 'realtime'
+      const signedIn = token ? await cms.auth.verify(token, { idle }) : null
       // A script sending a bad key should hear so, not get anonymous access.
-      if (!signedIn && via === 'bearer' && token?.startsWith('ecms_'))
+      if (!signedIn && via === 'bearer' && token?.startsWith('ecms_')) {
+        cms.logger.warn('Refused an API key that is unknown, expired or deleted')
         throw new UnauthorizedError('Invalid or expired API key')
+      }
       // The config's `onRequest` (e.g. a tenant plugin): the context, and the user within it.
       return { signedIn, ...(await cms.applyOnRequest(request.headers, url, signedIn)) }
     }
@@ -475,6 +480,8 @@ export const AUTH_ACTIONS = new Set([
   'forgot-password',
   'reset-password',
   'first-register',
+  'sessions',
+  'confirm',
 ])
 
 /** Routes under `/admin/ui/`: what the admin UI alone uses, outside semver. */
@@ -680,6 +687,7 @@ async function route(
       ? (first === 'auth' && AUTH_ACTIONS.has(second)) || (first === USERS && !/^\d+$/.test(second))
       : false
   if (first === 'auth' && second === 'totp') return totpRoute(cms, ctx, method, segments, options)
+  if (first === 'auth' && second === 'sessions') return sessionsRoute(cms, ctx, method, segments)
   // Signing in with outside accounts (`auth.providers`).
   if (first === 'auth' && !authAction) return ssoRoute(cms, ctx, method, segments)
 
@@ -702,6 +710,17 @@ async function route(
         return {
           body: { user: session.user, exp: session.expiresAt, csrfToken: session.csrfToken },
         }
+      }
+      case 'POST confirm': {
+        if (!ctx.user || !ctx.token || ctx.user.apiKey) throw new UnauthorizedError()
+        const body = await readJson(ctx.request)
+        await cms.auth.confirm({
+          token: ctx.token,
+          password: body.password,
+          code: body.code,
+          ip: options.getClientIp?.(ctx.request),
+        })
+        return { body: { confirmed: true } }
       }
       case 'POST logout': {
         if (ctx.token) await cms.auth.logout(ctx.token)
@@ -739,7 +758,11 @@ async function route(
               return { password: password.kind === 'everyone', passwordFor: password.kind }
             })()),
             // The first admin needs the setup code (`EASY_CMS_SETUP_CODE`).
-            setupCode: cms.config.auth.setupCode !== '',
+            setupCode: cms.auth.setupCode() !== null,
+            // Not one somebody chose: the page says to look in the server log.
+            ...(cms.auth.setupCode() !== null && !cms.config.auth.setupCode
+              ? { setupCodeInLog: true }
+              : {}),
           },
         }
       // Forgot password: the same answer whether or not the email has an account.
@@ -2519,6 +2542,26 @@ function cookie(
   return parts.join('; ')
 }
 
+/** `<api>/auth/sessions`: the user's own; `DELETE` ends the others, `DELETE …/:id` one. */
+async function sessionsRoute(
+  cms: EasyCMS,
+  ctx: Context,
+  method: string,
+  segments: string[],
+): Promise<Result> {
+  const [, , third, extra] = segments
+  if (extra !== undefined) throw new HttpError('Not found', 404)
+  if (!ctx.user || !ctx.token) throw new UnauthorizedError()
+  if (ctx.user.apiKey) throw new ForbiddenError()
+  if (third === undefined && method === 'GET')
+    return { body: await cms.auth.ownSessions(ctx.user.id, ctx.token) }
+  if (method !== 'DELETE')
+    throw methodNotAllowed(ctx, third === undefined ? 'GET, DELETE' : 'DELETE')
+  const id = third === undefined ? undefined : parseId(third)
+  if (third !== undefined && id === undefined) throw new HttpError('Not found', 404)
+  return { body: { ended: await cms.auth.endSessions(ctx.user, ctx.token, id) } }
+}
+
 /**
  * `<api>/auth/totp…`: authenticator apps. `POST` finishes signing in with the code; signed in, `GET`
  * reads the status, `setup`, `confirm`, `recovery-codes` and `off` change your own, and `reset`
@@ -2627,7 +2670,7 @@ async function ssoRoute(
     if (method !== 'DELETE') throw methodNotAllowed(ctx, 'DELETE')
     const id = parseId(third)
     if (id === undefined) throw new HttpError('Not found', 404)
-    await sso.unlink(ctx.user, id)
+    await sso.unlink(ctx.user, id, ctx.token)
     return { body: { deleted: 1 } }
   }
 
@@ -2663,6 +2706,8 @@ async function ssoRoute(
     const started = await sso.start(second, {
       origin: ctx.url.origin,
       redirect: ctx.url.searchParams.get('redirect'),
+      // Someone signed in proves it is them again (`CONFIRM_REQUIRED`).
+      ...(ctx.url.searchParams.has('again') ? { again: true } : {}),
     })
     ctx.headers.append('set-cookie', pendingCookie(started.cookie, 600))
     return { body: redirectResponse(ctx, started.url) }
@@ -2671,6 +2716,7 @@ async function ssoRoute(
   if (third === 'link') {
     if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
     if (!ctx.user || ctx.user.apiKey) throw new UnauthorizedError()
+    requireRecent(ctx.user)
     const started = await sso.start(second, {
       origin: ctx.url.origin,
       redirect: null,

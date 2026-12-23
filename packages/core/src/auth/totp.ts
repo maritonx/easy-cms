@@ -125,18 +125,39 @@ export class Totp {
     return docs[0]
   }
 
+  /** Whether a user signs in with an app. @internal */
+  async has(userId: ID): Promise<boolean> {
+    return (await this.row(userId)) !== undefined
+  }
+
+  /** Checks a user's code and uses it up; the error names `field`. @internal */
+  async check(user: RawDocument, code: unknown, field: string): Promise<void> {
+    const row = await this.row(user.id)
+    if (!row) return
+    await this.use(user, row, code).catch((error: unknown) => {
+      if (error instanceof ValidationError)
+        throw new ValidationError(USERS, [{ field, message: WRONG }])
+      throw error
+    })
+  }
+
   private isMember(role: unknown): boolean {
     return this.cms.config.auth.members.roles.includes(String(role))
   }
 
+  /** The user's role, and those they have elsewhere (`auth.totp.rolesOf`, e.g. in a tenant). */
+  private rolesOf(user: RawDocument): string[] {
+    return [String(user.role), ...(this.cms.config.auth.totp.rolesOf?.(user) ?? [])]
+  }
+
   /**
-   * Whether a role must use an app. Reads the rules afresh, and throws when they can't be read
-   * rather than letting people in without.
+   * Whether a user's role must use an app. Reads the rules afresh, and throws when they can't be
+   * read rather than letting people in without. @internal
    */
-  private async requires(role: unknown): Promise<boolean> {
-    if (this.isMember(role)) return false
+  async requires(user: RawDocument): Promise<boolean> {
+    if (this.isMember(user.role)) return false
     const { totp } = await this.cms.signIn.rules.current(true, true)
-    return totp.includes(String(role))
+    return this.rolesOf(user).some((role) => totp.includes(role))
   }
 
   async status(user: AuthUser | RawDocument): Promise<TotpStatus> {
@@ -147,7 +168,7 @@ export class Totp {
     if (!raw) throw new NotFoundError(USERS, user.id)
     return {
       enabled: !!row,
-      required: await this.requires(raw.role),
+      required: await this.requires(raw),
       available:
         !!raw.passwordHash &&
         !this.isMember(raw.role) &&
@@ -163,7 +184,7 @@ export class Totp {
   /** What a user still needs after the right password; `null`: nothing. @internal */
   async challenge(user: RawDocument): Promise<TotpChallenge | null> {
     if (await this.row(user.id)) return this.ticket(user, 'signin', 'code')
-    return (await this.requires(user.role)) ? this.ticket(user, 'signin', 'setup') : null
+    return (await this.requires(user)) ? this.ticket(user, 'signin', 'setup') : null
   }
 
   /**
@@ -384,7 +405,7 @@ export class Totp {
   ): Promise<void> {
     this.checkOwner(user)
     const current = await this.cms.db.findById({ collection: USERS, id: user.id })
-    if (current && (await this.requires(current.role)))
+    if (current && (await this.requires(current)))
       throw new ValidationError(USERS, [
         { field: 'form', message: 'Your role must use an authenticator app' },
       ])
@@ -441,12 +462,13 @@ export class Totp {
   // --- Roles that must use an app ---------------------------------------------------------------
 
   /**
-   * A user got another role: if it must use an app and they have none, their password sessions
+   * A user got other roles: if one of them must use an app and they have none, their password sessions
    * end, so they set one up as they sign in. @internal
    */
-  async roleChanged(userId: ID, role: unknown): Promise<void> {
-    if (!(await this.requires(role)) || (await this.row(userId))) return
-    await this.endSessions(userId, byPassword)
+  async roleChanged(before: RawDocument, user: RawDocument): Promise<void> {
+    if (this.rolesOf(before).sort().join() === this.rolesOf(user).sort().join()) return
+    if (!(await this.requires(user)) || (await this.row(user.id))) return
+    await this.endSessions(user.id, byPassword)
   }
 
   /**
@@ -486,7 +508,10 @@ export class Totp {
     const [{ docs: users }, { docs: rows }] = await Promise.all([
       this.cms.db.find({
         collection: USERS,
-        where: { and: [{ role: { in: [...roles] } }, { active: { not_equals: false } }] },
+        // Roles kept elsewhere aren't in the query: everyone, then.
+        where: this.cms.config.auth.totp.rolesOf
+          ? { active: { not_equals: false } }
+          : { and: [{ role: { in: [...roles] } }, { active: { not_equals: false } }] },
         sort: [],
         limit: 0,
         page: 1,
@@ -494,7 +519,13 @@ export class Totp {
       this.cms.db.find({ collection: USER_TOTP, sort: [], limit: 0, page: 1 }),
     ])
     const have = new Set(rows.map((r) => String(r.user)))
-    return users.filter((u) => !!u.passwordHash && !have.has(String(u.id)))
+    return users.filter(
+      (u) =>
+        !!u.passwordHash &&
+        !have.has(String(u.id)) &&
+        !this.isMember(u.role) &&
+        this.rolesOf(u).some((role) => roles.includes(role)),
+    )
   }
 
   // --- Rotating the secret ----------------------------------------------------------------------
@@ -613,7 +644,8 @@ export class Totp {
     return null
   }
 
-  private async endSessions(
+  /** Ends a user's sessions, but for the one of the signed token `keep`. Returns how many. @internal */
+  async endSessions(
     userId: ID,
     which: (session: RawDocument) => boolean,
     keep?: string,

@@ -52,7 +52,7 @@ test('sets up the first admin and two tenants', async ({ page }) => {
   const init = await (await page.request.get('/api/cms/auth/init')).json()
   if (init.hasUsers) return
   const created = await page.request.post('/api/cms/auth/first-register', {
-    data: { ...ROOT, name: 'Root' },
+    data: { ...ROOT, name: 'Root', setupCode: 'e2e-setup-code' },
     headers: { origin: 'http://localhost:3104' },
   })
   expect(created.status()).toBe(200)

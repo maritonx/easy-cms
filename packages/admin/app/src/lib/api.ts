@@ -4,6 +4,8 @@ import { settings } from './settings'
 
 export interface ApiErrorItem {
   message: string
+  /** What went wrong, e.g. `CONFIRM_REQUIRED`. */
+  code?: string
   field?: string
   /** The built-in check that failed, said in the admin's language instead of `message`. */
   rule?: ValidationRule
@@ -71,8 +73,15 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  /** `idle`: a timer asks, not the person: it doesn't keep their session from ending. */
+  options: { idle?: boolean } = {},
+): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' }
+  if (options.idle) headers['x-ecms-idle'] = '1'
   const multipart = body instanceof FormData
   // The browser sets the multipart boundary itself.
   if (body !== undefined && !multipart) headers['content-type'] = 'application/json'

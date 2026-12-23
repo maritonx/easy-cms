@@ -3,6 +3,9 @@ import type { AuthUser } from '../access.js'
 /** What happened to an authenticator app, in `auth.emails.totp`. */
 export type TotpChange = 'on' | 'off' | 'reset' | 'recovery-used'
 
+/** What happened to an account's ways in, in `auth.emails.account`. */
+export type AccountChange = 'email' | 'linked' | 'unlinked'
+
 /** What the email functions in `auth.emails` receive. */
 export interface PasswordEmailArgs {
   readonly user: AuthUser
@@ -19,6 +22,8 @@ export interface PasswordEmailArgs {
   readonly sso?: readonly string[]
   /** `totp`: what happened to the account's authenticator app. */
   readonly change?: TotpChange
+  /** `account`: what changed, and the provider that was linked or unlinked. */
+  readonly account?: { readonly change: AccountChange; readonly provider?: string }
 }
 
 /** An email's content: a subject, and text and/or HTML. */
@@ -90,7 +95,33 @@ export const DEFAULT_PASSWORD_EMAILS: {
   passwordChanged: PasswordEmailFn
   verifyEmail: PasswordEmailFn
   totp: PasswordEmailFn
+  account: PasswordEmailFn
 } = {
+  account: ({ locale, account }) => {
+    const provider = account?.provider ?? ''
+    const th = locale === 'th'
+    const [subject, line] = {
+      email: th
+        ? ['อีเมลของบัญชีคุณถูกเปลี่ยน', 'บัญชีของคุณเปลี่ยนไปใช้อีเมลอื่นแล้ว ที่อยู่นี้จะใช้เข้าสู่ระบบไม่ได้อีก']
+        : [
+            'The email of your account was changed',
+            'Your account now uses another email. This address no longer signs in to it.',
+          ],
+      linked: th
+        ? ['มีการเชื่อมบัญชีสำหรับเข้าสู่ระบบ', `ต่อไปนี้เข้าสู่ระบบบัญชีของคุณด้วย ${provider} ได้`]
+        : ['A way to sign in was added', `Your account can now be signed in to with ${provider}.`],
+      unlinked: th
+        ? ['มีการยกเลิกการเชื่อมบัญชี', `เข้าสู่ระบบบัญชีของคุณด้วย ${provider} ไม่ได้แล้ว`]
+        : [
+            'A way to sign in was removed',
+            `Your account can no longer be signed in to with ${provider}.`,
+          ],
+    }[account?.change ?? 'email'] as [string, string]
+    return email(subject, [
+      line,
+      th ? 'ถ้าไม่ใช่คุณ ให้แจ้งผู้ดูแลระบบทันที' : "If it wasn't you, tell your administrator now.",
+    ])
+  },
   totp: ({ locale, change = 'on' }) => {
     const [subject, line] = TOTP_TEXT[locale === 'th' ? 'th' : 'en'][change]
     return email(subject, [

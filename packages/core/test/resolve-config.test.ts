@@ -35,6 +35,8 @@ describe('resolveConfig', () => {
       providerSignUp: { domains: [] },
       providerRoles: {},
       totp: { requiredRoles: [] },
+      idleTimeout: 24 * 60 * 60,
+      breachedPasswords: false,
       locked: false,
       password: true,
       setupCode: '',

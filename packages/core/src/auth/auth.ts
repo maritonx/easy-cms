@@ -8,6 +8,7 @@ import {
   parseApiKey,
   secretMatches,
 } from '../api-keys.js'
+import { auditContext } from '../audit.js'
 import { LOGIN_ATTEMPTS, SESSIONS, USERS } from '../builtins.js'
 import { clientNetwork } from '../client-network.js'
 import type { RawDocument } from '../database.js'
@@ -22,11 +23,15 @@ import {
   ValidationError,
 } from '../errors.js'
 import type { EasyCMS } from '../local-api.js'
+import { hmac } from '../runtime/crypto.js'
 import { checkFormToken, formToken, verifyTurnstile } from '../spam.js'
 import { trimChar } from '../trim.js'
+import { isBreached } from './breached.js'
 import { cookieValue, SESSION_COOKIE } from './cookie.js'
+import type { AccountChange } from './emails.js'
 import { DEFAULT_PASSWORD_EMAILS } from './emails.js'
 import { fakeVerify, hashPassword, needsRehash, verifyPassword } from './password.js'
+import { requireRecent, SESSION, type SessionInfo } from './recent.js'
 import { byPassword, passwordAllowedBy, policyName } from './sign-in-rules.js'
 import { SingleSignOn } from './sso.js'
 import {
@@ -320,11 +325,14 @@ export class Auth {
     ip?: string | undefined
   }): Promise<Session> {
     if (await this.hasUsers()) throw new ForbiddenError('An admin already exists')
-    const code = this.config.auth.setupCode
+    const code = this.setupCode()
     if (code) {
       const key = this.attemptKey('setup', args.ip)
       await this.checkRateLimit(key)
-      if (!safeEqual(String(args.setupCode ?? ''), code)) {
+      const given = String(args.setupCode ?? '').trim()
+      // One we made reads the same in any case.
+      const own = !this.config.auth.setupCode
+      if (!safeEqual(own ? given.toUpperCase() : given, own ? code : code.trim())) {
         await this.recordFailure(key)
         throw new ValidationError(USERS, [{ field: 'setupCode', message: 'is not the setup code' }])
       }
@@ -341,10 +349,24 @@ export class Auth {
       action: 'setup',
       target: 'auth',
       user: await this.toAuthUser(raw),
-      detail: { setupCode: !!code },
+      detail: { setupCode: code !== null },
     })
     await this.checkSecondStep(raw)
     return this.startSession(raw, 'password')
+  }
+
+  /**
+   * The code the first admin must enter, or `null` for none: `auth.setupCode`
+   * (`EASY_CMS_SETUP_CODE`), else in production one made from the secret, so every server has the
+   * same. The start writes that one to the log. @internal
+   */
+  setupCode(): string | null {
+    const { setupCode } = this.config.auth
+    if (setupCode === false) return null
+    if (setupCode) return setupCode
+    if (process.env.NODE_ENV !== 'production') return null
+    const made = hmac(this.config.secret, 'setup-code', 'hex').slice(0, 12).toUpperCase()
+    return made.replace(/(.{4})(?=.)/g, '$1-')
   }
 
   // --- Members signing up (`auth.members.signUp`) ---------------------------------------------
@@ -644,7 +666,11 @@ export class Auth {
    * Returns the user for a signed session token, or for an API key (`ecms_…`, with `apiKey` set
    * on the user), or `null` if it is invalid or expired.
    */
-  async verify(signedToken: string | undefined | null): Promise<AuthUser | null> {
+  async verify(
+    signedToken: string | undefined | null,
+    /** `idle`: a check nobody asked for (a timer), which doesn't keep the session from idling. */
+    options: { idle?: boolean } = {},
+  ): Promise<AuthUser | null> {
     if (!signedToken) return null
     if (isApiKey(signedToken)) return this.verifyApiKey(signedToken)
     const token = unsignToken(this.secrets, signedToken)
@@ -657,7 +683,193 @@ export class Auth {
     }
     const user = await this.db.findById({ collection: USERS, id: session.user as ID })
     if (!user || user.active === false) return null
-    return this.toAuthUser(user)
+    if (!(await this.stillUsed(session, user, options.idle === true))) return null
+    return {
+      ...(await this.toAuthUser(user)),
+      [SESSION]: { id: session.id, confirmedAt: confirmedAt(session) } satisfies SessionInfo,
+    }
+  }
+
+  /** Ends a session unused for `auth.idleTimeout`, and keeps when it was last used. */
+  private async stillUsed(
+    session: RawDocument,
+    user: RawDocument,
+    idle: boolean,
+  ): Promise<boolean> {
+    const now = Date.now()
+    const last = typeof session.lastUsedAt === 'string' ? Date.parse(session.lastUsedAt) : null
+    const { idleTimeout, members } = this.config.auth
+    const limit =
+      idleTimeout === false || members.roles.includes(String(user.role)) ? null : idleTimeout * 1000
+    // From before sessions kept it: counts from now.
+    if (limit !== null && last !== null && now - last > limit) {
+      await this.db.delete({ collection: SESSIONS, id: session.id })
+      return false
+    }
+    // At most a write every 5 minutes, so browsing doesn't write on every request.
+    const every = Math.min(LAST_USED_MS, (limit ?? Number.POSITIVE_INFINITY) / 5)
+    if (!idle && (last === null || now - last > every)) {
+      const { id, ...rest } = session
+      const at = new Date(now).toISOString()
+      await this.db.update({
+        collection: SESSIONS,
+        id,
+        data: { ...rest, lastUsedAt: at, updatedAt: at },
+      })
+    }
+    return true
+  }
+
+  // --- The owner's sessions ---------------------------------------------------------------------
+
+  /** A user's sessions that still work, the one last used first. `current`: whose token this is. */
+  async sessions(userId: ID, current?: string): Promise<SessionSummary[]> {
+    const mine = current ? this.sessionHash(current) : undefined
+    const { docs } = await this.db.find({
+      collection: SESSIONS,
+      where: {
+        and: [{ user: { equals: userId } }, { expiresAt: { gt: new Date().toISOString() } }],
+      },
+      sort: [],
+      limit: 0,
+      page: 1,
+    })
+    return docs
+      .map((row) => ({
+        id: row.id,
+        createdAt: String(row.createdAt),
+        lastUsedAt: String(row.lastUsedAt ?? row.createdAt),
+        method: typeof row.method === 'string' ? row.method : null,
+        userAgent: typeof row.userAgent === 'string' ? row.userAgent : null,
+        current: mine !== undefined && row.tokenHash === mine,
+      }))
+      .sort((a, b) => b.lastUsedAt.localeCompare(a.lastUsedAt))
+  }
+
+  /** The sessions for the Account page, and how the user confirms it is them. @internal */
+  async ownSessions(userId: ID, current: string): Promise<OwnSessions> {
+    const user = await this.db.findById({ collection: USERS, id: userId })
+    return {
+      docs: await this.sessions(userId, current),
+      confirm: {
+        password: typeof user?.passwordHash === 'string',
+        code: await this.totp.has(userId),
+      },
+    }
+  }
+
+  /**
+   * Ends one of the user's own sessions, or without `id` all but the one of `current`. Needs a
+   * session that signed in or confirmed recently. Returns how many ended.
+   */
+  async endSessions(user: AuthUser, current: string, id?: ID): Promise<number> {
+    requireRecent(user)
+    const sessions = await this.sessions(user.id, current)
+    const ending = sessions.filter((s) =>
+      id === undefined ? !s.current : String(s.id) === String(id),
+    )
+    if (id !== undefined && ending.length === 0) throw new NotFoundError(SESSIONS, id)
+    for (const session of ending) await this.db.delete({ collection: SESSIONS, id: session.id })
+    await this.cms.audit.record({
+      action: 'sessions.end',
+      target: 'auth',
+      user,
+      detail: { ended: ending.length },
+    })
+    return ending.length
+  }
+
+  /**
+   * The user of a session proves it is them again: their password, and the code when they use an
+   * authenticator app. For 10 minutes the session may then change how the account is signed in to.
+   * Without a password they sign in again with their provider instead.
+   */
+  async confirm(args: {
+    token: string
+    password: unknown
+    code?: unknown
+    ip?: string | undefined
+  }): Promise<void> {
+    const token = unsignToken(this.secrets, args.token)
+    const session = token ? await this.findSession(token) : undefined
+    const user = session
+      ? await this.db.findById({ collection: USERS, id: session.user as ID })
+      : null
+    if (!session || !user) throw new UnauthorizedError()
+    await this.checkOwner(user, args)
+    const { id, ...rest } = session
+    const now = new Date().toISOString()
+    await this.db.update({
+      collection: SESSIONS,
+      id,
+      data: { ...rest, confirmedAt: now, updatedAt: now },
+    })
+  }
+
+  /**
+   * Checks an owner's password, and their code when they use an authenticator app, with the login
+   * limits. Throws `ValidationError` on the field that is wrong. @internal
+   */
+  async checkOwner(
+    user: RawDocument,
+    given: { password: unknown; code?: unknown; ip?: string | undefined },
+    fields: { password: string; code: string } = { password: 'password', code: 'code' },
+  ): Promise<void> {
+    const wrong = (field: string, message: string) =>
+      new ValidationError(USERS, [{ field, message }])
+    const hash = typeof user.passwordHash === 'string' ? user.passwordHash : undefined
+    if (!hash) throw wrong(fields.password, 'is not set: sign in again with your provider')
+    const password = typeof given.password === 'string' ? given.password : ''
+    if (!password) throw wrong(fields.password, 'is required')
+    await this.limited(user, given.ip, async () => {
+      if (!(await verifyPassword(password, hash))) throw wrong(fields.password, 'is not right')
+      if (await this.totp.has(user.id)) {
+        if (!given.code) throw wrong(fields.code, 'is required')
+        await this.totp.check(user, given.code, fields.code)
+      }
+    })
+  }
+
+  /** Refuses a password known from data breaches (`auth.breachedPasswords`). @internal */
+  async checkBreached(password: string): Promise<void> {
+    const setting = this.config.auth.breachedPasswords
+    if (!setting) return
+    let breached = false
+    try {
+      breached = await isBreached(password, typeof setting === 'object' ? setting.url : undefined)
+    } catch (error) {
+      this.cms.logger.warn(
+        `Could not check a new password against known data breaches, so it was accepted: ${errorText(error)}`,
+      )
+    }
+    if (breached)
+      throw new ValidationError(USERS, [
+        { field: 'password', message: 'is known from a data breach; choose another' },
+      ])
+  }
+
+  /** Emails the owner that a way into their account changed. The change stands either way. @internal */
+  async tellOwner(
+    user: RawDocument,
+    change: AccountChange | 'password',
+    provider?: string,
+  ): Promise<void> {
+    if (!hasEmail(this.config)) return
+    try {
+      const args = {
+        user: await this.toAuthUser(user),
+        locale: this.localeOf(undefined),
+        ...(change === 'password'
+          ? {}
+          : { account: { change, ...(provider ? { provider } : {}) } }),
+      }
+      const kind = change === 'password' ? 'passwordChanged' : 'account'
+      const content = await (this.config.auth.emails[kind] ?? DEFAULT_PASSWORD_EMAILS[kind])(args)
+      const tag = change === 'password' ? 'password-changed' : 'account-changed'
+      await this.cms.sendEmail({ to: String(user.email), ...content, tag })
+    } catch (error) {
+      this.cms.logger.error(`Could not email about a change to an account: ${errorText(error)}`)
+    }
   }
 
   /**
@@ -981,6 +1193,8 @@ export class Auth {
         user: user.id,
         expiresAt,
         method: method ?? null,
+        lastUsedAt: now.toISOString(),
+        userAgent: auditContext.getStore()?.userAgent?.slice(0, 200) ?? null,
         createdAt: now.toISOString(),
         updatedAt: now.toISOString(),
       },
@@ -1110,6 +1324,35 @@ export class Auth {
     for (const attempt of attempts.docs)
       await this.db.delete({ collection: LOGIN_ATTEMPTS, id: attempt.id })
   }
+}
+
+/** How often a session in use writes down that it is. */
+const LAST_USED_MS = 5 * 60_000
+
+const confirmedAt = (session: RawDocument): string =>
+  String(session.confirmedAt ?? session.createdAt)
+
+/** One of a user's sessions, for their Account page. */
+export interface SessionSummary {
+  id: ID
+  createdAt: string
+  /** To within 5 minutes. */
+  lastUsedAt: string
+  /** How it started: `password`, or a provider's id. */
+  method: string | null
+  userAgent: string | null
+  /** The session asking. */
+  current: boolean
+}
+
+/** `GET <api>/auth/sessions`. */
+export interface OwnSessions {
+  docs: SessionSummary[]
+  /**
+   * What `POST <api>/auth/confirm` asks for. Without a password: sign in again with a provider
+   * (`<api>/auth/<id>/login?again`).
+   */
+  confirm: { password: boolean; code: boolean }
 }
 
 /** One network, or one email, may fail `auth.maxLoginAttempts` times this in all. */

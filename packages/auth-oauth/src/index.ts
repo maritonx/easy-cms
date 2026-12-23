@@ -33,6 +33,20 @@ export interface OidcOptions {
    * else from the userinfo endpoint. Default `groups`; `false` for a provider that sends none.
    */
   readonly groupsClaim?: string | false
+  /**
+   * For roles that must use an authenticator app (`auth.totp.requiredRoles`). `true`: the provider
+   * asks everyone for a second factor. `'claims'`: the ID token's `amr` claim must say one was used.
+   */
+  readonly mfa?: AuthProvider['mfa']
+}
+
+const KNOWN = new Set(['pwd', 'pin', 'kba'])
+const HELD = new Set(['otp', 'hwk', 'swk', 'sms', 'tel', 'sc', 'pop', 'face', 'fpt', 'iris', 'vbm'])
+
+/** Whether `amr` (RFC 8176) says more than one factor was used. */
+function multiFactor(claims: Claims): boolean {
+  const amr = Array.isArray(claims.amr) ? claims.amr : []
+  return amr.includes('mfa') || (amr.some((m) => KNOWN.has(m)) && amr.some((m) => HELD.has(m)))
 }
 
 const str = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
@@ -105,6 +119,7 @@ export function oidc(options: OidcOptions): AuthProvider {
     name: options.name ?? 'SSO',
     ...(options.icon ? { icon: options.icon } : {}),
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
+    ...(options.mfa ? { mfa: options.mfa } : {}),
     ...(groupsClaim === false ? {} : { groups: true }),
     async authorizationURL(request: AuthProviderRequest) {
       const as = await discover()
@@ -120,6 +135,10 @@ export function oidc(options: OidcOptions): AuthProvider {
         await oauth.calculatePKCECodeChallenge(request.codeVerifier),
       )
       url.searchParams.set('code_challenge_method', 'S256')
+      if (request.again) {
+        url.searchParams.set('prompt', 'login')
+        url.searchParams.set('max_age', '0')
+      }
       for (const [key, value] of Object.entries(options.params ?? {}))
         url.searchParams.set(key, value)
       return url
@@ -157,7 +176,11 @@ export function oidc(options: OidcOptions): AuthProvider {
       // The same for groups, when roles come from them. Without an answer they stay unknown.
       if (request.groups && !groups.groups && !groups.groupsTruncated && as.userinfo_endpoint)
         groups = groupsIn(await userInfo().catch(() => ({})), groupsClaim)
-      return { ...groups, ...toProfile(claims) }
+      return {
+        ...(options.mfa ? { mfa: multiFactor(claims) } : {}),
+        ...groups,
+        ...toProfile(claims),
+      }
     },
     describe: () => ({ issuer: options.issuer, clientId: options.clientId }),
   }
@@ -170,6 +193,8 @@ export interface ClientOptions {
   readonly clientSecret?: string
   /** Signs staff in by their email the first time, without linking first (see `AuthProvider`). */
   readonly linkByEmail?: boolean
+  /** Whether it asks for a second factor (see `AuthProvider`). */
+  readonly mfa?: AuthProvider['mfa']
 }
 
 /**
@@ -191,6 +216,7 @@ export function google(options: ClientOptions & { readonly hd?: string } = {}): 
     // Google has no claim for Workspace groups.
     groupsClaim: false,
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
+    ...(options.mfa ? { mfa: options.mfa } : {}),
   })
 }
 
@@ -222,6 +248,7 @@ export function microsoft(
     params: { prompt: 'select_account' },
     ...(options.groupsClaim ? { groupsClaim: options.groupsClaim } : {}),
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
+    ...(options.mfa ? { mfa: options.mfa } : {}),
     profile: (claims) => {
       // Not `preferred_username`: a sign-in name, which can look like someone else's email.
       const email = str(claims.email) ?? null
@@ -285,6 +312,7 @@ export function github(
     apiVersion: 1,
     name: 'GitHub',
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
+    ...(options.mfa ? { mfa: options.mfa } : {}),
     icon: 'github',
     async authorizationURL(request) {
       const url = new URL(as.authorization_endpoint as string)

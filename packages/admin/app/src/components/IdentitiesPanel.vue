@@ -3,6 +3,7 @@ import type { UserIdentity } from '@easy-cms/core'
 import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ApiError, api } from '../lib/api'
+import { asOwner } from '../lib/confirm-owner'
 import { formatDate, t } from '../lib/i18n'
 import { session } from '../lib/session'
 import { notify } from '../lib/toast'
@@ -47,8 +48,10 @@ onMounted(async () => {
 
 async function link(id: string) {
   try {
-    const { url } = await api<{ url: string }>('POST', `/auth/${encodeURIComponent(id)}/link`)
-    window.location.assign(url)
+    const started = await asOwner(() =>
+      api<{ url: string }>('POST', `/auth/${encodeURIComponent(id)}/link`),
+    )
+    if (started) window.location.assign(started.url)
   } catch (e) {
     notify('error', e instanceof ApiError ? e.message : String(e))
   }
@@ -58,7 +61,8 @@ async function unlink() {
   unlinking.value = null
   if (!identity) return
   try {
-    await api('DELETE', `/auth/identities/${identity.id}`)
+    const done = await asOwner(() => api<unknown>('DELETE', `/auth/identities/${identity.id}`))
+    if (!done) return
     notify('success', t('sso.unlinked', { name: identity.name }))
     await load()
   } catch (e) {

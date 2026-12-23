@@ -45,6 +45,8 @@ interface SessionState {
   passwordAllowed: boolean
   /** Creating the first admin needs the setup code (`EASY_CMS_SETUP_CODE`). */
   setupCode: boolean
+  /** Nobody chose the code: the server's log has it. */
+  setupCodeInLog: boolean
   schema: AdminSchema | null
 }
 
@@ -58,6 +60,7 @@ export const session = reactive<SessionState>({
   passwordFor: 'everyone',
   passwordAllowed: true,
   setupCode: false,
+  setupCodeInLog: false,
   schema: null,
 })
 
@@ -92,6 +95,7 @@ export async function loadSession(): Promise<void> {
       password?: boolean
       passwordFor?: 'everyone' | 'admins' | 'breakGlass'
       setupCode?: boolean
+      setupCodeInLog?: boolean
     }>('GET', '/auth/init')
     session.hasUsers = init.hasUsers
     session.passwordReset = init.passwordReset === true
@@ -99,6 +103,7 @@ export async function loadSession(): Promise<void> {
     session.password = init.password !== false
     session.passwordFor = init.passwordFor ?? (session.password ? 'everyone' : 'admins')
     session.setupCode = init.setupCode === true
+    session.setupCodeInLog = init.setupCodeInLog === true
   }
   session.loaded = true
 }

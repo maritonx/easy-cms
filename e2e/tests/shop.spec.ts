@@ -42,7 +42,7 @@ test('sets up the owner, a product and a customer', async ({ page, baseURL }) =>
   const init = await (await page.request.get('/api/cms/auth/init')).json()
   if (init.hasUsers) return
   const created = await page.request.post('/api/cms/auth/first-register', {
-    data: { ...ADMIN, name: 'Owner' },
+    data: { ...ADMIN, name: 'Owner', setupCode: 'e2e-setup-code' },
     headers: { origin: baseURL as string },
   })
   expect(created.status()).toBe(200)
