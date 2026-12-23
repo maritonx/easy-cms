@@ -61,7 +61,8 @@ up in production.
 Easy CMS has had no external security audit or penetration test. What there is:
 
 - **A self-review** against [OWASP ASVS](https://owasp.org/www-project-application-security-verification-standard/)
-  level 1 (below). Level 2 is planned.
+  5.0 level 2, requirement by requirement: 124 of 253 are met, 48 don't apply, 12 are up to whoever
+  deploys, and 69 aren't met yet, all rated low. See [the results](docs/security/asvs-l2.md).
 - **Tests in CI** for authentication, access control, CSRF and origin checks, login rate limits,
   uploads, and several instances sharing one database (sessions, limits and jobs across servers).
 - **Code scanning** with CodeQL on every pull request and weekly.
@@ -79,5 +80,7 @@ Easy CMS has had no external security audit or penetration test. What there is:
 
 ## Past reviews
 
+- [OWASP ASVS 5.0 level 2 review](docs/security/asvs-l2.md) (December 2026): the result and evidence
+  for every requirement of levels 1 and 2.
 - [OWASP ASVS level 1 review](docs/security/asvs-l1.md) (October 2026): what was found and the
   release that fixed each.
