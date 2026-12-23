@@ -1,4 +1,5 @@
 import {
+  type AuthUser,
   type CollectionConfig,
   type Config,
   definePlugin,
@@ -162,7 +163,8 @@ export function formBuilderPlugin<
         : typeof options.defaultTo === 'string'
           ? [options.defaultTo]
           : [...options.defaultTo]
-    const loggedIn = ({ user }: { user: unknown }) => !!user
+    // Staff: signed in, not a site member (as `isStaff`). What visitors send holds personal data.
+    const staff = ({ user }: { user: AuthUser | null }) => !!user && user.member !== true
 
     const formFields: Field[] = [
       { name: 'title', type: 'text', required: true, label: { en: 'Title', th: 'ชื่อฟอร์ม' }, ...l },
@@ -214,7 +216,7 @@ export function formBuilderPlugin<
         type: 'array',
         label: { en: 'Emails', th: 'อีเมลแจ้งเตือน' },
         // Addresses stay with editors, never in the public API.
-        access: { read: loggedIn },
+        access: { read: staff },
         fields: [
           {
             name: 'to',
@@ -275,7 +277,7 @@ export function formBuilderPlugin<
       admin: { icon: 'message-square', group: 'forms', count: false },
       // Only the form's public endpoint creates submissions, after validation and spam checks.
       access: {
-        read: loggedIn,
+        read: staff,
         create: () => false,
         update: () => false,
         delete: ({ user }) => (user as { role?: string } | null)?.role === 'admin',

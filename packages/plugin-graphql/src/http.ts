@@ -23,7 +23,7 @@ import {
 } from 'graphql'
 import { createContext } from './context.js'
 import { graphiqlPage } from './graphiql.js'
-import { depthLimit } from './limits.js'
+import { depthLimit, MAX_TOKENS } from './limits.js'
 
 export interface RunOptions {
   readonly schema: GraphQLSchema
@@ -147,7 +147,7 @@ export async function runGraphQL(
 ): Promise<{ status: number; body: ExecutionResult | Json; allow?: string }> {
   let document: DocumentNode
   try {
-    document = parse(input.query)
+    document = parse(input.query, { maxTokens: MAX_TOKENS })
   } catch (error) {
     return { status: 400, body: { errors: [formatError(error as GraphQLError, cms)] } }
   }

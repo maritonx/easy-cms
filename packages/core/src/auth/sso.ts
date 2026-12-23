@@ -1,4 +1,5 @@
 import { type AuthUser, type ID, isSystemAdmin } from '../access.js'
+import { API_KEYS } from '../api-keys.js'
 import { SESSIONS, USER_IDENTITIES, USERS } from '../builtins.js'
 import type { PasswordPolicy } from '../config.js'
 import type { RawDocument } from '../database.js'
@@ -388,16 +389,18 @@ export class SingleSignOn {
     if (!identity) {
       // Always there: without an email it ended above.
       if (!email) return await back('login', 'no-account')
-      if (user && user.emailVerified === false) {
-        // A sign-up still waiting for its email: the provider confirms the email now, and a
-        // password chosen before that (maybe by someone else) goes.
-        const { id, ...rest } = user
-        user = (await this.cms.db.update({
-          collection: USERS,
-          id,
-          data: { ...rest, emailVerified: true, passwordHash: null },
-        })) as RawDocument
-      }
+      // Matched by email for the first time, and the provider says whose it is. Until now the
+      // account may have been someone else's: a sign-up nobody confirmed, or an account whose
+      // email they changed to this one. So nothing set up before stays a way in, when that is
+      // possible (site members) or the person is about to get another role (staff). An admin
+      // has no more to gain, and may be the last one with a password.
+      if (
+        user &&
+        (user.emailVerified === false ||
+          this.isMember(user) ||
+          (decision !== null && user.role !== decision.role && user.role !== 'admin'))
+      )
+        user = await this.claim(user, provider.id, email)
       if (!user) {
         user = await this.signUp(email, profile.name, decision?.role)
         if (user && decision)
@@ -589,6 +592,53 @@ export class SingleSignOn {
         : `${provider.name} sent no groups for ${email ?? 'someone'}, so they have no role: check that it sends a groups claim`,
     )
     return { reason }
+  }
+
+  /**
+   * Gives an account to the person whose email it has: the password, authenticator app, linked
+   * accounts and sessions it had go, and its API keys expire (an admin can extend them).
+   */
+  private async claim(user: RawDocument, provider: string, email: string): Promise<RawDocument> {
+    const { id, ...rest } = user
+    const claimed = (await this.cms.db.update({
+      collection: USERS,
+      id,
+      data: {
+        ...rest,
+        passwordHash: null,
+        ...(user.emailVerified === false ? { emailVerified: true } : {}),
+      },
+    })) as RawDocument
+    await this.forget(id)
+    await this.cms.auth.totp.forget(id)
+    const sessionsEnded = await this.endAll(id)
+    const keysExpired = await this.expireKeys(id)
+    await this.cms.audit.record({
+      action: 'sso.claim',
+      target: USERS,
+      doc: id,
+      title: email,
+      user: await this.cms.auth.publicUser(claimed),
+      detail: { provider, password: !!user.passwordHash, sessionsEnded, keysExpired },
+    })
+    return claimed
+  }
+
+  /** Expires the API keys of a user that still work; how many. */
+  private async expireKeys(user: ID): Promise<number> {
+    if (!this.cms.config.collections.some((c) => c.slug === API_KEYS)) return 0
+    const now = new Date().toISOString()
+    const { docs } = await this.cms.db.find({
+      collection: API_KEYS,
+      where: { user: { equals: user } },
+      sort: ['id'],
+      limit: 0,
+      page: 1,
+    })
+    const working = docs.filter((k) => typeof k.expiresAt !== 'string' || k.expiresAt > now)
+    for (const { id, ...key } of working)
+      await this.cms.db.update({ collection: API_KEYS, id, data: { ...key, expiresAt: now } })
+    return working.length
   }
 
   /** Signs a user out everywhere; how many sessions ended. */

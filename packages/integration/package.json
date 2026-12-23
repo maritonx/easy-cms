@@ -21,6 +21,7 @@
     "@easy-cms/db-postgres": "workspace:^",
     "@easy-cms/db-sqlite": "workspace:^",
     "@easy-cms/drizzle": "workspace:^",
+    "@easy-cms/plugin-multi-tenant": "workspace:^",
     "@easy-cms/storage-s3": "workspace:^",
     "@electric-sql/pglite": "^0.6.1",
     "@libsql/client": "^0.18.0",

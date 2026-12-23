@@ -27,7 +27,8 @@ function arrays(node: Node | string): unknown {
 
 /** Parses bracket-style query parameters (`where[title][equals]=x`) into nested objects. */
 export function parseNested(params: URLSearchParams): Record<string, unknown> {
-  const root: Node = {}
+  // Without a prototype: a parameter named like one of its functions must not reach the real one.
+  const root: Node = Object.create(null)
   for (const [key, value] of params) {
     const path = tokens(key)
     if (path.length > MAX_DEPTH)
@@ -42,7 +43,7 @@ export function parseNested(params: URLSearchParams): Record<string, unknown> {
       } else {
         const next = node[token]
         if (typeof next === 'string') throw new QueryError(`Conflicting query parameter "${key}"`)
-        node[token] = next ?? {}
+        node[token] = next ?? Object.create(null)
         node = node[token] as Node
       }
     })
