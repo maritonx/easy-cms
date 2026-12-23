@@ -462,7 +462,8 @@ class DrizzleDatabase implements Database {
       // Two saves at once, or a value a hook set after the check: the index says it.
       throw uniqueError(model, error) ?? error
     })
-    return (await this.findById({ collection: args.collection, id })) as RawDocument
+    // Another request may have deleted it since: then as it was saved.
+    return (await this.findById({ collection: args.collection, id })) ?? { ...args.data, id }
   }
 
   update(args: {
