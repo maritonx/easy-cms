@@ -193,6 +193,45 @@ describe('invitations', () => {
   })
 })
 
+describe('a link used twice at the same time', () => {
+  /** Two requests with one link, each with its own password: which of them now signs in. */
+  async function race(email: string, token: string) {
+    const passwords = ['first-password-1', 'second-password-2']
+    const answers = await Promise.all(
+      passwords.map((password) =>
+        call('/auth/reset-password', { method: 'POST', body: { token, password } }),
+      ),
+    )
+    const signsIn = await Promise.all(
+      passwords.map((password) =>
+        cms.auth.login({ email, password }).then(
+          () => true,
+          () => false,
+        ),
+      ),
+    )
+    return { statuses: answers.map((a) => a.status), signsIn }
+  }
+
+  it('sets the password of the one that was told it worked', async () => {
+    const email = 'twice@example.com'
+    await cms.create('users', { email, password: 'old-password', role: 'editor' })
+    await call('/auth/forgot-password', { method: 'POST', body: { email } })
+    const { statuses, signsIn } = await race(email, (await linkTo(email)).token)
+    expect([...statuses].sort()).toEqual([200, 400])
+    expect(signsIn).toEqual(statuses.map((s) => s === 200))
+  })
+
+  it('does so for an invitation, whose account has no password yet', async () => {
+    const email = 'invited-twice@example.com'
+    const user = await cms.create('users', { email, role: 'editor' })
+    await cms.auth.sendPasswordLink(user.id)
+    const { statuses, signsIn } = await race(email, (await linkTo(email)).token)
+    expect([...statuses].sort()).toEqual([200, 400])
+    expect(signsIn).toEqual(statuses.map((s) => s === 200))
+  })
+})
+
 describe('without email or serverURL', () => {
   it('is not offered', async () => {
     const plain = await open(defineConfig({ secret: SECRET, db: db(), collections: [] }))
