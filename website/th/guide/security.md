@@ -113,6 +113,36 @@ health check (`/healthz`, `/readyz`) และ `jobs/run` ไม่ถูกน�
 
 login การสมัครสมาชิก และการส่งฟอร์ม ยังมีการจำกัดของตัวเองที่ต่ำกว่า
 
+## ตรวจการตั้งค่า proxy {#checking-the-proxy}
+
+`trustProxy` แปลว่า "ที่อยู่ตัวสุดท้ายใน `X-Forwarded-For` คือของผู้เข้าชม" ซึ่งถูกต้องเมื่อมี proxy ที่เพิ่มค่าใน header นี้อยู่หน้าแอปชั้นเดียวพอดี
+Easy CMS ไม่รู้เองเมื่อ proxy ข้างหน้าเปลี่ยนไป จึงควรตรวจหลังตั้งค่า และตรวจอีกครั้งทุกครั้งที่เปลี่ยน CDN, load balancer หรือ ingress
+
+**1. login ด้วยรหัสผ่านผิดพร้อมที่อยู่ปลอม** ผ่าน URL สาธารณะของเว็บ โดยใช้อีเมลที่ไม่มีใครใช้:
+
+```sh
+curl -i https://example.com/api/cms/auth/login \
+  -H 'Content-Type: application/json' \
+  -H 'X-Forwarded-For: 192.0.2.1' \
+  -d '{"email":"proxy-check@example.com","password":"wrong"}'
+```
+
+จะได้คำตอบ `401` จากนั้นดูที่อยู่ที่บันทึกไว้กับ `login.failed` ใน **ตั้งค่า → Audit log** หรือใน log ของ server ถ้าไม่ได้เปิด
+[audit log](./audit-log)
+
+| ที่อยู่ที่บันทึกไว้ | ความหมาย |
+|---|---|
+| IP สาธารณะของคุณเอง | ตั้งค่าถูกต้อง |
+| IP ของ CDN หรือ proxy | ถ้าเปิด `trustProxy` อยู่ แปลว่ามี proxy เกินมาหนึ่งชั้น ถ้าปิดอยู่ แปลว่ามี proxy ที่ระบบไม่รู้จัก ผู้เข้าชมหลายคนจะใช้โควตาเดียวกัน |
+| `192.0.2.1` ที่ปลอมไป | ไม่มีอะไรหน้าแอปเพิ่มค่าใน header ใครก็เลือก IP ของตัวเองเพื่อหลบการจำกัดได้ ให้ปิด `trustProxy` หรือนำ proxy กลับมา |
+| ไม่มี | แอปไม่รู้ IP ถ้าอยู่หลัง proxy ของคุณเอง ให้เปิด `trustProxy` |
+
+**2. ลองอ้อม proxy** จากนอกเครือข่ายของคุณ เปิดที่อยู่และ port ของแอปโดยตรง รวมถึงของ proxy ทุกตัวที่อยู่หลัง CDN
+ทั้งหมดควรปฏิเสธการเชื่อมต่อ เพราะค่าที่ถูกสำหรับ proxy ครบทุกชั้น อาจผิดสำหรับ request ที่ข้ามบางชั้นมา
+
+ถ้ามี proxy สองชั้นขึ้นไป ให้ตัวที่อยู่ใกล้แอปที่สุดหา IP ของผู้เข้าชม แล้วส่งเป็นตัวสุดท้ายใน `X-Forwarded-For` ส่วน Next.js และ
+[framework อื่น](./other-frameworks) ใช้ `getClientIp` อ่านจาก header ของ CDN แทนได้
+
 ## หมุน secret {#rotating-the-secret}
 
 เปลี่ยน `EASY_CMS_SECRET` เมื่ออาจรั่ว หรือเปลี่ยนตามรอบ โดยไม่ทำให้ทุกคนหลุด login `previousSecrets`
@@ -159,6 +189,7 @@ export default defineConfig({
   `X-Forwarded-For` และการตรวจ origin ของ CSRF จะใช้ `X-Forwarded-Host` ด้วย ถ้าไม่เปิด trust proxy
   แต่ proxy เปลี่ยน `Host` การเขียนข้อมูลจากหน้า admin จะล้มเหลวด้วย `403` ส่วน Vercel และ Netlify
   ระบบรู้จักเองและไม่ต้องตั้งอะไร ถ้าไม่รู้ IP การ login ผิดจะนับต่ออีเมล และ log ของ server จะบอกไว้
+  [ตรวจการตั้งค่านี้](#checking-the-proxy) และตรวจอีกครั้งทุกครั้งที่เปลี่ยน CDN, load balancer หรือ ingress
 - [ ] `EASY_CMS_SECRET` เป็นค่าสุ่ม (`openssl rand -hex 32`) บน production ค่าที่ดูเหมือนตัวอย่างหรือเป็นรูปแบบซ้ำๆ จะใช้ไม่ได้
 - [ ] ตั้ง `EASY_CMS_SETUP_CODE` ไว้จนกว่าจะมี admin คนแรก (บน production server จะเตือนตราบใดที่ยังไม่มี admin
       และไม่มีรหัส) และการสร้าง admin คนแรกจะถูกบันทึกใน audit log
