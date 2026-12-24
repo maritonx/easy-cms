@@ -1,9 +1,11 @@
-import type { ValidationRule } from '@easy-cms/core'
+import type { TotpChallenge, ValidationRule } from '@easy-cms/core'
 import { type MessageKey, t } from './i18n'
 import { settings } from './settings'
 
 export interface ApiErrorItem {
   message: string
+  /** What went wrong, e.g. `CONFIRM_REQUIRED`. */
+  code?: string
   field?: string
   /** The built-in check that failed, said in the admin's language instead of `message`. */
   rule?: ValidationRule
@@ -34,11 +36,14 @@ function errorText(e: ApiErrorItem): string {
 export class ApiError extends Error {
   readonly status: number
   readonly errors: ApiErrorItem[]
+  /** The password was right, and a code from an authenticator app comes next. */
+  readonly totp: TotpChallenge | undefined
 
-  constructor(status: number, errors: ApiErrorItem[]) {
+  constructor(status: number, errors: ApiErrorItem[], totp?: TotpChallenge) {
     super(errors.map((e) => e.message).join('; ') || `Request failed (${status})`)
     this.status = status
     this.errors = errors
+    this.totp = totp
   }
 
   /** Validation messages keyed by field path. */
@@ -68,8 +73,15 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler
 }
 
-export async function api<T>(method: string, path: string, body?: unknown): Promise<T> {
+export async function api<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  /** `idle`: a timer asks, not the person: it doesn't keep their session from ending. */
+  options: { idle?: boolean } = {},
+): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' }
+  if (options.idle) headers['x-ecms-idle'] = '1'
   const multipart = body instanceof FormData
   // The browser sets the multipart boundary itself.
   if (body !== undefined && !multipart) headers['content-type'] = 'application/json'
@@ -86,7 +98,11 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   const data = text ? JSON.parse(text) : undefined
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/auth/')) onUnauthorized()
-    throw new ApiError(response.status, (data?.errors as ApiErrorItem[]) ?? [])
+    throw new ApiError(
+      response.status,
+      (data?.errors as ApiErrorItem[]) ?? [],
+      data?.totp as TotpChallenge | undefined,
+    )
   }
   if (createsOrDeletes(method, path)) contentChanged()
   return data as T

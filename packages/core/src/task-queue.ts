@@ -5,7 +5,7 @@ import type { ID } from './access.js'
 import { TASK_QUEUE } from './builtins.js'
 import type { Config } from './config.js'
 import type { Database, RawDocument } from './database.js'
-import { errorText, NotFoundError, QueryError } from './errors.js'
+import { ERROR_KIND, errorText, NotFoundError, QueryError, SharedError } from './errors.js'
 import type { EasyCMS } from './local-api.js'
 import type { Logger } from './logger.js'
 
@@ -51,7 +51,10 @@ export function defineTask<const N extends string, P = unknown>(
 }
 
 /** Thrown by a task's `run`: fail it now, without retries. */
-export class NonRetryableError extends Error {
+export class NonRetryableError extends SharedError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'NonRetryableError'
+
   constructor(message: string) {
     super(message)
     this.name = 'NonRetryableError'
@@ -297,6 +300,11 @@ export class TaskQueue {
           this.kick()
         }
       })
+  }
+
+  /** What is going on now, for `EasyCMS.settle`. */
+  get inFlight(): readonly Promise<unknown>[] {
+    return this.draining ? [this.draining] : []
   }
 
   /** Waits for what `kick` started (tests, and before a serverless function returns). */

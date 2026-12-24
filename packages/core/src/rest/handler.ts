@@ -10,9 +10,11 @@ import { API_KEYS, type ApiKeyPermissions } from '../api-keys.js'
 import { auditContext } from '../audit.js'
 import { type Session, SIGNUP_HONEYPOT } from '../auth/auth.js'
 import { cookieValue, hostCookie, SESSION_COOKIE } from '../auth/cookie.js'
+import { requireRecent } from '../auth/recent.js'
 import type { SignInRulesChange } from '../auth/sign-in-rules.js'
 import { SSO_COOKIE } from '../auth/sso.js'
 import { safeEqual } from '../auth/tokens.js'
+import { TotpRequiredError } from '../auth/totp.js'
 import {
   deleteBackup,
   downloadBackup,
@@ -41,6 +43,7 @@ import type { EasyCMS } from '../local-api.js'
 import { isJsonLogger } from '../logger.js'
 import { EXTENSIONS, PRIVATE_KEY, withCharset } from '../media.js'
 import { randomUUID } from '../runtime/crypto.js'
+import { isPrivateAddress } from '../runtime/node/outgoing.js'
 import { routeOf } from '../telemetry.js'
 import { adminDashboardData } from './admin-dashboard.js'
 import {
@@ -327,10 +330,14 @@ async function respondNow(
     // Who asks, and the context. For a request that may write, on the connections for writes
     // like the save itself: on the others, it waited behind slow reads before every save.
     const identify = async () => {
-      const signedIn = token ? await cms.auth.verify(token) : null
+      // The admin's own timers say so: they don't keep an unattended session alive.
+      const idle = request.headers.get('x-ecms-idle') === '1' || segments[0] === 'realtime'
+      const signedIn = token ? await cms.auth.verify(token, { idle }) : null
       // A script sending a bad key should hear so, not get anonymous access.
-      if (!signedIn && via === 'bearer' && token?.startsWith('ecms_'))
+      if (!signedIn && via === 'bearer' && token?.startsWith('ecms_')) {
+        cms.logger.warn('Refused an API key that is unknown, expired or deleted')
         throw new UnauthorizedError('Invalid or expired API key')
+      }
       // The config's `onRequest` (e.g. a tenant plugin): the context, and the user within it.
       return { signedIn, ...(await cms.applyOnRequest(request.headers, url, signedIn)) }
     }
@@ -350,6 +357,8 @@ async function respondNow(
       headers,
       trustProxy: options.trustProxy === true,
     }
+
+    if (!options.trustProxy) warnProxy(cms, request, options.getClientIp?.(request))
 
     // Requests per client (`rateLimit`); a cron running jobs isn't counted.
     const isJobsRun = !root && segments[0] === 'jobs' && segments[1] === 'run'
@@ -474,6 +483,8 @@ export const AUTH_ACTIONS = new Set([
   'forgot-password',
   'reset-password',
   'first-register',
+  'sessions',
+  'confirm',
 ])
 
 /** Routes under `/admin/ui/`: what the admin UI alone uses, outside semver. */
@@ -678,6 +689,8 @@ async function route(
     third === undefined && second !== undefined
       ? (first === 'auth' && AUTH_ACTIONS.has(second)) || (first === USERS && !/^\d+$/.test(second))
       : false
+  if (first === 'auth' && second === 'totp') return totpRoute(cms, ctx, method, segments, options)
+  if (first === 'auth' && second === 'sessions') return sessionsRoute(cms, ctx, method, segments)
   // Signing in with outside accounts (`auth.providers`).
   if (first === 'auth' && !authAction) return ssoRoute(cms, ctx, method, segments)
 
@@ -700,6 +713,17 @@ async function route(
         return {
           body: { user: session.user, exp: session.expiresAt, csrfToken: session.csrfToken },
         }
+      }
+      case 'POST confirm': {
+        if (!ctx.user || !ctx.token || ctx.user.apiKey) throw new UnauthorizedError()
+        const body = await readJson(ctx.request)
+        await cms.auth.confirm({
+          token: ctx.token,
+          password: body.password,
+          code: body.code,
+          ip: options.getClientIp?.(ctx.request),
+        })
+        return { body: { confirmed: true } }
       }
       case 'POST logout': {
         if (ctx.token) await cms.auth.logout(ctx.token)
@@ -737,7 +761,11 @@ async function route(
               return { password: password.kind === 'everyone', passwordFor: password.kind }
             })()),
             // The first admin needs the setup code (`EASY_CMS_SETUP_CODE`).
-            setupCode: cms.config.auth.setupCode !== '',
+            setupCode: cms.auth.setupCode() !== null,
+            // Not one somebody chose: the page says to look in the server log.
+            ...(cms.auth.setupCode() !== null && !cms.config.auth.setupCode
+              ? { setupCodeInLog: true }
+              : {}),
           },
         }
       // Forgot password: the same answer whether or not the email has an account.
@@ -1007,6 +1035,7 @@ async function route(
       password?: unknown
       signUp?: unknown
       roles?: unknown
+      totp?: unknown
     }
     const change: SignInRulesChange = {}
     if (body.password !== undefined)
@@ -1015,6 +1044,7 @@ async function route(
       change.signUp = body.signUp as NonNullable<SignInRulesChange['signUp']> | null
     if (body.roles !== undefined)
       change.roles = body.roles as NonNullable<SignInRulesChange['roles']>
+    if (body.totp !== undefined) change.totp = body.totp as NonNullable<SignInRulesChange['totp']>
     const dryRun = ctx.url.searchParams.get('dryRun') === '1'
     return { body: await cms.signIn.rules.set(ctx.user, change, { dryRun }) }
   }
@@ -1209,7 +1239,9 @@ async function route(
     const [, , id, , token, extra] = segments
     if (!id || !token || extra !== undefined) throw new HttpError('Not found', 404)
     if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
-    const body = await ctx.request.text()
+    // No session: only a request with a connection's token gets its body read.
+    await cms.emailProviders.checkWebhookToken(id, token)
+    const body = new TextDecoder().decode(await readBody(ctx.request, MAX_BODY_BYTES))
     return {
       body: await cms.emailProviders.receive(id, token, { headers: ctx.request.headers, body }),
     }
@@ -1279,7 +1311,7 @@ async function route(
     }
     if (part === 'lookup' && cid !== undefined && action === undefined) {
       if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
-      return { body: await integrations.lookup(id, cid, await readJson(ctx.request)) }
+      return { body: await integrations.lookup(id, cid, await readJson(ctx.request), user) }
     }
     if (part === 'pending' && cid !== undefined && action === undefined) {
       const pid = parseId(cid)
@@ -1681,6 +1713,8 @@ async function route(
         body: await cms.uploadFromURL(url, data, { ...access, ...parseDepth(ctx.url) }),
       }
     }
+    checkMultipart(ctx.request)
+    await cms.checkMayUpload(access)
     const { file, data } = await readUpload(ctx.request, cms.config.upload.maxFileSize)
     return {
       status: 201,
@@ -1879,16 +1913,17 @@ async function route(
   }
   if (method === 'PATCH') {
     const body = await readJson(ctx.request)
+    const ownPassword = collection === USERS && !!body.password && ctx.via === 'cookie' && ctx.token
+    // A session of single sign-on stays one: a new password alone hasn't signed anybody in.
+    const startedWith = ownPassword ? await cms.auth.sessionMethod(ownPassword) : undefined
     const doc = await cms.update(collection, id, body, { ...access, ...parseDepth(ctx.url) })
     // Changing your own password ends every session; start a fresh one for this browser.
-    if (
-      collection === USERS &&
-      body.password &&
-      ctx.user &&
-      String(ctx.user.id) === String(doc.id) &&
-      ctx.via === 'cookie'
-    ) {
-      setSessionCookies(cms, ctx, await cms.auth.createSession(doc.id, { method: 'password' }))
+    if (ownPassword && ctx.user && String(ctx.user.id) === String(doc.id)) {
+      setSessionCookies(
+        cms,
+        ctx,
+        await cms.auth.createSession(doc.id, { method: startedWith ?? 'password' }),
+      )
     }
     return { body: doc }
   }
@@ -2200,7 +2235,9 @@ async function requirePreview(
   if (!matches) throw new UnauthorizedError('Invalid or expired preview token')
   if (opened.user === undefined) return {}
   const id = parseId(opened.user)
-  const issuer = id === undefined ? null : await cms.auth.activeUser(id)
+  // Made with an API key: as that key, and only while it works.
+  const key = opened.key === undefined ? undefined : (parseId(opened.key) ?? opened.key)
+  const issuer = id === undefined ? null : await cms.auth.activeUser(id, key)
   if (!issuer) throw new UnauthorizedError('Invalid or expired preview token')
   const { user, context } = await cms.applyOnRequest(ctx.request.headers, ctx.url, issuer)
   return { overrideAccess: false, user, context }
@@ -2238,6 +2275,21 @@ export function readCookie(request: Request, name: string): string | undefined {
  * Vercel…) the request URL can name an internal host, while `x-forwarded-host` or `host` keep the
  * public one; a browser can't set either on a cross-site form or a simple request.
  */
+/**
+ * Behind a proxy nobody declared, every visitor has the proxy's address: one person's failed
+ * sign-ins would lock out everybody. Said once, in production.
+ */
+const warnedProxy = new WeakSet<object>()
+function warnProxy(cms: EasyCMS, request: Request, ip: string | undefined) {
+  if (warnedProxy.has(cms) || !ip || process.env.NODE_ENV !== 'production') return
+  if (!request.headers.has('x-forwarded-for') || !isPrivateAddress(ip)) return
+  if (process.env.VERCEL || process.env.NETLIFY) return
+  warnedProxy.add(cms)
+  cms.logger.warn(
+    `Requests come through a proxy (${ip}) that isn't trusted, so all visitors count as one client for sign-in limits and the audit log. If the proxy is yours, turn on trustProxy (--trust-proxy or EASY_CMS_TRUST_PROXY=true with easy-cms serve).`,
+  )
+}
+
 function sameHost(origin: string, request: Request, trustProxy: boolean): boolean {
   let host: string
   try {
@@ -2378,18 +2430,20 @@ async function servePrivateFile(
   )
 }
 
+function checkMultipart(request: Request) {
+  const type = request.headers.get('content-type') ?? ''
+  if (!type.toLowerCase().startsWith('multipart/form-data'))
+    throw new HttpError(
+      'Uploads must be multipart/form-data with a "file" field, or JSON with a "url"',
+      415,
+    )
+}
+
 /** Reads `multipart/form-data` with a `file` part; other string parts become document data. */
 async function readUpload(
   request: Request,
   maxFileSize: number,
 ): Promise<{ file: { data: Uint8Array; name: string }; data: Record<string, unknown> }> {
-  const type = request.headers.get('content-type') ?? ''
-  if (!type.toLowerCase().startsWith('multipart/form-data')) {
-    throw new HttpError(
-      'Uploads must be multipart/form-data with a "file" field, or JSON with a "url"',
-      415,
-    )
-  }
   // Leave room for the multipart envelope and the other fields.
   const bytes = await readBody(request, maxFileSize + 64 * 1024).catch((error: unknown) => {
     throw error instanceof HttpError && error.status === 413
@@ -2506,6 +2560,105 @@ function cookie(
   return parts.join('; ')
 }
 
+/** `<api>/auth/sessions`: the user's own; `DELETE` ends the others, `DELETE …/:id` one. */
+async function sessionsRoute(
+  cms: EasyCMS,
+  ctx: Context,
+  method: string,
+  segments: string[],
+): Promise<Result> {
+  const [, , third, extra] = segments
+  if (extra !== undefined) throw new HttpError('Not found', 404)
+  if (!ctx.user || !ctx.token) throw new UnauthorizedError()
+  if (ctx.user.apiKey) throw new ForbiddenError()
+  if (third === undefined && method === 'GET')
+    return { body: await cms.auth.ownSessions(ctx.user.id, ctx.token) }
+  if (method !== 'DELETE')
+    throw methodNotAllowed(ctx, third === undefined ? 'GET, DELETE' : 'DELETE')
+  const id = third === undefined ? undefined : parseId(third)
+  if (third !== undefined && id === undefined) throw new HttpError('Not found', 404)
+  return { body: { ended: await cms.auth.endSessions(ctx.user, ctx.token, id) } }
+}
+
+/**
+ * `<api>/auth/totp…`: authenticator apps. `POST` finishes signing in with the code; signed in, `GET`
+ * reads the status, `setup`, `confirm`, `recovery-codes` and `off` change your own, and `reset`
+ * removes another user's (admins).
+ */
+async function totpRoute(
+  cms: EasyCMS,
+  ctx: Context,
+  method: string,
+  segments: string[],
+  options: RestHandlerOptions,
+): Promise<Result> {
+  const [, , action, extra] = segments
+  if (extra !== undefined) throw new HttpError('Not found', 404)
+  const { totp } = cms.auth
+  const ip = options.getClientIp?.(ctx.request)
+  const localeOf = (body: Record<string, unknown>) =>
+    typeof body.locale === 'string' ? body.locale : undefined
+
+  if (action === undefined && method === 'POST') {
+    const body = await readJson(ctx.request)
+    const { recoveryCodes, ...session } = await cms.auth.confirmTotp({
+      token: String(body.token ?? ''),
+      code: String(body.code ?? ''),
+      ip,
+      locale: localeOf(body),
+    })
+    setSessionCookies(cms, ctx, session)
+    return {
+      body: {
+        user: session.user,
+        exp: session.expiresAt,
+        csrfToken: session.csrfToken,
+        ...(recoveryCodes ? { recoveryCodes } : {}),
+      },
+    }
+  }
+  if (!ctx.user) throw new UnauthorizedError()
+  if (ctx.user.apiKey) throw new ForbiddenError()
+  if (action === undefined) {
+    if (method !== 'GET') throw methodNotAllowed(ctx, 'GET, POST')
+    // Admins may look at anyone's (`?user=`); others at their own.
+    const asked = ctx.url.searchParams.get('user')
+    const id = asked === null ? ctx.user.id : parseId(asked)
+    if (id === undefined) throw new HttpError('Not found', 404)
+    if (String(id) !== String(ctx.user.id) && !isSystemAdmin(ctx.user)) throw new ForbiddenError()
+    return { body: await totp.status({ ...ctx.user, id }) }
+  }
+  if (!['setup', 'confirm', 'recovery-codes', 'off', 'reset'].includes(action))
+    throw new HttpError('Not found', 404)
+  if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
+  const body = await readJson(ctx.request)
+  const checks = { password: body.password, code: body.code, ip, locale: localeOf(body) }
+  switch (action) {
+    case 'setup':
+      return { body: await totp.setup(ctx.user, checks) }
+    case 'confirm':
+      return {
+        body: await totp.confirm(ctx.user, {
+          token: body.token,
+          code: body.code,
+          ip,
+          session: ctx.token,
+          locale: localeOf(body),
+        }),
+      }
+    case 'recovery-codes':
+      return { body: await totp.newRecoveryCodes(ctx.user, checks) }
+    case 'off':
+      await totp.disable(ctx.user, checks)
+      return { body: { enabled: false } }
+    default: {
+      const id = parseId(String(body.user ?? ''))
+      if (id === undefined) throw new HttpError('Not found', 404)
+      return { body: { reset: await totp.reset(ctx.user, id, localeOf(body)) } }
+    }
+  }
+}
+
 /**
  * `<api>/auth/…`: `GET :provider/login` and `POST :provider/link` start signing in (or linking
  * an account), `GET :provider/callback` finishes; `GET identities` and `DELETE identities/:id`.
@@ -2535,7 +2688,7 @@ async function ssoRoute(
     if (method !== 'DELETE') throw methodNotAllowed(ctx, 'DELETE')
     const id = parseId(third)
     if (id === undefined) throw new HttpError('Not found', 404)
-    await sso.unlink(ctx.user, id)
+    await sso.unlink(ctx.user, id, ctx.token)
     return { body: { deleted: 1 } }
   }
 
@@ -2571,6 +2724,8 @@ async function ssoRoute(
     const started = await sso.start(second, {
       origin: ctx.url.origin,
       redirect: ctx.url.searchParams.get('redirect'),
+      // Someone signed in proves it is them again (`CONFIRM_REQUIRED`).
+      ...(ctx.url.searchParams.has('again') ? { again: true } : {}),
     })
     ctx.headers.append('set-cookie', pendingCookie(started.cookie, 600))
     return { body: redirectResponse(ctx, started.url) }
@@ -2579,6 +2734,7 @@ async function ssoRoute(
   if (third === 'link') {
     if (method !== 'POST') throw methodNotAllowed(ctx, 'POST')
     if (!ctx.user || ctx.user.apiKey) throw new UnauthorizedError()
+    requireRecent(ctx.user)
     const started = await sso.start(second, {
       origin: ctx.url.origin,
       redirect: null,
@@ -2661,7 +2817,13 @@ function errorResponse(
           { status: error.status, headers },
         )
     }
-    return new Response(JSON.stringify({ errors }), { status: error.status, headers })
+    return new Response(
+      JSON.stringify({
+        errors,
+        ...(error instanceof TotpRequiredError ? { totp: error.totp } : {}),
+      }),
+      { status: error.status, headers },
+    )
   }
   cms.logger.error(`REST request failed: ${errorText(error, Number.POSITIVE_INFINITY)}`, { error })
   // Outside production the message helps; anything else thrown stays in the log.

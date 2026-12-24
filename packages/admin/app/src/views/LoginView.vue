@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import type { TotpChallenge } from '@easy-cms/core'
 import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AuthCard from '../components/AuthCard.vue'
 import ProviderButtons from '../components/ProviderButtons.vue'
+import TotpStep from '../components/TotpStep.vue'
 import { ApiError } from '../lib/api'
 import { t } from '../lib/i18n'
 import { homePath, login, MemberAccountError, session } from '../lib/session'
@@ -13,6 +15,8 @@ const email = ref('')
 const password = ref('')
 const error = ref('')
 const busy = ref(false)
+/** The password was right: a code from an app comes next. */
+const challenge = ref<TotpChallenge | null>(null)
 
 /** Back from a provider without signing in (`?sso=<outcome>`). */
 const SSO_ERRORS = [
@@ -25,6 +29,7 @@ const SSO_ERRORS = [
   'cancelled',
   'no-role',
   'no-groups',
+  'no-mfa',
 ] as const
 const ssoError = computed(() => {
   const code = route.query.sso
@@ -45,18 +50,25 @@ function failure(e: unknown): string {
   return t('login.failed')
 }
 
+async function open() {
+  const redirect =
+    typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
+      ? route.query.redirect
+      : homePath()
+  await router.replace(redirect)
+}
+
 async function submit() {
   busy.value = true
   error.value = ''
   try {
     await login(email.value, password.value)
-    const redirect =
-      typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
-        ? route.query.redirect
-        : homePath()
-    await router.replace(redirect)
+    await open()
   } catch (e) {
-    error.value = failure(e)
+    if (e instanceof ApiError && e.totp) {
+      challenge.value = e.totp
+      password.value = ''
+    } else error.value = failure(e)
   } finally {
     busy.value = false
   }
@@ -64,7 +76,10 @@ async function submit() {
 </script>
 
 <template>
-  <AuthCard :title="t('login.title')">
+  <AuthCard v-if="challenge" :title="t(challenge.step === 'setup' ? 'totp.setupTitle' : 'totp.enter')">
+    <TotpStep :challenge="challenge" @done="open" @restart="challenge = null" />
+  </AuthCard>
+  <AuthCard v-else :title="t('login.title')">
     <p v-if="ssoError" class="notice notice-error sso-error" role="alert">{{ t(`sso.error.${ssoError}`) }}</p>
     <template v-if="session.providers.length">
       <ProviderButtons />

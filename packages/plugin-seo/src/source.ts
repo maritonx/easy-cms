@@ -23,6 +23,58 @@ export interface SeoSource {
   readonly generateURL: ((args: UrlArgs) => unknown) | undefined
   readonly llms: LlmsOptions
   readonly markdown: Readonly<Record<string, (doc: Doc) => string>>
+  readonly cache: PageCache
+}
+
+/** How long a list of the site's pages is used again. */
+const KEEP_MS = 60_000
+/** Lists kept at once: a site has one or two per tenant. */
+const KEEP_MAX = 50
+
+/**
+ * The sitemap and `llms.txt` read every page, and anyone may ask for them: visitors who ask at
+ * the same time, and for a minute after, share one answer. Forgotten when a page changes here;
+ * changes on other servers show within the minute.
+ */
+export class PageCache {
+  private readonly kept = new Map<string, Promise<unknown>>()
+
+  get<T>(cms: SeoCMS, key: unknown[], make: () => Promise<T>): Promise<T> {
+    let id: string
+    try {
+      id = JSON.stringify([instanceId(cms), ...key])
+    } catch {
+      // A context that isn't plain data.
+      return make()
+    }
+    const known = this.kept.get(id) as Promise<T> | undefined
+    if (known) return known
+    const made = make()
+    const forget = () => {
+      if (this.kept.get(id) === made) this.kept.delete(id)
+    }
+    this.kept.set(id, made)
+    made.catch(forget)
+    // A timer, not a check at the next read: a large list shouldn't stay in memory.
+    const timer = setTimeout(forget, KEEP_MS) as unknown as { unref?: () => void }
+    timer.unref?.()
+    const [oldest] = this.kept.keys()
+    if (this.kept.size > KEEP_MAX && oldest !== undefined) this.kept.delete(oldest)
+    return made
+  }
+
+  clear(): void {
+    this.kept.clear()
+  }
+}
+
+/** Tells CMS instances of one config apart (a reload, tests). */
+const instances = new WeakMap<object, number>()
+let count = 0
+const instanceId = (cms: object) => {
+  const known = instances.get(cms) ?? ++count
+  instances.set(cms, known)
+  return known
 }
 
 export interface LlmsOptions {

@@ -5,7 +5,7 @@
 import { WORKFLOW_EVENTS, WORKFLOW_RUNS, WORKFLOW_STEPS } from './builtins.js'
 import type { Config } from './config.js'
 import type { Database, RawDocument } from './database.js'
-import { errorText, NotFoundError, QueryError } from './errors.js'
+import { ERROR_KIND, errorText, NotFoundError, QueryError, SharedError } from './errors.js'
 import type { EasyCMS } from './local-api.js'
 import type { Logger } from './logger.js'
 import { randomUUID } from './runtime/crypto.js'
@@ -75,7 +75,10 @@ export function defineWorkflow<const N extends string, I = unknown>(
 }
 
 /** A step that failed for good, thrown into the workflow: catch it to undo, or let the run fail. */
-export class StepFailedError extends Error {
+export class StepFailedError extends SharedError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'StepFailedError'
+
   constructor(
     readonly step: string,
     message: string,

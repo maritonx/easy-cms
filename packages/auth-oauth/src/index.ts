@@ -33,6 +33,22 @@ export interface OidcOptions {
    * else from the userinfo endpoint. Default `groups`; `false` for a provider that sends none.
    */
   readonly groupsClaim?: string | false
+  /** `fetch` for the calls to the provider, e.g. through a proxy. Default: the global one. */
+  readonly fetch?: (url: string, init: RequestInit) => Promise<Response>
+  /**
+   * For roles that must use an authenticator app (`auth.totp.requiredRoles`). `true`: the provider
+   * asks everyone for a second factor. `'claims'`: the ID token's `amr` claim must say one was used.
+   */
+  readonly mfa?: AuthProvider['mfa']
+}
+
+const KNOWN = new Set(['pwd', 'pin', 'kba'])
+const HELD = new Set(['otp', 'hwk', 'swk', 'sms', 'tel', 'sc', 'pop', 'face', 'fpt', 'iris', 'vbm'])
+
+/** Whether `amr` (RFC 8176) says more than one factor was used. */
+function multiFactor(claims: Claims): boolean {
+  const amr = Array.isArray(claims.amr) ? claims.amr : []
+  return amr.includes('mfa') || (amr.some((m) => KNOWN.has(m)) && amr.some((m) => HELD.has(m)))
 }
 
 const str = (value: unknown) => (typeof value === 'string' && value !== '' ? value : undefined)
@@ -59,6 +75,8 @@ function groupsIn(
     return { groupsTruncated: true }
   const value = Object.hasOwn(claims, claim) ? claims[claim] : undefined
   if (Array.isArray(value)) return { groups: value.filter((g) => typeof g === 'string') }
+  // Zitadel sends its roles as an object: `{ editor: { … } }`.
+  if (typeof value === 'object' && value !== null) return { groups: Object.keys(value) }
   // Some providers send one group as text.
   return typeof value === 'string' ? { groups: value === '' ? [] : [value] } : {}
 }
@@ -81,7 +99,18 @@ export function oidc(options: OidcOptions): AuthProvider {
   const clientAuth = options.clientSecret
     ? oauth.ClientSecretPost(options.clientSecret)
     : oauth.None()
-  const insecure = local(options.issuer) ? { [oauth.allowInsecureRequests]: true } : {}
+  const via = options.fetch
+  const http = {
+    ...(local(options.issuer) ? { [oauth.allowInsecureRequests]: true } : {}),
+    ...(via
+      ? {
+          [oauth.customFetch]: (url: string, init: { body?: unknown }) =>
+            via(url, init as RequestInit),
+        }
+      : {}),
+  }
+  // The provider's signing keys, kept between sign-ins; read again when one is missing.
+  const jwks: oauth.JWKSCacheInput = {}
   const scopes = options.scopes ?? ['openid', 'email', 'profile']
   const toProfile = options.profile ?? defaultProfile
   const groupsClaim = options.groupsClaim ?? 'groups'
@@ -90,7 +119,7 @@ export function oidc(options: OidcOptions): AuthProvider {
   let server: Promise<oauth.AuthorizationServer> | undefined
   const discover = () => {
     server ??= oauth
-      .discoveryRequest(issuer, { algorithm: 'oidc', ...insecure })
+      .discoveryRequest(issuer, { algorithm: 'oidc', ...http })
       .then((response) => oauth.processDiscoveryResponse(issuer, response))
       .catch((error: unknown) => {
         server = undefined
@@ -105,6 +134,7 @@ export function oidc(options: OidcOptions): AuthProvider {
     name: options.name ?? 'SSO',
     ...(options.icon ? { icon: options.icon } : {}),
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
+    ...(options.mfa ? { mfa: options.mfa } : {}),
     ...(groupsClaim === false ? {} : { groups: true }),
     async authorizationURL(request: AuthProviderRequest) {
       const as = await discover()
@@ -120,6 +150,10 @@ export function oidc(options: OidcOptions): AuthProvider {
         await oauth.calculatePKCECodeChallenge(request.codeVerifier),
       )
       url.searchParams.set('code_challenge_method', 'S256')
+      if (request.again) {
+        url.searchParams.set('prompt', 'login')
+        url.searchParams.set('max_age', '0')
+      }
       for (const [key, value] of Object.entries(options.params ?? {}))
         url.searchParams.set(key, value)
       return url
@@ -134,11 +168,16 @@ export function oidc(options: OidcOptions): AuthProvider {
         params,
         request.redirectUri,
         request.codeVerifier,
-        insecure,
+        http,
       )
       const result = await oauth.processAuthorizationCodeResponse(as, client, response, {
         expectedNonce: request.nonce,
         requireIdToken: true,
+      })
+      // Its claims are checked above; its signature, against the provider's own keys, here.
+      await oauth.validateApplicationLevelSignature(as, response, {
+        ...http,
+        [oauth.jwksCache]: jwks,
       })
       let claims: Claims = oauth.getValidatedIdTokenClaims(result) ?? {}
       const userInfo = async (): Promise<Claims> =>
@@ -146,7 +185,7 @@ export function oidc(options: OidcOptions): AuthProvider {
           as,
           client,
           String(claims.sub),
-          await oauth.userInfoRequest(as, client, result.access_token, insecure),
+          await oauth.userInfoRequest(as, client, result.access_token, http),
         )
       // Some providers keep the email out of the ID token: ask the userinfo endpoint.
       if (!str(claims.email) && as.userinfo_endpoint) {
@@ -157,7 +196,11 @@ export function oidc(options: OidcOptions): AuthProvider {
       // The same for groups, when roles come from them. Without an answer they stay unknown.
       if (request.groups && !groups.groups && !groups.groupsTruncated && as.userinfo_endpoint)
         groups = groupsIn(await userInfo().catch(() => ({})), groupsClaim)
-      return { ...groups, ...toProfile(claims) }
+      return {
+        ...(options.mfa ? { mfa: multiFactor(claims) } : {}),
+        ...groups,
+        ...toProfile(claims),
+      }
     },
     describe: () => ({ issuer: options.issuer, clientId: options.clientId }),
   }
@@ -170,6 +213,8 @@ export interface ClientOptions {
   readonly clientSecret?: string
   /** Signs staff in by their email the first time, without linking first (see `AuthProvider`). */
   readonly linkByEmail?: boolean
+  /** Whether it asks for a second factor (see `AuthProvider`). */
+  readonly mfa?: AuthProvider['mfa']
 }
 
 /**
@@ -191,6 +236,7 @@ export function google(options: ClientOptions & { readonly hd?: string } = {}): 
     // Google has no claim for Workspace groups.
     groupsClaim: false,
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
+    ...(options.mfa ? { mfa: options.mfa } : {}),
   })
 }
 
@@ -222,6 +268,7 @@ export function microsoft(
     params: { prompt: 'select_account' },
     ...(options.groupsClaim ? { groupsClaim: options.groupsClaim } : {}),
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
+    ...(options.mfa ? { mfa: options.mfa } : {}),
     profile: (claims) => {
       // Not `preferred_username`: a sign-in name, which can look like someone else's email.
       const email = str(claims.email) ?? null
@@ -285,6 +332,7 @@ export function github(
     apiVersion: 1,
     name: 'GitHub',
     ...(options.linkByEmail ? { linkByEmail: true } : {}),
+    ...(options.mfa ? { mfa: options.mfa } : {}),
     icon: 'github',
     async authorizationURL(request) {
       const url = new URL(as.authorization_endpoint as string)

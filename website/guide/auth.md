@@ -129,6 +129,76 @@ Over REST: `POST /api/cms/auth/forgot-password` with `{ email }`, then
 `POST /api/cms/users/:id/password-link`. In code: `cms.auth.requestPasswordReset({ email })` and
 `cms.auth.sendPasswordLink(userId)`.
 
+## Passwords from data breaches {#breached-passwords}
+
+```ts
+auth: { breachedPasswords: true },
+```
+
+New passwords are looked up in [Have I Been Pwned](https://haveibeenpwned.com/Passwords)'s list of
+leaked passwords, and refused when they are in it. **The password never leaves your server**: only the
+first 5 of the 40 characters of its SHA-1 hash do, which hundreds of other passwords share. When the
+service can't be reached within 3 seconds, the password is accepted and the log says so. On in projects
+made with `create-easy-cms` and the starter; off by default elsewhere. `{ url }` asks a mirror of the
+range API instead, for a server without internet access.
+
+## The first admin's setup code {#setup-code}
+
+Until the first admin exists, `/admin` offers to create it. In production it asks for a **setup code**,
+so nobody else can claim a fresh site:
+
+- `EASY_CMS_SETUP_CODE`, when you set it (or `auth.setupCode`).
+- Otherwise one the server makes and writes to its log when it starts: `No admin exists yet … enter
+  this setup code: 1A2B-3C4D-5E6F`. Every server of the site has the same.
+
+`auth.setupCode: false` asks for none, for a site only you can reach. `easy-cms admin:create` on the
+server needs no code. Sites that have an admin aren't affected.
+
+## Authenticator app {#authenticator-app}
+
+A password can be asked together with a 6-digit code from an app on the user's phone (TOTP), such as
+Google Authenticator, Microsoft Authenticator or 1Password.
+
+<Screenshot name="authenticator-app" alt="Setting up an authenticator app in Account" />
+
+- **Anyone can turn it on** in **Account → Authenticator app**: enter the password, scan the QR code
+  and enter the code the app shows. Their other sessions end, and they get an email.
+- **Ten recovery codes** are shown once. Each signs in one time in place of the app, and an email
+  says so. Only hashes are kept; Account makes ten new ones.
+- **A code works once.** Wrong codes count as failed logins ([login limits](#login-limits)): someone
+  who has the password can lock the account for that while, but not get in.
+
+### Roles that must use one {#required-roles}
+
+```ts
+auth: { totp: { requiredRoles: ['admin'] } },
+```
+
+Or tick the roles in **Settings → Single sign-on** (**Sign-in** in a project without providers),
+[over the config's value](./sso#who-can-sign-in). Someone with one of these roles and no app sets one
+up at their next login, before they get in. There is no grace period: when the rule starts, the
+password sessions of accounts without an app end, and before saving the admin is told how many.
+
+The code is asked every time a password starts a session: at login, after "forgot password" or an
+invitation, and for break-glass accounts. Not affected: [site members](./members) and
+[API keys](./api-keys). With the [multi-tenant plugin](./multi-tenant), a role someone has in one
+tenant only counts too.
+
+**With [single sign-on](./sso)** the provider asks for the second factor, so turn it on there. Say how
+the CMS knows, with `mfa` on the provider: `mfa: true` when it always asks for one, or
+`mfa: 'claims'` to check the `amr` claim at each sign-in, which keeps out people of these roles who
+didn't use one. Without `mfa` they get in, and the server's log says that nothing is known.
+
+### A lost phone {#lost-phone}
+
+1. **A recovery code** instead of the app's code, then **Use another phone** in Account.
+2. **Another admin** opens the user in Settings → Users and presses **Reset**. The user is signed out
+   everywhere, gets an email and signs in with the password; if their role must use an app, they set
+   up a new one then. So make sure it is really them asking.
+3. **On the server**, when no other admin is left: [`easy-cms reset-totp <email>`](./cli#reset-totp).
+
+Every change is in the [audit log](./audit-log).
+
 ## Sessions
 
 Logging in creates a session:
@@ -137,12 +207,31 @@ Logging in creates a session:
    for 7 days, `auth.tokenExpiration` in seconds) and returns a CSRF token.
 2. Browsers send the cookie on their own. Writes must also send the CSRF token in the
    `x-csrf-token` header (see [REST API](./rest-api#authentication)).
-3. `POST /api/cms/auth/logout` ends it.
+3. `POST /api/cms/auth/logout` ends it, and only it.
 
-Logging out, changing the password or deactivating a user ends all of their sessions.
+**A session of staff ends after 24 hours without use** (`auth.idleTimeout`, in seconds; `false`:
+never), within its 7 days. An open admin page that nobody touches doesn't count as use. Site members
+stay signed in for `tokenExpiration`. Changing the password or deactivating a user ends all of their
+sessions, and unlinking a provider ends those started with it.
+
+### Where you are signed in {#your-sessions}
+
+**Account → Where you are signed in** lists your sessions with their browser and last use, to end one
+or all others. Over REST: `GET /auth/sessions`, `DELETE /auth/sessions/:id` and
+`DELETE /auth/sessions` (all others). IP addresses are not kept with them.
+
+### Confirming it's you {#confirm}
+
+Some changes give somebody a lasting way into an account, so an open session isn't enough: linking or
+unlinking a provider, setting a first password, and ending sessions. They work for 10 minutes after
+signing in. Later the API answers `403` with the code `CONFIRM_REQUIRED`, and the admin asks for the
+password (and code): `POST /auth/confirm` with `{ password, code }`. An account without a password
+signs in with its provider again. The owner gets an email when their email address or password changes
+or a provider is linked or unlinked (`auth.emails.account`).
 
 Users changing **their own** password or email send their current one too
-(`PATCH /api/cms/users/<id>` with `{ password, currentPassword }`), so someone who got hold of a
+(`PATCH /api/cms/users/<id>` with `{ password, currentPassword }`, and `currentCode` with an
+[authenticator app](#authenticator-app)), so someone who got hold of a
 session can't lock them out. Admins changing other users don't. An account without a password
 (single sign-on only) can't change its email; an admin can.
 
@@ -169,6 +258,12 @@ email (and IP, when the adapter knows it), login answers `429`. The lock lifts b
 Without the client's IP the count is per email only, so anyone could lock an account for a while:
 see `trustProxy` in [Security](./security).
 
+Two totals, 20 times that limit (100), stop guessing spread over many emails or addresses:
+
+- **One network** over it gets `429` for every email. An IPv6 network (a /64) counts as one client.
+- **One email** over it gets one attempt per network instead of five, so its owner still signs in with
+  the right password.
+
 ## The user in your pages
 
 ```ts
@@ -189,12 +284,16 @@ const { docs } = await cms.find('posts', { user, overrideAccess: false, draft: u
 |---|---|---|
 | `auth.roles` | `['admin', 'editor']` | Roles a user can have. Must include `admin`. |
 | `auth.tokenExpiration` | 7 days | Session lifetime in seconds. |
+| `auth.idleTimeout` | 24 hours | Seconds without use after which a session of staff ends; `false`: never. |
+| `auth.breachedPasswords` | `false` | Refuses [passwords from data breaches](#breached-passwords). |
+| `auth.setupCode` | `EASY_CMS_SETUP_CODE` | The [first admin's code](#setup-code). |
 | `auth.maxLoginAttempts` | `5` | Failed logins allowed within `lockWindow`. |
 | `auth.lockWindow` | 15 minutes | In seconds. |
 | `auth.trustedOrigins` | `[]` | Other origins allowed to send cookie-authenticated requests. |
 | `auth.resetPasswordExpiration` | 1 hour | How long a "forgot password" link works, in seconds. |
 | `auth.inviteExpiration` | 7 days | How long an invitation link works, in seconds. |
-| `auth.emails` | — | `{ resetPassword, invite, passwordChanged }`: your own email text. |
+| `auth.totp` | — | `{ requiredRoles }`: roles that must use an [authenticator app](#authenticator-app). |
+| `auth.emails` | — | `{ resetPassword, invite, passwordChanged, totp }`: your own email text. |
 
 ## Next steps
 

@@ -302,6 +302,8 @@ export const omise = definePaymentAdapter({
 | `inventory` | `true` | นับสต็อก |
 | `carts.allowGuests` | `true` | ผู้เยี่ยมชมซื้อและจ่ายได้ |
 | `carts.guestCartDays` | `30` | ตะกร้าของผู้เยี่ยมชมที่ไม่ได้ใช้จะถูกลบหลังจากนี้ |
+| `checkout.rateLimit` | `{ max: 20, window: 600 }` | จำนวนครั้งที่ผู้ซื้อที่ไม่ได้ login ชำระเงินได้ต่อ IP (หน่วยเป็นวินาที) `false` คือไม่จำกัด |
+| `checkout.maxUnpaidOrders` | `5` | คำสั่งซื้อที่ลูกค้าหนึ่งคนค้างรอโอนได้ เพื่อไม่ให้ใครจองสต็อกไว้ทั้งหมด `false` คือไม่จำกัด ทีมงานไม่ถูกจำกัด |
 | `addresses.supportedCountries` | `['TH']` | ประเทศที่ร้านส่งของ |
 | `addresses.fields` | ที่อยู่แบบไทย | ชื่อ โทร ที่อยู่ แขวง/ตำบล เขต/อำเภอ จังหวัด รหัสไปรษณีย์ ประเทศ |
 | `customers.role` | `customer` | role ของบัญชีลูกค้า |

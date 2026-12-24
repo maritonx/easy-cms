@@ -1,4 +1,5 @@
 import { isAbsolute, resolve } from 'node:path'
+import type { ConnectionOptions } from 'node:tls'
 import type { DatabaseAdapter } from '@easy-cms/core'
 import {
   type Connection,
@@ -24,12 +25,20 @@ import {
 } from 'drizzle-orm/pg-core'
 import { drizzle as drizzlePostgresJs } from 'drizzle-orm/postgres-js'
 import postgresJs from 'postgres'
+import { tlsProblem } from './tls.js'
 
 export { DEFAULT_MIGRATION_DIR, DEFAULT_TABLE_PREFIX } from '@easy-cms/drizzle'
 
 export interface PostgresAdapterOptions extends DrizzleAdapterOptions {
   /** Connection string, e.g. `postgres://user:pass@host:5432/db`. Uses postgres.js. */
   readonly url?: string
+  /**
+   * TLS to the server, instead of `sslmode` in the URL. `'verify-full'` (or `true`) checks its
+   * certificate; for a provider with a CA of its own, `{ ca: readFileSync('ca.pem', 'utf8') }`
+   * (options of Node's `tls.connect`). `'require'` encrypts but takes any certificate. Default:
+   * what the URL says, else none.
+   */
+  readonly ssl?: boolean | 'require' | 'verify-full' | ConnectionOptions
   /**
    * The Postgres schema for every table, e.g. `'easy_cms'`: each query names it, whatever the
    * role's `search_path`. `easy-cms migrate` makes the schema when there is none and the role may.
@@ -204,6 +213,11 @@ export function postgres(options: PostgresAdapterOptions): DatabaseAdapter {
     name: 'postgres',
     apiVersion: 1,
     init: async (args) => {
+      const problem =
+        options.pglite || process.env.NODE_ENV !== 'production'
+          ? undefined
+          : tlsProblem(options.url as string, options.ssl)
+      if (problem) args.logger.warn(problem)
       const connection = options.pglite
         ? await pgliteConnection(options.pglite, args.cwd)
         : postgresJsConnection(options.url as string, options)
@@ -233,6 +247,7 @@ function postgresJsConnection(url: string, options: PostgresAdapterOptions): Con
     postgresJs(url, {
       max,
       ...set('prepare', options.prepare),
+      ...set('ssl', options.ssl),
       ...set('idle_timeout', seconds(options.idleTimeoutMs)),
       ...set('connect_timeout', seconds(options.connectTimeoutMs)),
       connection: {

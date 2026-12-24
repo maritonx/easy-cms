@@ -12,14 +12,21 @@ Easy CMS ป้องกันอะไรให้บ้าง อะไรย�
 
 - **รหัสผ่าน** hash ด้วย scrypt (N=2¹⁵, r=8, p=3: ใช้หน่วยความจำ 32 MB) และไม่มี API ไหนส่งคืน ต้องยาวอย่างน้อย 8 ตัวอักษร
   และต้องไม่อยู่ในรายการรหัสผ่านที่ใช้บ่อยที่สุดราว 2,000 อัน (เช่น `password1` หรือ `iloveyou`)
+  ถ้าเปิด `auth.breachedPasswords` (เปิดไว้ในโปรเจกต์ใหม่) จะไม่รับ[รหัสผ่านที่เคยรั่ว](./auth#breached-passwords)ด้วย
 - **session token** สุ่มขึ้นมา เซ็นด้วย `EASY_CMS_SECRET` และเก็บเฉพาะค่า hash สำเนาของฐานข้อมูลจึงใช้ login ไม่ได้
 - **cookie** เป็น `HttpOnly`, `SameSite=Lax` และ `Secure` บน production (หรือเมื่อใช้ HTTPS)
   เมื่อใช้ HTTPS (หรือบน production) cookie ของ session, CSRF และ SSO จะมีชื่อขึ้นต้นด้วย `__Host-`
   (`__Host-ecms-session`, `__Host-ecms-csrf`, `__Host-ecms-sso`) จึงตั้งได้จาก host นี้เท่านั้น subdomain ตั้งไม่ได้
   ส่วนตอนพัฒนาผ่าน HTTP ธรรมดาจะใช้ชื่อเดิม cookie ชื่อเดิมยังอ่านได้อยู่ และการ logout จะล้างทั้งสองแบบ
 - **จำกัดการ login**: ล้มเหลว 5 ครั้งต่อ email (และ IP ถ้ารู้) ภายใน 15 นาที การ login จะตอบ `429`
-  (`auth.maxLoginAttempts`, `auth.lockWindow`)
-- การ logout การเปลี่ยนรหัสผ่าน หรือการปิดใช้งานผู้ใช้ จะปิดทุก session ของคนนั้น
+  (`auth.maxLoginAttempts`, `auth.lockWindow`) เครือข่ายเดียวที่ลองหลาย email และ email เดียวที่ถูกลองจากหลายเครือข่าย
+  ก็[ถูกจำกัดเช่นกัน](./auth#login-limits)
+- **ขั้นที่สอง** ด้วยรหัสจาก[แอปยืนยันตัวตน](./auth#authenticator-app) สำหรับคนที่เปิดใช้ และ role ที่กำหนดให้ต้องใช้
+  คีย์ของแอปเข้ารหัสด้วย `EASY_CMS_SECRET`
+- **session ของทีมงานจบเมื่อไม่ได้ใช้ 24 ชั่วโมง** (`auth.idleTimeout`) และไม่เกิน 7 วันในทุกกรณี
+  การเปลี่ยนรหัสผ่านหรือการปิดใช้งานผู้ใช้จะปิดทุก session ของคนนั้น หน้าบัญชีแสดงรายการ session [ให้เลือกปิดได้](./auth#your-sessions)
+- **การเปลี่ยนวิธีเข้าสู่ระบบของบัญชี** ต้องใช้รหัสผ่าน (และรหัสจากแอป) หรือ[เพิ่งเข้าสู่ระบบ](./auth#confirm) และมีอีเมลแจ้งเจ้าของบัญชี
+- **admin คนแรก** ต้องมี[รหัส setup](./auth#setup-code) บน production
 - **การ logout** ตอบพร้อม `Clear-Site-Data: "cache"` เพื่อให้ browser ทิ้งหน้าที่ cache ไว้
   ไม่ใช้ `"storage"` เพราะเว็บของคุณอาจใช้ origin เดียวกันและเก็บข้อมูลของตัวเอง (เช่น ตะกร้าของผู้เยี่ยมชม)
   หน้า admin ยังลบสิ่งที่เก็บไว้ใน browser เกี่ยวกับเนื้อหาด้วย ได้แก่ ฉบับร่างที่ยังไม่บันทึก เอกสารล่าสุด
@@ -68,6 +75,9 @@ Easy CMS ป้องกันอะไรให้บ้าง อะไรย�
 - **ให้บทบาทเท่าที่จำเป็น**: ผู้แก้เนื้อหาใช้ `editor` ไม่ใช่ `admin` มีแต่ admin ที่จัดการผู้ใช้ได้
 - **ติดตั้งเฉพาะ plugin ที่เชื่อถือได้** plugin ทำงานบน server ของคุณ และ admin component
   ของมันทำงานด้วยสิทธิ์ของผู้ที่ login อยู่
+- **แยก script ของเว็บอื่นออกจากหน้า admin** แท็กในหน้าเว็บสาธารณะ (Tag Manager, โฆษณา, แชต) ทำงานด้วยสิทธิ์ของ origin นั้น
+  ถ้าหน้า admin อยู่ที่อยู่เดียวกัน แท็กที่ถูกแก้ให้เป็นอันตรายจะทำงานแทนผู้ที่ login อยู่ได้ จึงควรให้หน้า admin อยู่บน host ของตัวเอง เช่น
+  `cms.example.com`
 - **review migration** ก่อน deploy และอัปเดต dependency สม่ำเสมอ
 - **สำรองข้อมูล** ทั้งฐานข้อมูลและไฟล์อัปโหลด ดู [Backup](./backups)
 
@@ -103,6 +113,36 @@ health check (`/healthz`, `/readyz`) และ `jobs/run` ไม่ถูกน�
 
 login การสมัครสมาชิก และการส่งฟอร์ม ยังมีการจำกัดของตัวเองที่ต่ำกว่า
 
+## ตรวจการตั้งค่า proxy {#checking-the-proxy}
+
+`trustProxy` แปลว่า "ที่อยู่ตัวสุดท้ายใน `X-Forwarded-For` คือของผู้เข้าชม" ซึ่งถูกต้องเมื่อมี proxy ที่เพิ่มค่าใน header นี้อยู่หน้าแอปชั้นเดียวพอดี
+Easy CMS ไม่รู้เองเมื่อ proxy ข้างหน้าเปลี่ยนไป จึงควรตรวจหลังตั้งค่า และตรวจอีกครั้งทุกครั้งที่เปลี่ยน CDN, load balancer หรือ ingress
+
+**1. login ด้วยรหัสผ่านผิดพร้อมที่อยู่ปลอม** ผ่าน URL สาธารณะของเว็บ โดยใช้อีเมลที่ไม่มีใครใช้:
+
+```sh
+curl -i https://example.com/api/cms/auth/login \
+  -H 'Content-Type: application/json' \
+  -H 'X-Forwarded-For: 192.0.2.1' \
+  -d '{"email":"proxy-check@example.com","password":"wrong"}'
+```
+
+จะได้คำตอบ `401` จากนั้นดูที่อยู่ที่บันทึกไว้กับ `login.failed` ใน **ตั้งค่า → Audit log** หรือใน log ของ server ถ้าไม่ได้เปิด
+[audit log](./audit-log)
+
+| ที่อยู่ที่บันทึกไว้ | ความหมาย |
+|---|---|
+| IP สาธารณะของคุณเอง | ตั้งค่าถูกต้อง |
+| IP ของ CDN หรือ proxy | ถ้าเปิด `trustProxy` อยู่ แปลว่ามี proxy เกินมาหนึ่งชั้น ถ้าปิดอยู่ แปลว่ามี proxy ที่ระบบไม่รู้จัก ผู้เข้าชมหลายคนจะใช้โควตาเดียวกัน |
+| `192.0.2.1` ที่ปลอมไป | ไม่มีอะไรหน้าแอปเพิ่มค่าใน header ใครก็เลือก IP ของตัวเองเพื่อหลบการจำกัดได้ ให้ปิด `trustProxy` หรือนำ proxy กลับมา |
+| ไม่มี | แอปไม่รู้ IP ถ้าอยู่หลัง proxy ของคุณเอง ให้เปิด `trustProxy` |
+
+**2. ลองอ้อม proxy** จากนอกเครือข่ายของคุณ เปิดที่อยู่และ port ของแอปโดยตรง รวมถึงของ proxy ทุกตัวที่อยู่หลัง CDN
+ทั้งหมดควรปฏิเสธการเชื่อมต่อ เพราะค่าที่ถูกสำหรับ proxy ครบทุกชั้น อาจผิดสำหรับ request ที่ข้ามบางชั้นมา
+
+ถ้ามี proxy สองชั้นขึ้นไป ให้ตัวที่อยู่ใกล้แอปที่สุดหา IP ของผู้เข้าชม แล้วส่งเป็นตัวสุดท้ายใน `X-Forwarded-For` ส่วน Next.js และ
+[framework อื่น](./other-frameworks) ใช้ `getClientIp` อ่านจาก header ของ CDN แทนได้
+
 ## หมุน secret {#rotating-the-secret}
 
 เปลี่ยน `EASY_CMS_SECRET` เมื่ออาจรั่ว หรือเปลี่ยนตามรอบ โดยไม่ทำให้ทุกคนหลุด login `previousSecrets`
@@ -123,10 +163,13 @@ export default defineConfig({
    ยังใช้ได้
 2. **เซ็น audit log ใหม่** `npx easy-cms audit:resign` เซ็นรายการที่เซ็นด้วย secret เก่าใหม่ด้วย secret ใหม่ รายการที่ไม่มี
    secret ไหนตรวจผ่าน แปลว่าถูกแก้ในฐานข้อมูล จะไม่ถูกแตะและถูกแสดงรายการไว้
-3. **เอา secret เก่าออก** เมื่อสิ่งที่มันเซ็นหมดอายุแล้ว คือ session (`auth.tokenExpiration` ค่าเริ่มต้น 7 วัน) และลิงก์คำเชิญ
+3. **เข้ารหัสใหม่** `npx easy-cms secrets:rotate` เข้ารหัสการเชื่อมต่อของ Integrations และ
+   [แอปยืนยันตัวตน](./auth#authenticator-app)ใหม่ด้วย secret ใหม่
+4. **เอา secret เก่าออก** เมื่อสิ่งที่มันเซ็นหมดอายุแล้ว คือ session (`auth.tokenExpiration` ค่าเริ่มต้น 7 วัน) และลิงก์คำเชิญ
    (`auth.inviteExpiration` 7 วัน) session ที่ยังใช้ secret เก่าอยู่จะหมดอายุตอนนั้น
 
-ถ้า secret เก่ารั่ว ไม่ต้องรอ ให้เอาออกทันที แล้วทุกคน login ใหม่
+ถ้า secret เก่ารั่ว ไม่ต้องรอ ให้ทำข้อ 2 และ 3 แล้วเอาออกทันที ทุกคนจะ login ใหม่ ถ้าไม่ทำข้อ 3 คนที่ใช้แอปยืนยันตัวตนจะเข้าได้ด้วย
+รหัสกู้คืนเท่านั้น และคนที่มีทั้ง secret กับสำเนาฐานข้อมูลอ่านคีย์ของแอปได้ จึงควรให้ทุกคนตั้งค่าแอปใหม่
 
 - **rate limit** ของฟอร์มสาธารณะจะเริ่มนับใหม่ เพราะ key สร้างจาก secret
 - **ไม่เกี่ยวข้อง:** `backups.encryptionKey` เป็น key แยกต่างหาก backup ที่ทำด้วย key เก่าต้องใช้ key นั้นเปิด ส่วน API key
@@ -139,15 +182,19 @@ export default defineConfig({
 - [ ] เว็บให้บริการผ่าน HTTPS เท่านั้น โดย proxy หรือ host redirect HTTP ไป HTTPS
 - [ ] กฎ `read` ของทุก collection เป็นไปตามที่ตั้งใจ ลองทดสอบตอนไม่ได้ login
 - [ ] `cors` และ `auth.trustedOrigins` มีเฉพาะ origin ของคุณเอง
+- [ ] การเชื่อมต่อไป[ฐานข้อมูล](./databases#connections)และ server [อีเมล](./email)เข้ารหัส และ
+  [`integrationHosts`](./integrations#private-addresses) มีเฉพาะ host ภายในที่ Integrations เรียกได้
 - [ ] ถ้าอยู่หลัง proxy ที่คุณควบคุม ให้เปิด trust proxy (`trustProxy` สำหรับ Nuxt และ Next.js,
   `--trust-proxy` สำหรับ standalone) เพื่อให้การจำกัด login เห็น IP จริงของผู้ใช้ ระบบใช้ที่อยู่ตัวสุดท้ายของ
   `X-Forwarded-For` และการตรวจ origin ของ CSRF จะใช้ `X-Forwarded-Host` ด้วย ถ้าไม่เปิด trust proxy
   แต่ proxy เปลี่ยน `Host` การเขียนข้อมูลจากหน้า admin จะล้มเหลวด้วย `403` ส่วน Vercel และ Netlify
   ระบบรู้จักเองและไม่ต้องตั้งอะไร ถ้าไม่รู้ IP การ login ผิดจะนับต่ออีเมล และ log ของ server จะบอกไว้
+  [ตรวจการตั้งค่านี้](#checking-the-proxy) และตรวจอีกครั้งทุกครั้งที่เปลี่ยน CDN, load balancer หรือ ingress
 - [ ] `EASY_CMS_SECRET` เป็นค่าสุ่ม (`openssl rand -hex 32`) บน production ค่าที่ดูเหมือนตัวอย่างหรือเป็นรูปแบบซ้ำๆ จะใช้ไม่ได้
 - [ ] ตั้ง `EASY_CMS_SETUP_CODE` ไว้จนกว่าจะมี admin คนแรก (บน production server จะเตือนตราบใดที่ยังไม่มี admin
       และไม่มีรหัส) และการสร้าง admin คนแรกจะถูกบันทึกใน audit log
 - [ ] `CRON_SECRET` เป็นข้อความสุ่มยาวอย่างน้อย 32 ตัวอักษร เหมือน `EASY_CMS_SECRET`
+- [ ] admin ต้องใช้[แอปยืนยันตัวตน](./auth#required-roles) หรือเข้าผ่านผู้ให้บริการที่ถามขั้นที่สอง
 - [ ] admin คนแรกใช้รหัสผ่านที่แข็งแรง และคนอื่นใช้บทบาท `editor`
 - [ ] รัน migration แล้ว (`easy-cms migrate`) และมีการสำรองข้อมูลตามรอบ
 

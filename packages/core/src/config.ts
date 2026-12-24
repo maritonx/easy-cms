@@ -993,6 +993,11 @@ export interface AuthConfig {
   readonly rbac?: boolean
   /** Session lifetime in seconds. Default 7 days. */
   readonly tokenExpiration?: number
+  /**
+   * Seconds without a request after which a session of staff ends, within `tokenExpiration`.
+   * Default 24 hours; `false`: never. Site members (`members`) stay signed in for `tokenExpiration`.
+   */
+  readonly idleTimeout?: number | false
   /** Failed logins allowed per email (and IP) within `lockWindow`. Default 5. */
   readonly maxLoginAttempts?: number
   /** Window for `maxLoginAttempts`, in seconds. Default 15 minutes. */
@@ -1039,6 +1044,19 @@ export interface AuthConfig {
    */
   readonly password?: boolean | PasswordPolicy
   /**
+   * Codes from an authenticator app when signing in with a password. Everyone on the staff can turn
+   * them on for themselves; accounts with one of `requiredRoles` (e.g. `['admin']`) must, the next
+   * time they sign in. Not for single sign-on, `members` or API keys.
+   */
+  readonly totp?: {
+    readonly requiredRoles?: readonly string[]
+    /**
+     * Roles a stored user has besides `role`, e.g. in a tenant: one of `requiredRoles` among them
+     * counts too. Set by plugins.
+     */
+    readonly rolesOf?: (user: Readonly<Record<string, unknown>>) => readonly string[]
+  }
+  /**
    * Keeps sign-in as the code sets it: admins can't turn on providers from Integrations or turn
    * off `providers`. Default `false`.
    */
@@ -1046,9 +1064,17 @@ export interface AuthConfig {
   /**
    * A code the first admin must enter to create their account, so nobody else can claim a
    * freshly deployed site. Default: the `EASY_CMS_SETUP_CODE` environment variable; without it,
-   * no code is asked.
+   * production asks for one it writes to the server log, and development asks for none. `false`:
+   * never asked, e.g. on a network only you can reach.
    */
-  readonly setupCode?: string
+  readonly setupCode?: string | false
+  /**
+   * Refuses new passwords known from data breaches, asking Have I Been Pwned with the first 5
+   * characters of the password's SHA-1 hash (the password never leaves the server). When the
+   * service can't be reached the password is accepted, with a line in the log. `{ url }`: a mirror
+   * of its range API. Default `false`; on in new projects.
+   */
+  readonly breachedPasswords?: boolean | { readonly url: string }
   /**
    * People who sign in on the site, not to the admin, e.g. customers: their roles, signing up,
    * and the pages their email links open.
@@ -1059,6 +1085,10 @@ export interface AuthConfig {
     readonly resetPassword?: PasswordEmailFn
     readonly invite?: PasswordEmailFn
     readonly passwordChanged?: PasswordEmailFn
+    /** An authenticator app was turned on, off or reset, or a recovery code used (`change`). */
+    readonly totp?: PasswordEmailFn
+    /** The account's email changed, or a provider was linked or unlinked (`account`). */
+    readonly account?: PasswordEmailFn
   }
 }
 
@@ -1553,6 +1583,13 @@ export interface Config {
    * by plugins: a Telegram bot, an AI provider, a Facebook Page. See `IntegrationConfig`.
    */
   readonly integrations?: readonly IntegrationConfig[]
+  /**
+   * Hosts on the private network that addresses typed in Integrations may use, e.g.
+   * `['localhost']` for Ollama or `['*.corp.example']`: with a list (also an empty one), others
+   * are refused, so the page can't be used to reach services behind the server. Default: not
+   * set, any address works for admins, with a warning in production.
+   */
+  readonly integrationHosts?: readonly string[]
   /**
    * AI providers and limits (#357), set by `@easy-cms/plugin-ai`: `cms.ai` answers the admin's AI
    * features with them. See `AiConfig`.

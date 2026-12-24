@@ -28,7 +28,7 @@ export {
   parseId,
   validateFields,
 } from './document.js'
-export { codeOfStatus } from './errors.js'
+export { codeOfStatus, errorText } from './errors.js'
 export { FIELD_TYPE_BASES } from './field-types.js'
 export {
   hasRows,
@@ -84,6 +84,7 @@ export {
 } from './runtime/node/files.js'
 export {
   checkFormToken,
+  clientLimiter,
   formToken,
   honeypotName,
   rateKeys,

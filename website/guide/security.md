@@ -12,7 +12,8 @@ What Easy CMS protects for you, what stays your job, and a checklist before goin
 
 - **Passwords** are hashed with scrypt (N=2¹⁵, r=8, p=3: 32 MB) and never returned by any API. They must be at
   least 8 characters, and not one of the ~2,000 most common passwords (such as `password1` or
-  `iloveyou`).
+  `iloveyou`). With `auth.breachedPasswords`, on in new projects, [passwords known from data
+  breaches](./auth#breached-passwords) are refused too.
 - **Session tokens** are random, signed with `EASY_CMS_SECRET`, and stored only as hashes, so a
   copy of the database does not let anyone log in.
 - **Cookies** are `HttpOnly`, `SameSite=Lax`, and `Secure` in production (or over HTTPS).
@@ -21,8 +22,16 @@ What Easy CMS protects for you, what stays your job, and a checklist before goin
   can set them, not a subdomain. Over plain HTTP in development they keep the plain names.
   Cookies under the old plain names are still read, and logging out clears both.
 - **Logins are rate-limited**: after 5 failures for an email (and IP, when known) within 15
-  minutes, login answers `429` (`auth.maxLoginAttempts`, `auth.lockWindow`).
-- Logging out, changing the password or deactivating a user ends all of their sessions.
+  minutes, login answers `429` (`auth.maxLoginAttempts`, `auth.lockWindow`). One network trying many
+  emails, and one email tried from many networks, are [limited too](./auth#login-limits).
+- **A second step** with a code from an [authenticator app](./auth#authenticator-app) for anyone who
+  turns it on, and for the roles that must. The app's key is encrypted with `EASY_CMS_SECRET`.
+- **Sessions of staff end after 24 hours without use** (`auth.idleTimeout`), and after 7 days in any
+  case. Changing the password or deactivating a user ends all of their sessions. Account lists them,
+  [to end one](./auth#your-sessions).
+- **Changing how an account is signed in to** needs the password (and code), or a
+  [recent sign-in](./auth#confirm). The owner gets an email about it.
+- **The first admin** needs a [setup code](./auth#setup-code) in production.
 - **Logging out** answers with `Clear-Site-Data: "cache"`, so the browser drops cached pages.
   It is not `"storage"`, because your site may share the origin and keep its own data (such as
   a guest's cart). The admin also forgets what it kept in the browser about content: unsaved
@@ -77,6 +86,9 @@ What Easy CMS protects for you, what stays your job, and a checklist before goin
   can manage users.
 - **Install plugins you trust.** A plugin runs on your server, and its admin components run with
   the rights of whoever is logged in.
+- **Keep other sites' scripts away from the admin.** Tags on your public pages (Tag Manager, ads,
+  chat) run with the rights of that origin. When the admin is on the same address, a tag that goes
+  bad can act as whoever is logged in: serve the admin on its own host, e.g. `cms.example.com`.
 - **Review migrations** before deploying and keep dependencies updated.
 - **Back up** the database and uploads. See [Backups](./backups).
 
@@ -117,6 +129,40 @@ not the Local API or pages your app renders on the server.
 
 Logins, sign-ups and form submissions keep their own, lower limits.
 
+## Checking the proxy
+
+`trustProxy` means "the last address in `X-Forwarded-For` is the visitor's". That is right behind
+exactly one proxy that adds to the header. Easy CMS can't tell when the proxies in front of it
+change, so check after you set it, and again after each change to a CDN, load balancer or ingress.
+
+**1. Sign in with a wrong password and a made-up address**, through the site's public URL. Use an
+email nobody has:
+
+```sh
+curl -i https://example.com/api/cms/auth/login \
+  -H 'Content-Type: application/json' \
+  -H 'X-Forwarded-For: 192.0.2.1' \
+  -d '{"email":"proxy-check@example.com","password":"wrong"}'
+```
+
+It answers `401`. Then find the address recorded for `login.failed`: in
+**Settings → Audit log**, or in the server's log when the [audit log](./audit-log) is off.
+
+| Recorded address | What it means |
+|---|---|
+| Your own public address | The setting matches. |
+| A CDN's or proxy's address | With `trustProxy` on, there is one more proxy than it expects; with it off, there is a proxy it doesn't know about. Many visitors share one limit. |
+| `192.0.2.1`, the made-up one | Nothing in front of the app adds to the header, so anyone can choose their address and get around the limits. Turn `trustProxy` off, or put the proxy back. |
+| None | The app doesn't know the address. Behind your own proxy, turn `trustProxy` on. |
+
+**2. Try to go around the proxies.** From outside your network, open the app's own address and
+port, and those of any proxy behind the CDN. They should refuse the connection: a setting that is
+right for the whole chain can be wrong for a request that skips part of it.
+
+With two or more proxies, have the one nearest the app work out the visitor's address and send it
+as the last one in `X-Forwarded-For`. In Next.js and
+[other frameworks](./other-frameworks), `getClientIp` can read it from your CDN's header instead.
+
 ## Rotating the secret
 
 Replace `EASY_CMS_SECRET` when it may have leaked, or on a schedule, without logging everyone out.
@@ -139,11 +185,16 @@ Projects made with `create-easy-cms` 1.18 or later have that line; add it to old
 2. **Sign the audit log again.** `npx easy-cms audit:resign` signs the entries signed with the old
    secret with the new one. Entries no secret verifies were changed in the database: they are
    left as they are and listed.
-3. **Remove the old secret** once what it signed has expired: sessions (`auth.tokenExpiration`,
+3. **Encrypt again.** `npx easy-cms secrets:rotate` encrypts integrations' connections and
+   [authenticator apps](./auth#authenticator-app) with the new secret.
+4. **Remove the old secret** once what it signed has expired: sessions (`auth.tokenExpiration`,
    7 days by default) and invitation links (`auth.inviteExpiration`, 7 days). Sessions still
    using it then end.
 
-If the old secret leaked, skip the waiting: remove it at once, and everyone signs in again.
+If the old secret leaked, skip the waiting: run steps 2 and 3, remove it, and everyone signs in
+again. Without step 3, people with an authenticator app could only sign in with a recovery code.
+Whoever had the secret and a copy of the database could read the apps' keys: have people set up
+theirs again.
 
 - **Rate limits** of public forms start counting again: their keys come from the secret.
 - **Not covered:** `backups.encryptionKey` is a key of its own; backups made with an old key need
@@ -161,12 +212,18 @@ If the old secret leaked, skip the waiting: remove it at once, and everyone sign
   `X-Forwarded-For` counts. The CSRF origin check then also uses `X-Forwarded-Host`; without
   trust-proxy, a proxy that changes the `Host` makes admin writes fail with `403`. Vercel and
   Netlify are recognized automatically and need nothing. Without an IP, failed logins count
-  per email, and the server log says so.
+  per email, and the server log says so. [Check it](#checking-the-proxy), and again after each
+  change to a CDN, load balancer or ingress.
+- [ ] The connections to the [database](./databases#connections) and the [email](./email) server are
+  encrypted, and [`integrationHosts`](./integrations#private-addresses) lists the private hosts
+  Integrations may call.
 - [ ] `EASY_CMS_SECRET` is random (`openssl rand -hex 32`): in production, one that looks like an
   example or a pattern is refused.
 - [ ] `EASY_CMS_SETUP_CODE` is set until the first admin exists (in production the server warns
       while there is no admin and no code), and creating that admin is in the audit log.
 - [ ] `CRON_SECRET` is a random string of at least 32 characters, like `EASY_CMS_SECRET`.
+- [ ] Admins must use an [authenticator app](./auth#required-roles), or sign in with a provider that asks
+  for a second factor.
 - [ ] The first admin has a strong password; other people have the `editor` role.
 - [ ] Migrations are applied (`easy-cms migrate`) and backups run on a schedule.
 

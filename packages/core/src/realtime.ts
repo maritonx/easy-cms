@@ -3,7 +3,14 @@ import { REALTIME_EVENTS } from './builtins.js'
 import type { RealtimeConfig } from './config.js'
 import type { Database, OutboxRow, RawDocument } from './database.js'
 import { parseId } from './document.js'
-import { errorText, ForbiddenError, NotFoundError, UnauthorizedError } from './errors.js'
+import {
+  ERROR_KIND,
+  errorText,
+  ForbiddenError,
+  NotFoundError,
+  SharedError,
+  UnauthorizedError,
+} from './errors.js'
 import type { Logger } from './logger.js'
 
 // Realtime (ADR-0070): saves of collections with `realtime: true` write a row of the
@@ -150,7 +157,10 @@ export function realtimeRow(change: {
 }
 
 /** The stream is full: `429` for one user's, `503` for the server's. */
-export class StreamLimitError extends Error {
+export class StreamLimitError extends SharedError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'StreamLimitError'
+
   constructor(
     readonly status: 429 | 503,
     message: string,

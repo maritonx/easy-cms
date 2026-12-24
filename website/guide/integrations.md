@@ -26,7 +26,9 @@ Admins see the page, and [roles](./roles) given **Integrations**; users limited 
 
 Values marked `secret` are encrypted in the database (AES-256-GCM, with a key derived from
 `secret`) and never sent back to the admin, which shows them as `••••1234`. Editing a connection
-keeps a secret that isn't typed again.
+keeps a secret that isn't typed again, unless the server it is sent to changes: then it has to be
+typed again, so a stored secret can't be sent to another server. Fields of `type: 'url'` count as such
+an address; `destination: true` marks another field (a host name), `destination: false` unmarks one.
 
 After [rotating the secret](./security#rotating-the-secret), connections are read with
 `previousSecrets` and encrypted again with the new secret when they are used; run
@@ -35,6 +37,27 @@ many still use it.
 
 An **environment variable** named in `env` wins over the admin. When every field is set there,
 the provider has an "Environment" connection that can't be changed in the admin.
+
+## Private addresses
+
+Some connections take an address: a webhook, an OpenAI-compatible server, a sign-in provider. The
+server calls it, so an address on your private network (`localhost`, `10.…`, a cloud's metadata
+service) would reach things visitors can't. `integrationHosts` lists the private hosts allowed:
+
+```ts
+export default defineConfig({
+  integrationHosts: ['localhost', '*.corp.example'], // [] for none
+})
+```
+
+With a list, every other private address is refused when a connection is saved or tested, and by
+the built-in webhook, OpenAI-compatible and OpenID Connect integrations each time they call it,
+redirects included. New projects start with `[]`. Without the option, admins may use any address
+(other roles can't use private ones) and the server log names the private hosts called in
+production, so you can list them.
+
+In your own integration, call typed addresses with `cms.outgoing.fetch(url, init)`, which checks
+them the same way.
 
 ## Declaring an integration
 

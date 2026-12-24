@@ -1,14 +1,21 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import ApiKeysPanel from '../components/ApiKeysPanel.vue'
+import ConfirmOwner from '../components/ConfirmOwner.vue'
 import IdentitiesPanel from '../components/IdentitiesPanel.vue'
+import SessionsPanel from '../components/SessionsPanel.vue'
+import TotpPanel from '../components/TotpPanel.vue'
 import { ApiError, api } from '../lib/api'
+import { asOwner } from '../lib/confirm-owner'
 import { locale, setLocale, t } from '../lib/i18n'
 import { loadSession, session } from '../lib/session'
 
 const name = ref(session.user?.name ?? '')
 const password = ref('')
 const currentPassword = ref('')
+const currentCode = ref('')
+/** The server wants a code from the authenticator app too. */
+const needsCode = ref(false)
 const errors = ref<Record<string, string[]>>({})
 const message = ref<{ kind: 'success' | 'error'; text: string } | null>(null)
 const saving = ref(false)
@@ -23,20 +30,26 @@ async function save() {
     body.password = password.value
     // The server asks for it when the account has a password.
     body.currentPassword = currentPassword.value
+    if (currentCode.value) body.currentCode = currentCode.value
   }
   try {
     // Changing your own password ends other sessions; the server sends this browser a new cookie.
-    await api('PATCH', `/users/${session.user.id}?depth=0`, body)
+    const id = session.user.id
+    const saved = await asOwner(() => api<unknown>('PATCH', `/users/${id}?depth=0`, body))
+    if (!saved) return
     message.value = {
       kind: 'success',
       text: password.value ? t('account.passwordChanged') : t('edit.saved'),
     }
     password.value = ''
     currentPassword.value = ''
+    currentCode.value = ''
+    needsCode.value = false
     await loadSession()
   } catch (e) {
     if (e instanceof ApiError) {
       errors.value = e.fieldErrors
+      if (errors.value.currentCode) needsCode.value = true
       message.value = {
         kind: 'error',
         text: Object.keys(errors.value).length ? t('edit.fixErrors') : e.message,
@@ -80,13 +93,22 @@ async function save() {
       />
       <span v-for="m in errors.currentPassword" :key="m" class="field-error">{{ m }}</span>
     </label>
+    <label v-if="password && needsCode" class="field">
+      <span class="field-label">{{ t('totp.currentCode') }}</span>
+      <input v-model="currentCode" class="input" autocomplete="one-time-code" :aria-invalid="!!errors.currentCode" />
+      <span v-for="m in errors.currentCode" :key="m" class="field-error">{{ m }}</span>
+    </label>
     <div class="actions">
       <span v-if="message" :class="['status', message.kind]" role="status" aria-live="polite">{{ message.text }}</span>
       <button type="submit" class="btn btn-primary" :disabled="saving">{{ t('account.save') }}</button>
     </div>
   </form>
 
+  <TotpPanel class="account" />
+
   <IdentitiesPanel class="account" />
+
+  <SessionsPanel class="account" />
 
   <ApiKeysPanel class="account" />
 
@@ -99,6 +121,8 @@ async function save() {
       <button type="button" lang="en" :class="{ on: locale === 'en' }" :aria-pressed="locale === 'en'" @click="setLocale('en')">English</button>
     </div>
   </section>
+
+  <ConfirmOwner />
 </template>
 
 <style scoped>

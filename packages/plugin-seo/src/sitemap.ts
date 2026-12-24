@@ -1,5 +1,5 @@
 import type { RequestContext } from '@easy-cms/core'
-import { findSource, type SeoCMS, siteOf, visiblePages } from './source.js'
+import { findSource, type SeoCMS, type SeoSource, siteOf, visiblePages } from './source.js'
 
 /** One page in the sitemap, in the shape of Next.js `MetadataRoute.Sitemap`. */
 export interface SitemapEntry {
@@ -41,6 +41,18 @@ export const SITEMAP_LIMIT = 50_000
 export async function sitemap(cms: SeoCMS, options: SitemapOptions = {}): Promise<SitemapEntry[]> {
   const source = findSource(cms, 'sitemap')
   const site = siteOf(cms, options.siteURL)
+  const entries = await source.cache.get(cms, ['sitemap', site, options.context], () =>
+    readSitemap(cms, source, site, options),
+  )
+  return [...entries]
+}
+
+async function readSitemap(
+  cms: SeoCMS,
+  source: SeoSource,
+  site: string | undefined,
+  options: SitemapOptions,
+): Promise<SitemapEntry[]> {
   const localization = cms.config.localization
   const locales: (string | null)[] = localization ? [...localization.locales] : [null]
 

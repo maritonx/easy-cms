@@ -27,7 +27,9 @@ let changed: ReturnType<typeof setTimeout> | undefined
  * Counts when the admin opens (`force`), every minute after, and after the user creates or
  * deletes (`fresh`: not the numbers the server keeps for 30 s). Other page changes don't count.
  */
-export async function refreshCounts(options: { force?: boolean; fresh?: boolean } = {}) {
+export async function refreshCounts(
+  options: { force?: boolean; fresh?: boolean; idle?: boolean } = {},
+) {
   start()
   const now = Date.now()
   if (!options.force && !options.fresh && now - last < EVERY) return
@@ -37,7 +39,9 @@ export async function refreshCounts(options: { force?: boolean; fresh?: boolean 
       counts: Record<string, number>
       badges: Record<string, number>
       more?: string[]
-    }>('GET', `/admin/ui/counts${options.fresh ? '?fresh' : ''}`)
+    }>('GET', `/admin/ui/counts${options.fresh ? '?fresh' : ''}`, undefined, {
+      idle: options.idle === true,
+    })
     Object.assign(counts, result.counts)
     for (const key of Object.keys(badges)) if (!(key in result.badges)) delete badges[key]
     Object.assign(badges, result.badges)
@@ -52,7 +56,7 @@ export async function refreshCounts(options: { force?: boolean; fresh?: boolean 
 function start() {
   if (timer !== undefined || typeof window === 'undefined') return
   timer = setInterval(() => {
-    if (document.visibilityState === 'visible') void refreshCounts()
+    if (document.visibilityState === 'visible') void refreshCounts({ idle: true })
   }, EVERY)
   window.addEventListener(CONTENT_CHANGED, () => {
     clearTimeout(changed)

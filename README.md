@@ -79,7 +79,8 @@ Easy CMS still manages content, but **CMS** now says what it is for:
   API.
 
 **S — Secure**
-- **Secure by default:** [self-reviewed](docs/security/asvs-l1.md) against OWASP ASVS level 1.
+- **Secure by default:** [self-reviewed](docs/security/asvs-l2.md) against OWASP ASVS 5.0
+  level 2, with what is still open.
   Common passwords are refused, cookies are `__Host-` and HSTS is on in production, unreadable
   documents answer 404, and the audit log is signed against tampering.
 

@@ -14,10 +14,11 @@ import {
   type MembersConfig,
   type MembersSignup,
   NotFoundError,
+  TooManyRequestsError,
   type TypedPlugin,
   UnauthorizedError,
 } from '@easy-cms/core'
-import { checkRenamedOptions } from '@easy-cms/core/internal'
+import { checkRenamedOptions, clientLimiter } from '@easy-cms/core/internal'
 import {
   CARTS,
   type CollectionOptions,
@@ -89,6 +90,19 @@ export interface EcommercePluginOptions<Cur extends string = string> {
   }
   /** Shipping, tax and discounts, worked out from the cart (and at checkout, the address). */
   readonly totals?: TotalsFn
+  /** Keeps scripts from placing orders nobody pays for, which hold stock and send emails. */
+  readonly checkout?: {
+    /**
+     * Checkouts of people who aren't signed in, per IP: `max` in `window` seconds. Default 20 in
+     * 10 minutes; `false` for no limit.
+     */
+    readonly rateLimit?: { readonly max?: number; readonly window?: number } | false
+    /**
+     * Orders one customer (or guest's email) may have waiting for a manual payment, e.g. a bank
+     * transfer. Default 5; `false` for any number.
+     */
+    readonly maxUnpaidOrders?: number | false
+  }
   readonly orders?: {
     /** An order's number from its count (1, 2, …). Default: `1001`, `1002`, … */
     readonly number?: (n: number) => string
@@ -405,6 +419,7 @@ export function ecommercePlugin<const Cur extends string = 'THB'>(
     totals: options.totals,
     orderNumber: options.orders?.number ?? ((n) => String(1000 + n)),
     addressRequired,
+    maxUnpaidOrders: options.checkout?.maxUnpaidOrders ?? 5,
     onOrder: async (event: OrderEvent, order: OrderDoc, cms: EasyCMS) => {
       const about = { collection: ORDERS, id: order.id }
       cms.emit(`order.${event}`, order, about)
@@ -453,6 +468,17 @@ export function ecommercePlugin<const Cur extends string = 'THB'>(
       runtimes.set(cms, found)
     }
     return found
+  }
+  const checkoutRate =
+    options.checkout?.rateLimit === false
+      ? null
+      : { max: 20, window: 600, ...(options.checkout?.rateLimit ?? {}) }
+  let checkouts: ReturnType<typeof clientLimiter> | undefined
+  /** Whether a guest has sent too many checkouts. */
+  const limitCheckout = ({ cms, ip }: EndpointRequest) => {
+    if (!checkoutRate) return false
+    checkouts ??= clientLimiter(cms.config.secret, 'shop-checkout-rate', checkoutRate)
+    return checkouts(ip)
   }
   const who = (req: EndpointRequest): Who => ({ user: req.user, context: req.context })
 
@@ -556,6 +582,8 @@ export function ecommercePlugin<const Cur extends string = 'THB'>(
       path: '/shop/checkout',
       method: 'post',
       handler: async (req) => {
+        if (!req.user && limitCheckout(req))
+          throw new TooManyRequestsError('Too many checkouts: wait a few minutes and try again')
         const body = await req.json()
         return runtime(req.cms).orders.checkout(who(req), cartRef(body), {
           method: body.method,

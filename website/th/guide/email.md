@@ -39,7 +39,7 @@ SMTP_PASSWORD=re_…
 | `host` | `SMTP_HOST` | SMTP server |
 | `port` | `SMTP_PORT` หรือ `587` | |
 | `secure` | `true` เมื่อใช้ port 465 | ใช้ TLS ตั้งแต่ต้น port อื่นจะอัปเกรดด้วย STARTTLS |
-| `requireTLS` | `true` เมื่อใช้ port 587 | ไม่ยอมส่งถ้าการเชื่อมต่ออัปเกรดด้วย STARTTLS ไม่ได้ ตั้ง `false` เช่น สำหรับ mail catcher ในเครื่องที่ไม่มี TLS |
+| `requireTLS` | `true` ยกเว้น host ภายในที่ไม่ใช่ port 587 | ไม่ยอมส่งถ้าการเชื่อมต่ออัปเกรดด้วย STARTTLS ไม่ได้ (ไม่ใช้เมื่อเปิด `secure`) ตั้ง `false` สำหรับ server ที่ไม่มี TLS ซึ่งรหัสผ่านและอีเมลจะส่งผ่านเครือข่ายแบบอ่านได้ |
 | `user`, `password` | `SMTP_USER`, `SMTP_PASSWORD` | |
 | `from` | `SMTP_FROM` | ผู้ส่งเมื่อข้อความไม่ได้ระบุ |
 | `transport` | — | ตัวเลือกอื่นของ [nodemailer](https://nodemailer.com/smtp/) (pooling, DKIM…) |

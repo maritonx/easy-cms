@@ -60,8 +60,9 @@ npx easy-cms <command> [--config <file>] [--cwd <dir>]
 | [`search:reindex [collection]`](#search-reindex) | สร้าง index ค้นหาใหม่จากฐานข้อมูล |
 | [`recompute <collection>`](#recompute) | คำนวณ stored computed fields ใหม่ หลังแก้สูตร |
 | [`audit:resign`](#audit-resign) | หลังเปลี่ยน secret: เซ็น audit log ด้วยตัวใหม่ |
-| [`secrets:rotate`](#secrets-rotate) | หลังเปลี่ยน secret: เข้ารหัสการเชื่อมต่อใน Integrations ด้วยตัวใหม่ |
+| [`secrets:rotate`](#secrets-rotate) | หลังเปลี่ยน secret: เข้ารหัสการเชื่อมต่อใน Integrations และแอปยืนยันตัวตนด้วยตัวใหม่ |
 | [`reset-sign-in`](#reset-sign-in) | ให้การเข้าสู่ระบบกลับไปใช้ผู้ให้บริการจาก config สำหรับผู้ดูแลระบบที่เข้าไม่ได้ |
+| [`reset-totp <email>`](#reset-totp) | นำแอปยืนยันตัวตนของผู้ใช้ออก เมื่อเขาทำหาย |
 | [`serve`](#serve) | รัน CMS เป็น server ของตัวเอง |
 | [`build --target workers`](#build) | เขียนสิ่งที่ Wrangler ต้องใช้ deploy ไป Cloudflare Workers |
 | [`build:admin [files…]`](#build-admin) | build component ของ admin ที่เขียนด้วย Vue, React หรือ Svelte |
@@ -277,8 +278,18 @@ npx easy-cms recompute quotes --after 5000   # ทำต่อหลัง id �
 npx easy-cms secrets:rotate
 ```
 
-ใช้หลัง[หมุน secret](./security#rotating-the-secret) เข้ารหัสการเชื่อมต่อใน[หน้าการเชื่อมต่อ](./integrations)ที่ยังใช้ secret ตัวใดใน
+ใช้หลัง[หมุน secret](./security#rotating-the-secret) เข้ารหัสการเชื่อมต่อใน[หน้าการเชื่อมต่อ](./integrations)และ[แอปยืนยันตัวตน](./auth#authenticator-app)ที่ยังใช้ secret ตัวใดใน
 `previousSecrets` ใหม่ด้วย `secret` ปัจจุบัน จึงลบ secret เก่าออกได้ การเชื่อมต่อแต่ละรายการก็ถูกเข้ารหัสใหม่ตอนถูกใช้ด้วย
+
+### reset-totp {#reset-totp}
+
+```bash [pm]
+npx easy-cms reset-totp ada@example.com
+```
+
+นำ[แอปยืนยันตัวตน](./auth#authenticator-app)และรหัสกู้คืนของผู้ใช้ออก และให้ออกจากระบบทุกเครื่อง สำหรับคนที่ทำหายทั้งสองอย่าง
+และไม่มีผู้ดูแลระบบคนอื่นรีเซ็ตให้ เขาจะเข้าด้วยรหัสผ่านได้อีกครั้ง และตั้งค่าแอปใหม่ถ้า role กำหนดไว้ มีอีเมลแจ้งเจ้าของบัญชี
+และบันทึกใน audit log
 
 ### reset-sign-in {#reset-sign-in}
 
@@ -315,7 +326,7 @@ npx easy-cms serve --watch          # ตอนพัฒนา: โหลดใ�
 | `--port <n>` | port ค่าเริ่มต้นคือ `PORT` แล้วตามด้วย 4000 |
 | `--host <host>` | interface ที่รับ request ค่าเริ่มต้นคือ `HOST` แล้วตามด้วยทุก interface |
 | `--watch` | โหลดใหม่เมื่อ config หรือไฟล์ที่มัน import เปลี่ยน |
-| `--trust-proxy` | เชื่อ `X-Forwarded-For`, `X-Forwarded-Proto` และ `X-Forwarded-Host` (สำหรับการตรวจ origin ของ CSRF) จาก reverse proxy ของคุณ |
+| `--trust-proxy` | เชื่อ `X-Forwarded-For`, `X-Forwarded-Proto` และ `X-Forwarded-Host` (สำหรับการตรวจ origin ของ CSRF) จาก reverse proxy ของคุณ หรือตั้ง `EASY_CMS_TRUST_PROXY=true` |
 
 บน production (`NODE_ENV=production`) ถ้ามี migration ค้าง server จะไม่เริ่มทำงาน
 ดู [Standalone server](./standalone)

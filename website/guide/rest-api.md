@@ -66,6 +66,9 @@ the collections that have `search`, best match first.
 | Method | Path | |
 |---|---|---|
 | POST | `/auth/login` | `{ email, password }` → session cookie, `{ user, exp, csrfToken }` |
+| GET, DELETE | `/auth/sessions` | Your sessions; `DELETE` ends the others, `DELETE /auth/sessions/:id` one ([more](./auth#your-sessions)) |
+| POST | `/auth/confirm` | `{ password, code? }` → for 10 minutes this session may change how the account is signed in to |
+| POST | `/auth/totp` | `{ token, code }` → finishes a login that answered `401` with `totp` (below) |
 | POST | `/auth/logout` | Ends the session |
 | GET | `/auth/me` | `{ user, csrfToken }` for the current session |
 | GET | `/auth/init` | `{ hasUsers }` |
@@ -76,6 +79,12 @@ the collections that have `search`, best match first.
 | POST | `/auth/forgot-password` | `{ email }` → emails a link to set a new password ([Authentication](./auth)) |
 | GET | `/auth/reset-password` | `?token=` → checks a password link |
 | POST | `/auth/reset-password` | `{ token, password }` → sets the new password and signs in |
+
+With an [authenticator app](./auth#authenticator-app), every route above that signs in answers `401` with
+`totp: { step, token, expiresAt }` in the body instead of a session. Send the `token` with the app's
+code or a recovery code to `POST /auth/totp` within ten minutes. With `step: 'setup'` the role needs
+an app first: `totp` also has its `secret` and `uri` (the QR code's text), and the answer to
+`POST /auth/totp` has `recoveryCodes`. Scripts are better off with an [API key](./api-keys).
 
 These routes used to live under `/users/…` (`/users/login`, `/users/me`…). The old paths keep
 working as aliases through 1.x.
@@ -144,6 +153,7 @@ those origins; other origins get no CORS headers, so the browser blocks the resp
 | `BAD_USER_INPUT` | 400 | A wrong query or argument, e.g. an unknown field in `where` or `limit=500`. |
 | `UNAUTHORIZED` | 401 | Not signed in where that is needed (with `WWW-Authenticate: Bearer`). |
 | `FORBIDDEN` | 403 | Not allowed. |
+| `CONFIRM_REQUIRED` | 403 | [Confirm it's you](./auth#confirm) first, with `POST /auth/confirm`. |
 | `NOT_FOUND` | 404 | No such document, collection or route. |
 | `METHOD_NOT_ALLOWED` | 405 | The route takes other methods (listed in `Allow`). |
 | `PAYLOAD_TOO_LARGE` | 413 | The body or the file is over the limit. |

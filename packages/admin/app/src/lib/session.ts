@@ -2,7 +2,7 @@ import type { AdminCollection, AdminGlobal, AdminSchema, SsoProviderRef } from '
 import { reactive } from 'vue'
 import type { Router } from 'vue-router'
 import { api } from './api'
-import { setMessages } from './i18n'
+import { locale, setMessages } from './i18n'
 import { loadModules } from './plugins'
 import { settings } from './settings'
 import { applyBrand, applyStylesheets } from './theme'
@@ -45,6 +45,8 @@ interface SessionState {
   passwordAllowed: boolean
   /** Creating the first admin needs the setup code (`EASY_CMS_SETUP_CODE`). */
   setupCode: boolean
+  /** Nobody chose the code: the server's log has it. */
+  setupCodeInLog: boolean
   schema: AdminSchema | null
 }
 
@@ -58,6 +60,7 @@ export const session = reactive<SessionState>({
   passwordFor: 'everyone',
   passwordAllowed: true,
   setupCode: false,
+  setupCodeInLog: false,
   schema: null,
 })
 
@@ -92,6 +95,7 @@ export async function loadSession(): Promise<void> {
       password?: boolean
       passwordFor?: 'everyone' | 'admins' | 'breakGlass'
       setupCode?: boolean
+      setupCodeInLog?: boolean
     }>('GET', '/auth/init')
     session.hasUsers = init.hasUsers
     session.passwordReset = init.passwordReset === true
@@ -99,6 +103,7 @@ export async function loadSession(): Promise<void> {
     session.password = init.password !== false
     session.passwordFor = init.passwordFor ?? (session.password ? 'everyone' : 'admins')
     session.setupCode = init.setupCode === true
+    session.setupCodeInLog = init.setupCodeInLog === true
   }
   session.loaded = true
 }
@@ -111,13 +116,33 @@ export async function login(email: string, password: string): Promise<void> {
     email,
     password,
   })
-  if (result.user.member) {
+  await enter(result.user)
+}
+
+/** After signing in: opens the admin, or sends a site member away. */
+async function enter(user: { member?: boolean }): Promise<void> {
+  if (user.member) {
     // The login set the session cookie: end it, or the member stays signed in in this browser.
     // `api` sends the CSRF header from the cookie the login set.
     await api('POST', '/auth/logout').catch(() => {})
     throw new MemberAccountError()
   }
   await loadSession()
+}
+
+/**
+ * The second step after a password: the code from the app or a recovery code. Setting an app up
+ * gives recovery codes, to show before the admin opens (`openAdmin`).
+ */
+export async function confirmTotp(token: string, code: string): Promise<string[] | null> {
+  const result = await api<{ user: { member?: boolean }; recoveryCodes?: string[] }>(
+    'POST',
+    '/auth/totp',
+    { token, code, locale: locale.value },
+  )
+  if (result.recoveryCodes) return result.recoveryCodes
+  await enter(result.user)
+  return null
 }
 
 /** Asks for a link to set a new password; the answer is the same whether the email exists. */

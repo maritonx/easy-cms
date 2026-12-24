@@ -72,6 +72,26 @@ export interface Connection {
 /** Writes in progress per single-writer database, shared by instances in this process. */
 const writeQueues = new Map<string, Promise<unknown>>()
 
+/** How long a write on Cloudflare Workers waits for the one before it, in ms. */
+const WORKERS_TURN = 10_000
+
+/**
+ * The end of the write before. Workers stops a request's work once it has answered, and a write
+ * stopped so never ends (or rejects, in newer runtimes): there, only so long. The database has
+ * its own lock, for other copies of the Worker too.
+ */
+function turnAfter(before: Promise<unknown>): Promise<unknown> {
+  if (globalThis.navigator?.userAgent !== 'Cloudflare-Workers') return before
+  return new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, WORKERS_TURN)
+    const done = () => {
+      clearTimeout(timer)
+      resolve()
+    }
+    before.then(done, done)
+  })
+}
+
 /** What the copy of a backup is attached as, to write its own record (`backup(file, options)`). */
 const SNAPSHOT = 'ecms_snapshot'
 
@@ -421,7 +441,8 @@ class DrizzleDatabase implements Database {
     }
     if (!this.dialect.singleWriter) return run()
     const key = this.connection.writeQueue ?? ''
-    const result = (writeQueues.get(key) ?? Promise.resolve()).then(run)
+    const before = writeQueues.get(key)
+    const result = (before ? turnAfter(before) : Promise.resolve()).then(run)
     const settled = result.then(
       () => {},
       () => {},
@@ -462,7 +483,8 @@ class DrizzleDatabase implements Database {
       // Two saves at once, or a value a hook set after the check: the index says it.
       throw uniqueError(model, error) ?? error
     })
-    return (await this.findById({ collection: args.collection, id })) as RawDocument
+    // Another request may have deleted it since: then as it was saved.
+    return (await this.findById({ collection: args.collection, id })) ?? { ...args.data, id }
   }
 
   update(args: {

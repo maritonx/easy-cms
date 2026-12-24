@@ -189,6 +189,9 @@ describe('the role at each sign-in', () => {
 
 describe('people who get no role', () => {
   it('in none of the groups: refused and signed out everywhere, the role kept', async () => {
+    // Her first sign-in here changed her role, which took the password she had before.
+    const ann = await userOf('ann@x.co')
+    await cms.update('users', ann?.id as number, { password: 'password123' })
     const before = await signIn('ann@x.co', ['editors'])
     const password = await passwordLogin('ann@x.co')
     expect((await signIn('ann@x.co', [])).location).toBe('/admin/login?sso=no-role')

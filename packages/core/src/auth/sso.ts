@@ -1,4 +1,5 @@
 import { type AuthUser, type ID, isSystemAdmin } from '../access.js'
+import { API_KEYS } from '../api-keys.js'
 import { SESSIONS, USER_IDENTITIES, USERS } from '../builtins.js'
 import type { PasswordPolicy } from '../config.js'
 import type { RawDocument } from '../database.js'
@@ -11,6 +12,7 @@ import { trimChar } from '../trim.js'
 import type { Session } from './auth.js'
 import { type NoRoleReason, type ProviderRoleRule, roleFromGroups } from './provider-roles.js'
 import type { AuthProvider, AuthProviderProfile } from './providers.js'
+import { requireRecent } from './recent.js'
 import type { SignInConnection } from './sign-in-providers.js'
 import { passwordAllowedBy, type SignUpRule } from './sign-in-rules.js'
 import { type Secrets, safeEqual, secretsOf } from './tokens.js'
@@ -61,6 +63,14 @@ export interface AdminSso {
   /** Roles people who sign themselves up may get: not `admin`, nor roles that change accounts. */
   signUpRoles: { key: string; name: string }[]
   /** Roles from groups (`auth.providerRoles`): the providers that can send groups. */
+  /** Roles that must use an authenticator app with their password. */
+  totp: {
+    roles: string[]
+    source: 'code' | 'admin'
+    code: string[]
+    /** Roles it can be asked of: not site members'. */
+    options: { key: string; name: string }[]
+  }
   roleRules: {
     provider: string
     name: string
@@ -103,6 +113,8 @@ export type SsoOutcome =
   | 'no-role'
   /** The provider didn't send their groups. */
   | 'no-groups'
+  /** Their role needs a second factor, and the provider didn't say they used one. */
+  | 'no-mfa'
   | 'tested'
 
 interface Pending {
@@ -156,6 +168,8 @@ export function passwordFor(
 
 /** Single sign-on with `auth.providers`. Available as `cms.auth.sso`. */
 export class SingleSignOn {
+  /** Providers the log has already said this of. */
+  private readonly unknownMfa = new Set<string>()
   constructor(private readonly cms: EasyCMS) {}
 
   private get config() {
@@ -206,6 +220,8 @@ export class SingleSignOn {
       origin?: string
       redirect?: string | null
       user?: AuthUser
+      /** They prove again that it is them: the provider should ask, not remember. */
+      again?: boolean
       /** Tests a connection that may not be on yet, for this admin (`user`): nobody signs in. */
       test?: SignInConnection
     },
@@ -236,6 +252,7 @@ export class SingleSignOn {
       state: pending.s,
       codeVerifier: pending.v,
       nonce: pending.n,
+      ...(options.again ? { again: true } : {}),
     })
     return { url: url.toString(), cookie: seal(this.config.secret, pending) }
   }
@@ -336,7 +353,11 @@ export class SingleSignOn {
         return await back('account', 'failed')
       const existing = await this.identity(provider.id, subject)
       if (existing && String(existing.user) !== pending.u) return await back('account', 'taken')
-      if (!existing) await this.addIdentity(options.user.id, provider.id, subject, email)
+      if (!existing) {
+        await this.addIdentity(options.user.id, provider.id, subject, email)
+        const owner = await this.cms.db.findById({ collection: USERS, id: options.user.id })
+        if (owner) await this.cms.auth.tellOwner(owner, 'linked', provider.name)
+      }
       await this.cms.audit.record({
         action: 'sso.link',
         target: 'auth',
@@ -380,16 +401,18 @@ export class SingleSignOn {
     if (!identity) {
       // Always there: without an email it ended above.
       if (!email) return await back('login', 'no-account')
-      if (user && user.emailVerified === false) {
-        // A sign-up still waiting for its email: the provider confirms the email now, and a
-        // password chosen before that (maybe by someone else) goes.
-        const { id, ...rest } = user
-        user = (await this.cms.db.update({
-          collection: USERS,
-          id,
-          data: { ...rest, emailVerified: true, passwordHash: null },
-        })) as RawDocument
-      }
+      // Matched by email for the first time, and the provider says whose it is. Until now the
+      // account may have been someone else's: a sign-up nobody confirmed, or an account whose
+      // email they changed to this one. So nothing set up before stays a way in, when that is
+      // possible (site members) or the person is about to get another role (staff). An admin
+      // has no more to gain, and may be the last one with a password.
+      if (
+        user &&
+        (user.emailVerified === false ||
+          this.isMember(user) ||
+          (decision !== null && user.role !== decision.role && user.role !== 'admin'))
+      )
+        user = await this.claim(user, provider.id, email)
       if (!user) {
         user = await this.signUp(email, profile.name, decision?.role)
         if (user && decision)
@@ -430,6 +453,7 @@ export class SingleSignOn {
         data: { ...rest, email, lastUsedAt: new Date().toISOString() },
       })
     }
+    if (!(await this.secondFactor(provider, profile, user.id))) return await back('login', 'no-mfa')
     const session = await this.cms.auth.createSession(user.id, { method: provider.id })
     await this.cms.audit.record({
       action: 'sso.login',
@@ -438,6 +462,28 @@ export class SingleSignOn {
       detail: { provider: provider.id, email },
     })
     return { redirect: pending.r, session }
+  }
+
+  /**
+   * Whether a sign-in is as strong as the account's role needs (`auth.totp.requiredRoles`): the
+   * provider asks for a second factor itself, so what it says decides.
+   */
+  private async secondFactor(
+    provider: AuthProvider,
+    profile: AuthProviderProfile,
+    userId: ID,
+  ): Promise<boolean> {
+    if (provider.mfa === true) return true
+    const user = await this.cms.db.findById({ collection: USERS, id: userId })
+    if (!user || !(await this.cms.auth.totp.requires(user))) return true
+    if (provider.mfa === 'claims') return profile.mfa === true
+    if (!this.unknownMfa.has(provider.id)) {
+      this.unknownMfa.add(provider.id)
+      this.cms.logger.warn(
+        `The role "${user.role}" must use an authenticator app with a password, but signing in with ${provider.name} doesn't show whether a second factor was used. Require one at ${provider.name} and set \`mfa: true\` on the provider, or \`mfa: 'claims'\` to check each sign-in.`,
+      )
+    }
+    return true
   }
 
   /** A user's outside accounts. */
@@ -468,14 +514,16 @@ export class SingleSignOn {
 
   /**
    * Unlinks an outside account: the user's own, or anyone's for admins. Refuses to unlink the
-   * last way a user has to sign in.
+   * last way a user has to sign in. Their own needs a session that signed in or confirmed
+   * recently. Sessions started with it end, but for the one of the signed `token`.
    */
-  async unlink(actor: AuthUser, identityId: ID): Promise<void> {
+  async unlink(actor: AuthUser, identityId: ID, token?: string): Promise<void> {
     if (!this.enabled) throw new NotFoundError(USER_IDENTITIES, identityId)
     const row = await this.cms.db.findById({ collection: USER_IDENTITIES, id: identityId })
     if (!row) throw new NotFoundError(USER_IDENTITIES, identityId)
     const own = String(row.user) === String(actor.id)
     if (!own && (!isSystemAdmin(actor) || actor.apiKey)) throw new ForbiddenError()
+    if (own) requireRecent(actor)
     const user = await this.cms.db.findById({ collection: USERS, id: row.user as ID })
     const others = (await this.identities(row.user as ID)).length - 1
     const password = !!user?.passwordHash && (await this.passwordAllowed(user))
@@ -484,6 +532,12 @@ export class SingleSignOn {
         { field: 'provider', message: 'is the only way left to sign in to this account' },
       ])
     await this.cms.db.delete({ collection: USER_IDENTITIES, id: row.id })
+    await this.cms.auth.totp.endSessions(row.user as ID, (s) => s.method === row.provider, token)
+    if (user) {
+      const providers = [...this.config.auth.providers, ...(await this.cms.signIn.providers())]
+      const name = providers.find((p) => p.id === row.provider)?.name ?? String(row.provider)
+      await this.cms.auth.tellOwner(user, 'unlinked', name)
+    }
     await this.cms.audit.record({
       action: 'sso.unlink',
       target: USERS,
@@ -532,6 +586,14 @@ export class SingleSignOn {
       locked: rules.locked,
       warnings: await rules.warnings(),
       signUpRoles: await rules.signUpRoles(),
+      totp: {
+        roles: now.totp,
+        source: now.totpSource,
+        code: rules.codeTotp(),
+        options: (await this.cms.roles.options()).filter(
+          (r) => !this.config.auth.members.roles.includes(r.key),
+        ),
+      },
       roleRules: (await this.cms.signIn.providers())
         .filter((p) => p.groups === true)
         .map((p) => ({
@@ -573,6 +635,53 @@ export class SingleSignOn {
         : `${provider.name} sent no groups for ${email ?? 'someone'}, so they have no role: check that it sends a groups claim`,
     )
     return { reason }
+  }
+
+  /**
+   * Gives an account to the person whose email it has: the password, authenticator app, linked
+   * accounts and sessions it had go, and its API keys expire (an admin can extend them).
+   */
+  private async claim(user: RawDocument, provider: string, email: string): Promise<RawDocument> {
+    const { id, ...rest } = user
+    const claimed = (await this.cms.db.update({
+      collection: USERS,
+      id,
+      data: {
+        ...rest,
+        passwordHash: null,
+        ...(user.emailVerified === false ? { emailVerified: true } : {}),
+      },
+    })) as RawDocument
+    await this.forget(id)
+    await this.cms.auth.totp.forget(id)
+    const sessionsEnded = await this.endAll(id)
+    const keysExpired = await this.expireKeys(id)
+    await this.cms.audit.record({
+      action: 'sso.claim',
+      target: USERS,
+      doc: id,
+      title: email,
+      user: await this.cms.auth.publicUser(claimed),
+      detail: { provider, password: !!user.passwordHash, sessionsEnded, keysExpired },
+    })
+    return claimed
+  }
+
+  /** Expires the API keys of a user that still work; how many. */
+  private async expireKeys(user: ID): Promise<number> {
+    if (!this.cms.config.collections.some((c) => c.slug === API_KEYS)) return 0
+    const now = new Date().toISOString()
+    const { docs } = await this.cms.db.find({
+      collection: API_KEYS,
+      where: { user: { equals: user } },
+      sort: ['id'],
+      limit: 0,
+      page: 1,
+    })
+    const working = docs.filter((k) => typeof k.expiresAt !== 'string' || k.expiresAt > now)
+    for (const { id, ...key } of working)
+      await this.cms.db.update({ collection: API_KEYS, id, data: { ...key, expiresAt: now } })
+    return working.length
   }
 
   /** Signs a user out everywhere; how many sessions ended. */

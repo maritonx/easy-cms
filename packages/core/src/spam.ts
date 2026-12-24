@@ -1,3 +1,4 @@
+import { clientNetwork } from './client-network.js'
 import { hmac, safeEqual } from './runtime/crypto.js'
 
 /**
@@ -49,6 +50,29 @@ export function rateKeys(secret: string, subject: string, window: number, now = 
   const bucket = Math.floor(now / (window * 1000))
   const key = (b: number) => sign(secret, `${subject}:${b}`).slice(0, 32)
   return { current: key(bucket), previous: key(bucket - 1) }
+}
+
+/**
+ * Counts what each client sends, for public endpoints: `true` when an IP is over `max` in
+ * `window` seconds. In memory, so a little looser with several servers; keyed by a hash of the
+ * network (an IPv6 /64 is one client), so no IP is kept. Without an IP all visitors share ten
+ * times the limit.
+ */
+export function clientLimiter(secret: string, name: string, rate: { max: number; window: number }) {
+  let hits = new Map<string, number>()
+  let current = 0
+  return (ip: string | undefined, now = Date.now()): boolean => {
+    const bucket = Math.floor(now / (rate.window * 1000))
+    if (bucket !== current) {
+      current = bucket
+      hits = new Map()
+    }
+    const subject = `${name}:${ip ? clientNetwork(ip) : 'unknown'}`
+    const key = rateKeys(secret, subject, rate.window, now).current
+    const n = (hits.get(key) ?? 0) + 1
+    hits.set(key, n)
+    return n > (ip ? rate.max : rate.max * 10)
+  }
 }
 
 /** The hidden field bots fill in: a common name the form doesn't use. */

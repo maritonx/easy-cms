@@ -7,6 +7,8 @@ import { defineConfig, devices } from '@playwright/test'
 const scratch = mkdtempSync(join(tmpdir(), 'easy-cms-e2e-'))
 // Random-looking: production refuses secrets that look like examples.
 const SECRET = '3f9c1e7a52b84d06a1c9e3f7b25d8c4e'
+/** Production asks for it when the first admin is made (`tests/*.spec.ts`). */
+const SETUP_CODE = 'e2e-setup-code'
 const browser = {
   ...devices['Desktop Chrome'],
   // Locally use the installed Chrome; CI installs Playwright's Chromium.
@@ -103,6 +105,7 @@ export default defineConfig({
       reuseExistingServer: false,
       env: {
         EASY_CMS_SECRET: SECRET,
+        EASY_CMS_SETUP_CODE: SETUP_CODE,
         // Nuxt and standalone examples: SQLite. Next example: Postgres via PGlite.
         DATABASE_URL: app.name === 'next' ? '' : `file:${join(scratch, `${app.name}.db`)}`,
         PGLITE_DIR: join(scratch, 'next-pglite'),
@@ -197,6 +200,7 @@ export default defineConfig({
       reuseExistingServer: false,
       env: {
         EASY_CMS_SECRET: SECRET,
+        EASY_CMS_SETUP_CODE: SETUP_CODE,
         DATABASE_URL: `file:${join(scratch, 'tenants.db')}`,
       },
     },
@@ -208,6 +212,7 @@ export default defineConfig({
       reuseExistingServer: false,
       env: {
         EASY_CMS_SECRET: SECRET,
+        EASY_CMS_SETUP_CODE: SETUP_CODE,
         DATABASE_URL: `file:${join(scratch, 'shop.db')}`,
         NEXT_TELEMETRY_DISABLED: '1',
         // Stripe through the mock, whatever keys the example's .env has. The tests sign

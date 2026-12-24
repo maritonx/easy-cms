@@ -28,7 +28,8 @@ written to the server's log as warnings, with the email tried and the IP address
   globals, uploads, and scheduling, with **which fields changed** and their values before and
   after. A deleted document's title is kept.
 - **Signing in:** creating the first admin, logins, failed logins (with the email tried),
-  lock-outs, logouts, forgotten passwords, password links, and [single sign-on](./sso): signing in, linking and unlinking.
+  lock-outs, logouts, forgotten passwords, password links, and [single sign-on](./sso) (signing in, linking and unlinking), and
+  [authenticator apps](./auth#authenticator-app): turned on, off or reset, and which logins used one.
 - **Admin actions:** users (their role, deactivating them), roles, API keys, backups started,
   downloaded and deleted, test emails, and retried or deleted deliveries.
 

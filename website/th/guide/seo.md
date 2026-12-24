@@ -238,6 +238,8 @@ plugin ยังเสิร์ฟ sitemap ที่ `<routes.api>/seo/sitemap.x
 ที่อยู่ที่สร้างเอง (เช่น หน้าต่างๆ ของ sitemap index) จะมาจาก `serverURL` ถ้าตั้งไว้ ไม่ใช่จาก host ของ request
 เพราะ client ส่ง `Host` อะไรมาก็ได้ และคำตอบเหล่านี้ถูก cache ไว้ จึงควรตั้ง `serverURL` บน production
 
+รายการนี้และ `llms.txt` ถูกเก็บไว้ใช้ซ้ำหนึ่งนาที และอ่านใหม่เมื่อมีหน้าเปลี่ยน ถ้ามีหลาย server การแก้ที่ทำบน server อื่นจะแสดงภายในหนึ่งนาที
+
 ## robots.txt {#robots-txt}
 
 `robotsTxt({ config })` กันไม่ให้ crawler เข้าหน้า admin และ API (ยกเว้นไฟล์อัปโหลด รูปสำหรับแชร์จึงยังโหลดได้)

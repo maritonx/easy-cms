@@ -325,6 +325,8 @@ Never trust the page: `confirm` must ask the provider.
 | `inventory` | `true` | Count stock. |
 | `carts.allowGuests` | `true` | Guests can shop and pay. |
 | `carts.guestCartDays` | `30` | Guests' unused carts are deleted after this. |
+| `checkout.rateLimit` | `{ max: 20, window: 600 }` | Checkouts of guests per IP, in seconds; `false` for no limit. |
+| `checkout.maxUnpaidOrders` | `5` | Orders one customer may have waiting for a manual payment, so nobody can hold the whole stock; `false` for any number. Staff aren't limited. |
 | `addresses.supportedCountries` | `['TH']` | Countries the shop sends to. |
 | `addresses.fields` | Thai address | Name, phone, address lines, sub-district, district, province, postal code, country. |
 | `customers.role` | `customer` | The role of customers' accounts. |

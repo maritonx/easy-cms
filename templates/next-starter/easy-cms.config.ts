@@ -85,6 +85,8 @@ export default defineConfig({
   previousSecrets: (env('EASY_CMS_PREVIOUS_SECRETS') ?? '').split(',').filter(Boolean),
   // Requests per minute: 300 per visitor's IP, 1200 per signed-in user and per API key.
   rateLimit: {},
+  // Private network hosts Integrations may call, e.g. ['localhost'] for Ollama.
+  integrationHosts: [],
   db: databaseURL ? postgres({ url: databaseURL }) : postgres({ pglite: '.pglite' }),
   // Folders in the media library; admins choose which roles use each.
   upload: {
@@ -98,7 +100,14 @@ export default defineConfig({
   },
   admin: { brand: { name: 'Easy CMS Starter' } },
   // Settings → Roles and Settings → Audit log.
-  auth: { rbac: true },
+  auth: {
+    rbac: true,
+    // Admins sign in with a code from an authenticator app too (not while developing).
+    totp: { requiredRoles: process.env.NODE_ENV === 'production' ? ['admin'] : [] },
+    // New passwords known from data breaches are refused (asks Have I Been Pwned with the first
+    // 5 characters of the password's hash).
+    breachedPasswords: true,
+  },
   audit: true,
   plugins: [
     seoPlugin({

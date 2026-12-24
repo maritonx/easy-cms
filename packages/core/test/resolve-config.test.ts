@@ -34,6 +34,9 @@ describe('resolveConfig', () => {
       providers: [],
       providerSignUp: { domains: [] },
       providerRoles: {},
+      totp: { requiredRoles: [] },
+      idleTimeout: 24 * 60 * 60,
+      breachedPasswords: false,
       locked: false,
       password: true,
       setupCode: '',
@@ -53,6 +56,7 @@ describe('resolveConfig', () => {
       'login-attempts',
       'database-backups',
       'admin-settings',
+      'user-totp',
       'bulk-operations',
       'saved-views',
     ])

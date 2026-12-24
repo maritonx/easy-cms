@@ -58,6 +58,35 @@ describe('OpenID Connect', () => {
     await expect(p.callback({ ...request, nonce: 'another-nonce', url: third })).rejects.toThrow()
   })
 
+  it('refuses an ID token the provider didn’t sign', async () => {
+    const p = provider()
+    mock.signInAs({ sub: 'u1', email: 'ann@example.com' })
+    const url = await signIn(await p.authorizationURL(request))
+    mock.forge(true)
+    try {
+      await expect(p.callback({ ...request, url })).rejects.toThrow(/signature/i)
+    } finally {
+      mock.forge(false)
+    }
+  })
+
+  it('calls the provider with the given fetch', async () => {
+    const called: string[] = []
+    const p = oidc({
+      issuer: mock.url,
+      clientId: mock.clientId,
+      clientSecret: mock.clientSecret,
+      fetch: (url, init) => {
+        called.push(new URL(url).pathname)
+        return fetch(url, init)
+      },
+    })
+    mock.signInAs({ sub: 'u1', email: 'ann@example.com' })
+    const url = await signIn(await p.authorizationURL(request))
+    expect((await p.callback({ ...request, url })).subject).toBe('u1')
+    expect(called).toEqual(['/.well-known/openid-configuration', '/token', '/jwks'])
+  })
+
   it('says when the email is not verified', async () => {
     const p = provider()
     mock.signInAs({ sub: 'u3', email: 'c@example.com', verified: false })
@@ -112,6 +141,11 @@ describe('groups', () => {
     expect(await from({ groups: ['a', 1, 'b'] })).toMatchObject({ can: true, groups: ['a', 'b'] })
     expect((await from({ groups: 'a' })).groups).toEqual(['a'])
     expect((await from({ groups: [] })).groups).toEqual([])
+    // Zitadel: an object, a group's name its key.
+    expect((await from({ groups: { editor: { org: 'x' }, viewer: {} } })).groups).toEqual([
+      'editor',
+      'viewer',
+    ])
     expect((await from({ roles: ['Editor'] }, { groupsClaim: 'roles' })).groups).toEqual(['Editor'])
     expect(await from({ groups: ['a'] }, { groupsClaim: false })).toEqual({})
   })

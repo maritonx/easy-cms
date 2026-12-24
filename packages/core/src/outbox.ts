@@ -111,6 +111,11 @@ export class Outbox {
       })
   }
 
+  /** What is going on now, for `EasyCMS.settle`. */
+  get inFlight(): readonly Promise<unknown>[] {
+    return this.draining ? [this.draining] : []
+  }
+
   /** Waits until the background run started by `kick` is over. */
   async flush(): Promise<void> {
     while (this.draining) await this.draining

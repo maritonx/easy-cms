@@ -66,6 +66,9 @@ GET /api/cms/posts?where={"or":[{"featured":{"equals":true}},{"views":{"gt":100}
 | Method | Path | |
 |---|---|---|
 | POST | `/auth/login` | `{ email, password }` → session cookie, `{ user, exp, csrfToken }` |
+| GET, DELETE | `/auth/sessions` | session ของคุณ `DELETE` ปิดเครื่องอื่นทั้งหมด `DELETE /auth/sessions/:id` ปิดทีละอัน ([เพิ่มเติม](./auth#your-sessions)) |
+| POST | `/auth/confirm` | `{ password, code? }` → ภายใน 10 นาที session นี้เปลี่ยนวิธีเข้าสู่ระบบของบัญชีได้ |
+| POST | `/auth/totp` | `{ token, code }` → จบการ login ที่ตอบ `401` พร้อม `totp` (ดูด้านล่าง) |
 | POST | `/auth/logout` | ยุติ session |
 | GET | `/auth/me` | `{ user, csrfToken }` ของ session ปัจจุบัน |
 | GET | `/auth/init` | `{ hasUsers }` |
@@ -76,6 +79,11 @@ GET /api/cms/posts?where={"or":[{"featured":{"equals":true}},{"views":{"gt":100}
 | POST | `/auth/forgot-password` | `{ email }` → ส่งลิงก์สำหรับตั้งรหัสผ่านใหม่ทางอีเมล ([ผู้ใช้และการยืนยันตัวตน](./auth)) |
 | GET | `/auth/reset-password` | `?token=` → ตรวจว่าลิงก์ยังใช้ได้ |
 | POST | `/auth/reset-password` | `{ token, password }` → ตั้งรหัสผ่านใหม่แล้วเข้าสู่ระบบ |
+
+เมื่อใช้[แอปยืนยันตัวตน](./auth#authenticator-app) ทุก route ด้านบนที่เข้าสู่ระบบให้จะตอบ `401` พร้อม
+`totp: { step, token, expiresAt }` แทนการให้ session ให้ส่ง `token` พร้อมรหัสจากแอปหรือรหัสกู้คืนไปที่ `POST /auth/totp`
+ภายใน 10 นาที ถ้า `step: 'setup'` แปลว่า role ต้องตั้งค่าแอปก่อน `totp` จะมี `secret` และ `uri` (ข้อความใน QR code) ด้วย และคำตอบของ
+`POST /auth/totp` จะมี `recoveryCodes` สำหรับสคริปต์ควรใช้ [API key](./api-keys)
 
 route เหล่านี้เคยอยู่ใต้ `/users/…` (`/users/login`, `/users/me`…) path เดิมยังใช้ได้ต่อตลอด 1.x
 
@@ -143,6 +151,7 @@ origin เหล่านั้น ส่วน origin อื่นจะไม�
 | `BAD_USER_INPUT` | 400 | query หรือ argument ผิด เช่น field ที่ไม่มีใน `where` หรือ `limit=500` |
 | `UNAUTHORIZED` | 401 | ยังไม่เข้าสู่ระบบในที่ที่ต้องเข้า (พร้อม `WWW-Authenticate: Bearer`) |
 | `FORBIDDEN` | 403 | ไม่มีสิทธิ์ |
+| `CONFIRM_REQUIRED` | 403 | ต้อง[ยืนยันว่าเป็นคุณ](./auth#confirm)ก่อนด้วย `POST /auth/confirm` |
 | `NOT_FOUND` | 404 | ไม่มีเอกสาร collection หรือ route นั้น |
 | `METHOD_NOT_ALLOWED` | 405 | route นี้รับ method อื่น (ดูใน `Allow`) |
 | `PAYLOAD_TOO_LARGE` | 413 | body หรือไฟล์เกินขนาด |

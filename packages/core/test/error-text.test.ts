@@ -13,7 +13,7 @@ function failedQuery(sql: string, reason: string): Error {
 describe('errorText', () => {
   it('follows the causes, with the code when the message lacks it', () => {
     expect(errorText(failedQuery('select 1', 'remaining connection slots are reserved'))).toBe(
-      'Failed query: select 1\nparams: 1 → remaining connection slots are reserved 53300',
+      'Failed query: select 1 → remaining connection slots are reserved 53300',
     )
     expect(errorText('plain')).toBe('plain')
     expect(errorText(new Error('same', { cause: new Error('same') }))).toBe('same')
@@ -62,7 +62,7 @@ describe('RateLimiter', () => {
       find: () => Promise.reject(failure),
       create: () => Promise.reject(failure),
     } as unknown as Database
-    const limiter = new RateLimiter(db, 'secret', logger, { anonymous: 10 })
+    const limiter = new RateLimiter(db, 'secret', logger, { anonymous: 10 }, () => {})
     limiter.hit(null, '203.0.113.9')
     await limiter.sync()
     expect(warnings).toEqual([

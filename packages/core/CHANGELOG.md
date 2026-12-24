@@ -1,5 +1,71 @@
 # @easy-cms/core
 
+## 1.69.1
+
+### Patch Changes
+
+- e88a888: Signing in to one account more than `auth.maxLoginAttempts` times at once (tests, scripts, a shared account) no longer locks it for that network when the passwords are right. An attempt refused before its password is checked isn't counted any more; wrong passwords still are.
+- 3848bde: Fix writes that hung or were lost on Cloudflare Workers. With `rateLimit` (on in new projects) and SQLite over HTTP (Turso), a request could end while its counts were still being saved, and every later write in that copy of the Worker waited for it: saves hung, or an audit log entry was lost. The Worker is now kept until that work is done, and a write that was stopped anyway holds up the next one for 10 seconds at most.
+  
+  On any host with `waitUntil` (Workers, Vercel, Netlify), the function is now also kept for webhooks, the outbox, tasks, bulk actions and search indexing started by an API request, not only for backups and emails.
+
+## 1.69.0
+
+### Minor Changes
+
+- 677416a: Accounts are harder to take over:
+  
+  - **Sessions of staff end after 24 hours without use** (`auth.idleTimeout`, `false` to turn it off). Account lists where you are signed in, to end one session or all others.
+  - **A setup code is always asked for the first admin in production**: without `EASY_CMS_SETUP_CODE` the server makes one and writes it to its log. `auth.setupCode: false` asks for none. Sites with an admin aren't affected.
+  - **`auth.breachedPasswords`** refuses new passwords known from data breaches. Only 5 characters of the password's hash leave the server.
+  - **Linking or unlinking a provider, setting a first password and ending sessions** need a sign-in of the last 10 minutes, or `POST /auth/confirm`; the API answers `403` with `CONFIRM_REQUIRED`. Changing your own password or email needs the authenticator app's code too (`currentCode`), counts as a login attempt when it is wrong, and the owner gets an email.
+  - `auth.totp.requiredRoles` counts roles in a tenant, and providers can say whether they ask for a second factor (`mfa`). The dashboard names admins who sign in with a password alone.
+  - New projects ask admins for an authenticator app in production, refuse breached passwords and keep an audit log.
+  - Deactivating a user ends their sessions for good, and unlinking a provider ends those started with it.
+  
+  **Create a migration** (`easy-cms migrate:create session-activity`): it adds three columns to `sessions`.
+- a5e039c: Safer connections (#170):
+  
+  - `integrationHosts` lists the private network hosts that addresses typed on the Integrations page may use, e.g. `['localhost']` for Ollama. New projects start with `[]`; without the option they keep working, with a warning in production, and only admins may enter them. `cms.outgoing.fetch` checks addresses in your own integrations.
+  - Sign-in with OpenID Connect checks the ID token's signature, and reads groups from a claim that is an object.
+  - `smtp()` needs STARTTLS for a server elsewhere on any port, not only 587. **If your server has no TLS, set `requireTLS: false`.**
+  - `postgres({ ssl })`, and a warning in production when the database is on another network without encryption or a checked certificate.
+  - A warning when requests come through a proxy that isn't trusted. `EASY_CMS_TRUST_PROXY` does what `--trust-proxy` does; `false` turns it off in the Docker image.
+  - The shop limits guests' checkouts per IP and orders waiting for a manual payment per customer (`checkout.rateLimit`, `checkout.maxUnpaidOrders`); consent records are limited per IP.
+  - The sitemap and `llms.txt` are kept for a minute, and read again after a change.
+
+## 1.68.0
+
+### Minor Changes
+
+- da3c8a6: Security hardening from a review against OWASP ASVS 5.0: update when you can. What you may notice:
+  
+  - An API key needs **update** on a collection to run its state transitions and actions, also those with an `access` of their own.
+  - A transition with its own `access` works only on documents its user may read. Its answer leaves out fields they may not read, and `transitionHistory` tells visitors and site members no names or form values.
+  - `create` access of media fields applies to uploads too.
+  - Failed sign-ins are also counted per network and per account, and an IPv6 /64 counts as one client.
+  - A connection in Integrations asks for its secrets again when its address changes. Integrations mark such fields with `destination: true` (the default for `type: 'url'`).
+  - A GraphQL list counts for at least 10 documents towards `limits.documents`.
+  - Password links stop working when the account's email changes, and logs leave out the values of failed queries.
+
+### Patch Changes
+
+- f09e747: Fixed: `ui` and `join` fields were missing from the admin, and a state machine's actions didn't say which transition they make, when the server's bundle had more than one copy of `@easy-cms/core`, e.g. a Next.js app in the same monorepo as the package.
+- 179e9b1: Fixed: the REST API answered 500 instead of the error's own status (401, 400, 404, 429) when the server's bundle had more than one copy of `@easy-cms/core`, e.g. a Next.js app in the same monorepo as the package. Pages and route handlers each got a copy but share one CMS, so an error from one wasn't recognized by the other. `instanceof` with Easy CMS's error classes (`EasyCMSError`, `ValidationError`, `NonRetryableError`, …) now works across copies, in your code too.
+- 0217035: The links that confirm an email or set a password work once, also when two requests use one at the same time. Before, both were signed in, and of two new passwords both were answered as saved while only one was. If your site confirms emails on its own page (`auth.members.pages.verifyEmail`), send the token when the visitor presses a button, not when the page opens: mail scanners open links too.
+
+## 1.67.0
+
+### Minor Changes
+
+- ff6de1a: Codes from an authenticator app (TOTP) when signing in with a password. Anyone can turn it on in Account, with ten recovery codes, and `auth.totp.requiredRoles`, or Settings → Single sign-on, says which roles must: they set one up at their next login, before they get in. An admin can reset another user's app, and `easy-cms reset-totp <email>` does it on the server. `POST /auth/login` and the other routes that sign in then answer `401` with `totp`, to finish at `POST /auth/totp`. Single sign-on, site members and API keys aren't affected. **Create a migration** (`easy-cms migrate:create authenticator-apps`): it adds the `user-totp` table. After rotating the secret, run `easy-cms secrets:rotate` before removing the old one: it encrypts the apps again too.
+- 3e2150e: `postgres({ schema: 'easy_cms' })` keeps every table in a Postgres schema of its own: queries name it, whatever the role's `search_path`. Migration files don't, so the ones you have stay as they are. `easy-cms migrate:schema` moves an existing install's tables there in one transaction; the Database isolation guide shows how to do it with the site up. In your own `cms.sql`, name the schema: `easy_cms.ecms_posts`.
+- ac292dc: Roles from identity-provider groups. `auth.providerRoles`, or Settings → Single sign-on, says which group at Microsoft Entra ID or another OpenID Connect provider gives which role, and people get it again each time they sign in. In none of the groups they get the default role, or can't sign in and lose their sessions; when the provider doesn't send the groups, they can't sign in and nothing else changes. A role that comes from groups can't be changed by hand. Not yet tested with a real Entra ID organization. Also: `auth.locked` no longer logs a warning as an unknown option.
+
+### Patch Changes
+
+- 21410a9: Security fixes: update as soon as you can. A security advisory with the details follows this release. What you may notice: only staff can read form submissions, not site members (`auth.members`); GraphQL queries of more than 10,000 tokens are refused; bulk operations still running during the update stop and have to be started again; and the first time single sign-on matches a site member by email, the password the account had is removed.
+
 ## 1.66.0
 
 No changes in this release.

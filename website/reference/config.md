@@ -61,6 +61,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `search` | `SearchAdapter` | — | Relevance-ranked search of the collections that have `search`, e.g. `memorySearch()`. [Search](/guide/search) |
 | `logs` | `LogsConfig` | readable lines | `{ format: 'json' }` for one JSON object per line, with request ids. See [logs](#logs). |
 | `integrations` | `IntegrationConfig[]` | `[]` | Outside providers admins connect accounts to on the Integrations page, usually added by plugins. [Integrations](/guide/integrations) |
+| `integrationHosts` | `string[]` | — | Private network hosts that addresses typed on the Integrations page may use, e.g. `['localhost']`. Set, even to `[]`, all others are refused; new projects have `[]`. [Private addresses](/guide/integrations#private-addresses) |
 | `ai` | `AiConfig` | — | AI providers and limits for `cms.ai`, set by `@easy-cms/plugin-ai`. [AI](/guide/ai) |
 | `aiFeatures` | `AiFeatureConfig[]` | `[]` | Features that use AI (`{ id, label, description?, default? }`): admins turn each off or pick its connection. [AI](/guide/ai#features) |
 | `plugins` | `Plugin[]` | `[]` | `(config) => config`, run in order before validation; `definePlugin(fn, { name, version, apiVersion? })` names one for the dashboard; `apiVersion` (`PLUGIN_API_VERSION`) stops startup when the plugin is for another plugin API. [Plugins](/guide/plugins) |
@@ -192,14 +193,17 @@ The other entries of `admin.dashboard`:
 | `providerSignUp` | `{ domains, role? }` | — | With `providers`: people from these email domains get an account on their first sign-in, with `role` (not `admin`). |
 | `providerRoles` | `Record<id, { groups, default? }>` | — | Roles from the groups people are in at a provider, set at each sign-in: `{ okta: { groups: [{ group: 'editors', role: 'editor' }] } }`. [Roles from groups](/guide/sso#roles-from-groups) |
 | `password` | `boolean \| { breakGlass }` | `true` | `false`: only admins sign in with a password; `{ breakGlass: [emails] }`: only those accounts ([single sign-on for everyone](/guide/sso#single-sign-on-for-everyone)). Everyone else uses `providers`. |
-| `setupCode` | `string` | `EASY_CMS_SETUP_CODE` | The code the first admin must enter on `/admin`, so nobody else claims a fresh site. Without one, no code is asked, and in production the server warns while no admin exists. [One-click deploy](/guide/one-click-deploy) |
+| `totp` | `{ requiredRoles?, rolesOf? }` | `{ requiredRoles: [] }` | Roles that also need a code from an authenticator app to sign in with a password, e.g. `['admin']`. Anyone else can turn it on. [Authenticator app](/guide/auth#authenticator-app) |
+| `setupCode` | `string \| false` | `EASY_CMS_SETUP_CODE` | The code the first admin must enter on `/admin`, so nobody else claims a fresh site. Without one, production asks for a code it writes to the server log. `false`: none. [Setup code](/guide/auth#setup-code) |
+| `breachedPasswords` | `boolean \| { url }` | `false` | Refuses new passwords known from data breaches. [More](/guide/auth#breached-passwords) |
+| `idleTimeout` | `number \| false` | `86400` (24 hours) | Seconds without use after which a session of staff ends. |
 | `tokenExpiration` | `number` | `604800` (7 days) | Session lifetime in seconds. |
 | `maxLoginAttempts` | `number` | `5` | Failed logins allowed per email (and IP) within `lockWindow`. |
 | `lockWindow` | `number` | `900` (15 minutes) | In seconds. |
 | `trustedOrigins` | `string[]` | `[]` | Other origins that may send cookie-authenticated requests. |
 | `resetPasswordExpiration` | `number` | `3600` | Seconds a "forgot password" link works. Links need `email`, and `serverURL` in production. [Forgotten passwords](/guide/auth#forgotten-passwords-and-invitations) |
 | `inviteExpiration` | `number` | `604800` | Seconds an invitation link works. |
-| `emails` | `{ resetPassword?, invite?, passwordChanged? }` | — | Functions `({ user, url, locale, expiresAt }) => { subject, text, html? }` for your own email text. |
+| `emails` | `{ resetPassword?, invite?, passwordChanged?, totp? }` | — | Functions `({ user, url, locale, expiresAt }) => { subject, text, html? }` for your own email text. `totp` gets `change` too: `'on'`, `'off'`, `'reset'` or `'recovery-used'`. |
 | `members` | `MembersConfig` | — | People who sign in on the site, not the admin, e.g. customers. See [members](#members). |
 
 <!-- api: MembersConfig -->

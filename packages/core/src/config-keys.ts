@@ -16,7 +16,7 @@ const exactKeys =
     new Set<string>(list)
 
 const CONFIG =
-  keys(`secret previousSecrets emailLog integrations listeners ai aiFeatures db serverURL cors cronSecret timeZone webhooks events jobs localization routes admin
+  keys(`secret previousSecrets emailLog integrations integrationHosts listeners ai aiFeatures db serverURL cors cronSecret timeZone webhooks events jobs localization routes admin
   upload auth collections globals endpoints cliCommands onRequest fieldTypes apiKeys email backups
   audit logs countCacheSeconds maxPage httpCache outbox realtime rateLimit search telemetry plugins
   tasks workflows taskRetentionDays`)
@@ -25,7 +25,7 @@ const ADMIN = keys(
 )
 const AUTH = keys(`roles rbac tokenExpiration maxLoginAttempts lockWindow trustedOrigins
   resetPasswordExpiration inviteExpiration providers providerSignUp providerRoles
-  locked password setupCode members emails`)
+  totp locked password setupCode members emails idleTimeout breachedPasswords`)
 const MEMBERS = keys('roles signUp pages emails')
 const UPLOAD = keys('dir maxFileSize mimeTypes storage imageSizes fromURL folders privateStorage')
 const BACKUPS = keys('frequency at keep dir storage sqlite encryptionKey')

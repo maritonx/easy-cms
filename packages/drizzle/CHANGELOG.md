@@ -1,5 +1,50 @@
 # @easy-cms/drizzle
 
+## 1.69.1
+
+### Patch Changes
+
+- 3848bde: Fix writes that hung or were lost on Cloudflare Workers. With `rateLimit` (on in new projects) and SQLite over HTTP (Turso), a request could end while its counts were still being saved, and every later write in that copy of the Worker waited for it: saves hung, or an audit log entry was lost. The Worker is now kept until that work is done, and a write that was stopped anyway holds up the next one for 10 seconds at most.
+  
+  On any host with `waitUntil` (Workers, Vercel, Netlify), the function is now also kept for webhooks, the outbox, tasks, bulk actions and search indexing started by an API request, not only for backups and emails.
+- Updated dependencies [e88a888]
+- Updated dependencies [3848bde]
+  - @easy-cms/core@1.69.1
+
+## 1.69.0
+
+### Patch Changes
+
+- b56c861: A sign-in, or a link from an email, no longer answers 500 when another request from the same network succeeds at the same moment. Creating a document that another request deletes right away now returns it as it was saved, instead of `null`.
+- Updated dependencies [677416a]
+- Updated dependencies [a5e039c]
+  - @easy-cms/core@1.69.0
+
+## 1.68.0
+
+### Patch Changes
+
+- Updated dependencies [f09e747]
+- Updated dependencies [179e9b1]
+- Updated dependencies [da3c8a6]
+- Updated dependencies [0217035]
+  - @easy-cms/core@1.68.0
+
+## 1.67.0
+
+### Minor Changes
+
+- e3501de: In production the app can connect to Postgres as a role that only reads and writes data: starting up and `/readyz` read the migrations table and no longer run `CREATE TABLE IF NOT EXISTS`. Run `easy-cms migrate` as the role that owns the schema; run as another, it now says so. The Database isolation guide shows how to set up both roles.
+- 3e2150e: `postgres({ schema: 'easy_cms' })` keeps every table in a Postgres schema of its own: queries name it, whatever the role's `search_path`. Migration files don't, so the ones you have stay as they are. `easy-cms migrate:schema` moves an existing install's tables there in one transaction; the Database isolation guide shows how to do it with the site up. In your own `cms.sql`, name the schema: `easy_cms.ecms_posts`.
+
+### Patch Changes
+
+- Updated dependencies [ff6de1a]
+- Updated dependencies [3e2150e]
+- Updated dependencies [ac292dc]
+- Updated dependencies [21410a9]
+  - @easy-cms/core@1.67.0
+
 ## 1.66.0
 
 ### Minor Changes

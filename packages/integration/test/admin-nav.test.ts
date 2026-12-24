@@ -154,7 +154,7 @@ describe('the menu', () => {
       {
         settings: [
           { 'settings.site': ['global:site'] },
-          { 'settings.people': ['collection:users'] },
+          { 'settings.people': ['collection:users', 'view:sso'] },
           { 'settings.system': ['view:backups', 'view:email'] },
         ],
       },

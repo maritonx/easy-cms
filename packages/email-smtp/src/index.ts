@@ -10,8 +10,8 @@ export interface SmtpOptions {
   readonly secure?: boolean
   /**
    * Refuse to send unless the connection upgrades with STARTTLS, so passwords and mail never
-   * cross the network in the clear. Default: true for port 587; `false` e.g. for a local mail
-   * catcher without TLS.
+   * cross the network in the clear. Default: true, except with `secure` or a host on this machine
+   * or a private network (not on port 587); `false` for a server without TLS.
    */
   readonly requireTLS?: boolean
   /** Default: `SMTP_USER` and `SMTP_PASSWORD`. */
@@ -21,6 +21,18 @@ export interface SmtpOptions {
   readonly from?: string
   /** Other nodemailer transport options (pooling, DKIM, proxies…). */
   readonly transport?: Record<string, unknown>
+}
+
+/** Whether STARTTLS is asked for when `requireTLS` isn't set: always for a server elsewhere. */
+function needsTLS(host: string, port: number, secure = port === 465): boolean {
+  if (secure) return false
+  if (port === 587) return true
+  const name = host.replace(/^\[|\]$/g, '').toLowerCase()
+  const nearby =
+    name.includes(':') || /^[\d.]+$/.test(name)
+      ? /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|::1$|f[cd])/.test(name)
+      : !name.includes('.') || /\.(internal|local|localhost|lan)$/.test(name)
+  return !nearby
 }
 
 /**
@@ -46,7 +58,7 @@ export function smtp(options: SmtpOptions = {}): EmailAdapter {
       host,
       port,
       secure: options.secure ?? port === 465,
-      requireTLS: options.requireTLS ?? port === 587,
+      requireTLS: options.requireTLS ?? needsTLS(host, port, options.secure),
       ...(user ? { auth: { user, pass } } : {}),
       ...options.transport,
     })
@@ -81,8 +93,11 @@ export function smtp(options: SmtpOptions = {}): EmailAdapter {
         },
         {
           key: 'requireTLS',
-          value: String(options.requireTLS ?? port === 587),
-          source: options.requireTLS !== undefined ? 'smtp({ requireTLS })' : 'port 587 or not',
+          value: String(
+            options.requireTLS ??
+              needsTLS(options.host ?? env.SMTP_HOST ?? '', port, options.secure),
+          ),
+          source: options.requireTLS !== undefined ? 'smtp({ requireTLS })' : 'default',
         },
         setting('user', 'user', options.user, 'SMTP_USER'),
         // Never the password itself.
@@ -135,7 +150,13 @@ export const smtpProvider = defineEmailProvider({
   docs: 'https://easycms.dev/docs/email#smtp',
   plugin: '@easy-cms/email-smtp',
   fields: [
-    { name: 'host', label: 'Host', placeholder: 'smtp.gmail.com', required: true },
+    {
+      name: 'host',
+      label: 'Host',
+      placeholder: 'smtp.gmail.com',
+      required: true,
+      destination: true,
+    },
     { name: 'port', label: 'Port', placeholder: '587' },
     { name: 'user', label: { en: 'User', th: 'ชื่อผู้ใช้' } },
     { name: 'password', label: { en: 'Password', th: 'รหัสผ่าน' }, secret: true },

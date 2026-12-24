@@ -45,6 +45,10 @@ The plugin adds an `ai-usage` collection (usage, kept out of the admin): create 
 With a key in the environment, the provider has an "Environment" connection on its default model.
 Each connection's card shows this month's requests and tokens.
 
+For a server on your machine or private network, such as Ollama at `http://localhost:11434/v1`, list
+its host: `integrationHosts: ['localhost']` in the config
+([Private addresses](./integrations#private-addresses)).
+
 ## Features
 
 Features that use AI are listed in the **AI features** box at the top of the AI category. Each can

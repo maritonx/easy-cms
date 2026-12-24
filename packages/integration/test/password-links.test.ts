@@ -193,6 +193,85 @@ describe('invitations', () => {
   })
 })
 
+describe('a link used twice at the same time', () => {
+  /** Two requests with one link, each with its own password: which of them now signs in. */
+  async function race(email: string, token: string) {
+    const passwords = ['first-password-1', 'second-password-2']
+    const answers = await Promise.all(
+      passwords.map((password) =>
+        call('/auth/reset-password', { method: 'POST', body: { token, password } }),
+      ),
+    )
+    const signsIn = await Promise.all(
+      passwords.map((password) =>
+        cms.auth.login({ email, password }).then(
+          () => true,
+          () => false,
+        ),
+      ),
+    )
+    return { statuses: answers.map((a) => a.status), signsIn }
+  }
+
+  it('sets the password of the one that was told it worked', async () => {
+    const email = 'twice@example.com'
+    await cms.create('users', { email, password: 'old-password', role: 'editor' })
+    await call('/auth/forgot-password', { method: 'POST', body: { email } })
+    const { statuses, signsIn } = await race(email, (await linkTo(email)).token)
+    expect([...statuses].sort()).toEqual([200, 400])
+    expect(signsIn).toEqual(statuses.map((s) => s === 200))
+  })
+
+  it('does so for an invitation, whose account has no password yet', async () => {
+    const email = 'invited-twice@example.com'
+    const user = await cms.create('users', { email, role: 'editor' })
+    await cms.auth.sendPasswordLink(user.id)
+    const { statuses, signsIn } = await race(email, (await linkTo(email)).token)
+    expect([...statuses].sort()).toEqual([200, 400])
+    expect(signsIn).toEqual(statuses.map((s) => s === 200))
+  })
+})
+
+describe('a counted attempt that a request succeeding meanwhile forgets', () => {
+  // The other request deletes the attempt right after it is saved, before it is read back.
+  let findById: CMS['db']['findById']
+  let forgotten = 0
+  beforeAll(() => {
+    findById = cms.db.findById
+    const { db } = cms
+    db.findById = async (args) => {
+      if (args.collection === 'login-attempts') {
+        forgotten++
+        await db.delete(args)
+      }
+      return findById.call(db, args)
+    }
+  })
+  afterAll(() => {
+    cms.db.findById = findById
+  })
+
+  it('still refuses a link that is not valid', async () => {
+    forgotten = 0
+    const { status } = await call('/auth/reset-password', {
+      method: 'POST',
+      body: { token: 'not-a-token', password: 'another-password' },
+    })
+    expect(status).toBe(400)
+    expect(forgotten).toBeGreaterThan(0)
+  })
+
+  it('still signs in with the right password', async () => {
+    forgotten = 0
+    const { status } = await call('/auth/login', {
+      method: 'POST',
+      body: { email: 'admin@example.com', password: 'admin-password' },
+    })
+    expect(status).toBe(200)
+    expect(forgotten).toBeGreaterThan(0)
+  })
+})
+
 describe('without email or serverURL', () => {
   it('is not offered', async () => {
     const plain = await open(defineConfig({ secret: SECRET, db: db(), collections: [] }))

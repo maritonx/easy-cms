@@ -550,6 +550,29 @@ describe('limits', () => {
     expect(introspection.errors).toBeUndefined()
   })
 
+  it('checks fragments that spread each other many times without slowing down', async () => {
+    // Each spreads the next twice: followed one by one, that is 2^40 paths.
+    const levels = 40
+    const chain = Array.from(
+      { length: levels },
+      (_, i) => `fragment F${i} on Query { ...F${i + 1} ...F${i + 1} }`,
+    ).join(' ')
+    const start = performance.now()
+    const shallow = await gql(`{ ...F0 } ${chain} fragment F${levels} on Query { __typename }`)
+    expect(shallow.errors).toBeUndefined()
+    const deep = await gql(
+      `{ ...F0 } ${chain} fragment F${levels} on Query { posts { docs { category { parent { parent { parent { parent { name } } } } } } } }`,
+    )
+    expect(code(deep)).toBe('QUERY_TOO_DEEP')
+    expect(performance.now() - start).toBeLessThan(5000)
+  }, 20_000)
+
+  it('refuses queries that are too long to read', async () => {
+    const long = await gql(`{ ${'__typename '.repeat(10_001)} }`)
+    expect(long.status).toBe(400)
+    expect(long.errors?.[0]?.message).toMatch(/token/i)
+  })
+
   it('hides the schema in production unless introspection is on', async () => {
     const before = process.env.NODE_ENV
     process.env.NODE_ENV = 'production'
@@ -576,6 +599,18 @@ describe('limits', () => {
       options,
     )
     expect((result.body as Result).errors?.[0]?.extensions?.code).toBe('QUERY_TOO_LARGE')
+    // Lists count before they run, empty ones too: aliases can't ask for any number of them.
+    const lists = (count: number) =>
+      runGraphQL(
+        cms as unknown as EasyCMS,
+        null,
+        {
+          query: `{ ${Array.from({ length: count }, (_, i) => `a${i}: posts(where: { title: { equals: "none" } }) { totalDocs }`).join(' ')} }`,
+        },
+        { ...options, documents: 100 },
+      ).then((r) => (r.body as Result).errors?.[0]?.extensions?.code)
+    expect(await lists(10)).toBeUndefined()
+    expect(await lists(11)).toBe('QUERY_TOO_LARGE')
     const introspection = await runGraphQL(
       cms as unknown as EasyCMS,
       null,

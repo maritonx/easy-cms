@@ -209,6 +209,7 @@ const ANCHORS: Record<AdminAttention['id'], string> = {
   scheduled: 'late-scheduled-publishing',
   'no-email': 'no-email',
   'no-server-url': 'no-serverurl',
+  'admins-without-app': 'admins-without-app',
   backups: 'backups',
   'failed-logins': 'failed-logins',
   'break-glass': 'break-glass-sign-ins',
@@ -257,6 +258,13 @@ function describe(item: AdminAttention) {
       return { title: t('status.noEmail'), detail: t('status.noEmailDetail'), href }
     case 'no-server-url':
       return { title: t('status.noServerUrl'), detail: t('status.noServerUrlDetail'), href }
+    case 'admins-without-app':
+      return {
+        title: t('status.adminsWithoutApp', { count: item.count }),
+        detail: t('status.adminsWithoutAppDetail', { emails: item.emails.join(', ') }),
+        href,
+        to: '/account',
+      }
     case 'failed-logins':
       return {
         title: t('status.failedLogins', { count: item.count }),

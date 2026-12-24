@@ -1,5 +1,50 @@
 # @easy-cms/db-sqlite
 
+## 1.69.1
+
+### Patch Changes
+
+- 3848bde: Fix writes that hung or were lost on Cloudflare Workers. With `rateLimit` (on in new projects) and SQLite over HTTP (Turso), a request could end while its counts were still being saved, and every later write in that copy of the Worker waited for it: saves hung, or an audit log entry was lost. The Worker is now kept until that work is done, and a write that was stopped anyway holds up the next one for 10 seconds at most.
+  
+  On any host with `waitUntil` (Workers, Vercel, Netlify), the function is now also kept for webhooks, the outbox, tasks, bulk actions and search indexing started by an API request, not only for backups and emails.
+- Updated dependencies [e88a888]
+- Updated dependencies [3848bde]
+  - @easy-cms/core@1.69.1
+  - @easy-cms/drizzle@1.69.1
+
+## 1.69.0
+
+### Patch Changes
+
+- Updated dependencies [677416a]
+- Updated dependencies [b56c861]
+- Updated dependencies [a5e039c]
+  - @easy-cms/core@1.69.0
+  - @easy-cms/drizzle@1.69.0
+
+## 1.68.0
+
+### Patch Changes
+
+- Updated dependencies [f09e747]
+- Updated dependencies [179e9b1]
+- Updated dependencies [da3c8a6]
+- Updated dependencies [0217035]
+  - @easy-cms/core@1.68.0
+  - @easy-cms/drizzle@1.68.0
+
+## 1.67.0
+
+### Patch Changes
+
+- Updated dependencies [ff6de1a]
+- Updated dependencies [e3501de]
+- Updated dependencies [3e2150e]
+- Updated dependencies [ac292dc]
+- Updated dependencies [21410a9]
+  - @easy-cms/core@1.67.0
+  - @easy-cms/drizzle@1.67.0
+
 ## 1.66.0
 
 ### Patch Changes

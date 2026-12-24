@@ -47,6 +47,11 @@ Turning providers on adds the `user-identities` table: create a migration
 - **Matched by email** instead, for a provider whose emails your organization controls (its own
   Google Workspace or Entra ID): `google({ linkByEmail: true })`. Only emails the provider has
   verified count. Site members (`auth.members`) are always matched by email.
+- **The first match by email is a fresh start** for a site member, and for staff other than admins
+  whose role [their groups](#roles-from-groups) change: the account's password, authenticator app,
+  other linked accounts and sessions are removed and its API keys expire, so only the owner of the
+  email can use it. They can set a password again with "forgot password". The
+  [audit log](./audit-log) records it as `sso.claim`.
 - **People from your domains**, when you allow it: they get an account the first time they sign in.
 
   ```ts
@@ -151,6 +156,8 @@ auth: {
   ([in the admin](#who-can-sign-in)). The password sessions of accounts that may no longer use a
   password end, and the [audit log](./audit-log) records the change (`auth.password.policy`).
   People sign in once more with the provider.
+- **Break-glass accounts can use an [authenticator app](./auth#authenticator-app)**, and must when
+  their role does. Keep its key or the recovery codes with the password.
 - **Each break-glass sign-in is recorded** as `login.breakGlass`, and the dashboard shows it for a
   day ([health checks](./health-checks#break-glass-sign-ins)).
 - **Keep one that works.** Create the account with `easy-cms admin:create`, keep its password in
@@ -228,6 +235,9 @@ Changes apply to every server within 30 seconds and are in the audit log (`sign-
   [as in the config](#roles-from-groups). The admin is told how many linked accounts it affects.
   Saving is refused when no admin would have a way to sign in that doesn't depend on groups. It
   applies from each person's next sign-in.
+
+- **Authenticator app:** [roles that also need a code](./auth#required-roles) when they sign in with a
+  password, over `auth.totp.requiredRoles`. Single sign-on isn't affected.
 
 `easy-cms reset-sign-in` forgets these too.
 
@@ -329,7 +339,8 @@ oidc({
 })
 ```
 
-`groupsClaim` is the name of a claim at the top of the token, not a path into one. **Test sign-in** in
+`groupsClaim` is the name of a claim at the top of the token, not a path into one. A claim that is an object
+(Zitadel's roles) gives its keys. **Test sign-in** in
 Settings → Integrations says how many groups came.
 
 The `id` can't be one of the sign-in actions under `/auth/` (`login`, `logout`, `me`, `init`,

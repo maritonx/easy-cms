@@ -219,8 +219,8 @@ export function withStateMachine(collection: CollectionConfig): CollectionConfig
   } as CollectionConfig
 }
 
-/** On a generated action: the transition it makes. */
-export const TRANSITION = Symbol('easy-cms.transition')
+/** On a generated action: the transition it makes. `Symbol.for`, as `ADMIN_FIELDS`: read across copies of core. */
+export const TRANSITION = Symbol.for('easy-cms.transition')
 
 export const transitionOfAction = (action: CollectionAction): string | undefined =>
   (action as { [TRANSITION]?: string })[TRANSITION]

@@ -2,6 +2,8 @@
 // sign in, upload an image, create, change, read and delete a post (ADR-0067's smoke test).
 // Used by scaffold.ts after the server starts, on every package manager and runtime.
 
+import { signIn } from './sign-in.ts'
+
 /** The smallest PNG: one transparent pixel. */
 const PNG = Uint8Array.from(
   atob(
@@ -39,9 +41,10 @@ export async function checkApi(origin: string, email: string, password: string):
   }
   const docOf = (result: unknown) => ((result as { doc?: Doc }).doc ?? result) as Doc
 
-  const login = (await call('POST', '/auth/login', { email, password })) as { csrfToken?: string }
-  if (!login.csrfToken) throw new Error('signing in gave no CSRF token')
-  csrf = login.csrfToken
+  const session = await signIn(origin, email, password)
+  csrf = session.csrfToken
+  for (const pair of session.cookie.split('; ')) cookies.set(pair.slice(0, pair.indexOf('=')), pair)
+  cookie = session.cookie
   console.log('✓ signed in')
 
   const form = new FormData()

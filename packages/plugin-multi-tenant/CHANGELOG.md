@@ -1,5 +1,52 @@
 # @easy-cms/plugin-multi-tenant
 
+## 1.69.1
+
+### Patch Changes
+
+- Updated dependencies [e88a888]
+- Updated dependencies [3848bde]
+  - @easy-cms/core@1.69.1
+
+## 1.69.0
+
+### Patch Changes
+
+- 677416a: Accounts are harder to take over:
+  
+  - **Sessions of staff end after 24 hours without use** (`auth.idleTimeout`, `false` to turn it off). Account lists where you are signed in, to end one session or all others.
+  - **A setup code is always asked for the first admin in production**: without `EASY_CMS_SETUP_CODE` the server makes one and writes it to its log. `auth.setupCode: false` asks for none. Sites with an admin aren't affected.
+  - **`auth.breachedPasswords`** refuses new passwords known from data breaches. Only 5 characters of the password's hash leave the server.
+  - **Linking or unlinking a provider, setting a first password and ending sessions** need a sign-in of the last 10 minutes, or `POST /auth/confirm`; the API answers `403` with `CONFIRM_REQUIRED`. Changing your own password or email needs the authenticator app's code too (`currentCode`), counts as a login attempt when it is wrong, and the owner gets an email.
+  - `auth.totp.requiredRoles` counts roles in a tenant, and providers can say whether they ask for a second factor (`mfa`). The dashboard names admins who sign in with a password alone.
+  - New projects ask admins for an authenticator app in production, refuse breached passwords and keep an audit log.
+  - Deactivating a user ends their sessions for good, and unlinking a provider ends those started with it.
+  
+  **Create a migration** (`easy-cms migrate:create session-activity`): it adds three columns to `sessions`.
+- Updated dependencies [677416a]
+- Updated dependencies [a5e039c]
+  - @easy-cms/core@1.69.0
+
+## 1.68.0
+
+### Patch Changes
+
+- Updated dependencies [f09e747]
+- Updated dependencies [179e9b1]
+- Updated dependencies [da3c8a6]
+- Updated dependencies [0217035]
+  - @easy-cms/core@1.68.0
+
+## 1.67.0
+
+### Patch Changes
+
+- Updated dependencies [ff6de1a]
+- Updated dependencies [3e2150e]
+- Updated dependencies [ac292dc]
+- Updated dependencies [21410a9]
+  - @easy-cms/core@1.67.0
+
 ## 1.66.0
 
 ### Patch Changes

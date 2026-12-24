@@ -18,7 +18,8 @@ import {
 import { AuditLog, auditContext } from './audit.js'
 import { Auth, asMember } from './auth/auth.js'
 import { COMMON_PASSWORDS } from './auth/common-passwords.js'
-import { hashPassword, MIN_PASSWORD_LENGTH, verifyPassword } from './auth/password.js'
+import { hashPassword, MIN_PASSWORD_LENGTH } from './auth/password.js'
+import { requireRecent } from './auth/recent.js'
 import { SignInProviders } from './auth/sign-in-providers.js'
 import { secretsOf, signedWith, signPreviewToken, verifyPreviewToken } from './auth/tokens.js'
 import { backupUnavailable, runDueBackups } from './backups.js'
@@ -145,6 +146,7 @@ import {
 } from './media.js'
 import { MediaFolders, PUBLIC_FILES } from './media-folders.js'
 import { Outbox, type OutboxEntry, type OutboxStep } from './outbox.js'
+import { Outgoing } from './outgoing.js'
 import { DEFAULT_DEPTH, type Loader, MAX_DEPTH, populate } from './populate.js'
 import { RateLimiter } from './rate-limit.js'
 import {
@@ -443,14 +445,21 @@ export async function createEasyCMS<const C extends Config>(
     await cms.auth
       .applyPasswordPolicy()
       .catch((error) => logger.error(`Password sign-in policy: ${errorText(error)}`, { error }))
-  // Until the first admin exists, whoever opens the admin first becomes it.
+  // Roles that must use an authenticator app from now on, in the same way.
+  if (options.schema !== 'skip')
+    await cms.auth.totp
+      .applyPolicy()
+      .catch((error) => logger.error(`Authenticator app policy: ${errorText(error)}`, { error }))
+  // Until the first admin exists, whoever has the setup code becomes it.
   if (
     process.env.NODE_ENV === 'production' &&
     !resolved.auth.setupCode &&
     (await cms.auth.hasUsers().catch(() => true)) === false
   )
     logger.warn(
-      'No admin exists yet and no setup code is set: whoever opens the admin first becomes the admin. Set EASY_CMS_SETUP_CODE, or create the admin with `easy-cms admin:create`.',
+      resolved.auth.setupCode === false
+        ? 'No admin exists yet and `auth.setupCode` is false: whoever opens the admin first becomes the admin.'
+        : `No admin exists yet. To create the first one, open the admin and enter this setup code: ${cms.auth.setupCode()} (or choose your own with EASY_CMS_SETUP_CODE, or run \`easy-cms admin:create\`).`,
     )
   return cms
 }
@@ -522,6 +531,8 @@ export class EasyCMS<C extends Config = Config> {
   readonly folders: MediaFolders
   /** Accounts connected to plugins' integrations (`integrations`, Settings → Integrations). */
   readonly integrations: Integrations
+  /** Calls to addresses typed in Integrations, kept off the private network (`integrationHosts`). */
+  readonly outgoing: Outgoing
   /** Email providers chosen in the admin, their webhooks and the suppression list (#404). */
   readonly emailProviders: EmailProviders
   /** Sign-in providers: the config's and those turned on in the admin. */
@@ -584,6 +595,7 @@ export class EasyCMS<C extends Config = Config> {
       (entry) => this.audit.record(entry),
     )
     this.audit = new AuditLog(this as unknown as EasyCMS, (fn) => this.afterCommit(fn))
+    this.outgoing = new Outgoing(config, logger)
     this.integrations = new Integrations(this as unknown as EasyCMS)
     this.emailProviders = new EmailProviders(this as unknown as EasyCMS)
     this.signIn = new SignInProviders(this as unknown as EasyCMS)
@@ -690,7 +702,9 @@ export class EasyCMS<C extends Config = Config> {
         )
       : undefined
     this.rateLimiter = config.rateLimit
-      ? new RateLimiter(db, config.secret, logger, config.rateLimit)
+      ? new RateLimiter(db, config.secret, logger, config.rateLimit, (task) =>
+          this.inBackground(task),
+        )
       : undefined
     this.searchIndex = config.search
       ? new SearchIndex(
@@ -1020,6 +1034,7 @@ export class EasyCMS<C extends Config = Config> {
     const config = this.collection(MEDIA)
     const guard = guardOf(options)
     await this.checkUpload(guard, data, folderOf(MEDIA, data))
+    const input = await this.uploadInput(guard, data)
     const { maxFileSize, mimeTypes, imageSizes } = this.config.upload
     if (file.data.byteLength > maxFileSize) {
       throw new PayloadTooLargeError(`File is larger than ${maxFileSize} bytes`)
@@ -1057,7 +1072,7 @@ export class EasyCMS<C extends Config = Config> {
       const doc = await this.createDocument(
         config,
         {
-          ...data,
+          ...input,
           ...(this.folders.enabled ? { private: isPrivate } : {}),
           filename,
           originalName: file.name.slice(0, 255),
@@ -1123,7 +1138,7 @@ export class EasyCMS<C extends Config = Config> {
       type,
       user: guard.user?.id ?? null,
       expires: Math.floor(Date.now() / 1000) + UPLOAD_TICKET_SECONDS,
-      data,
+      data: await this.uploadInput(guard, data),
     } satisfies UploadTicket)
     return { ticket, upload }
   }
@@ -1142,6 +1157,7 @@ export class EasyCMS<C extends Config = Config> {
       ])
     if (guard.enforce && String(guard.user?.id ?? null) !== String(t.user)) throw deny(guard.user)
     await this.checkUpload(guard, t.data, folderOf(MEDIA, t.data))
+    const input = await this.uploadInput(guard, t.data)
     // Finished already: the file belongs to that document now.
     if ((await this.db.count({ collection: MEDIA, where: { filename: { equals: t.key } } })) > 0)
       throw new ValidationError(MEDIA, [{ field: 'ticket', message: 'was used already' }])
@@ -1186,7 +1202,7 @@ export class EasyCMS<C extends Config = Config> {
       const doc = await this.createDocument(
         this.collection(MEDIA),
         {
-          ...t.data,
+          ...input,
           ...(this.folders.enabled ? { private: t.private } : {}),
           filename: t.key,
           originalName: t.name,
@@ -1204,6 +1220,52 @@ export class EasyCMS<C extends Config = Config> {
       for (const key of [t.key, ...stored]) await storage.delete(key).catch(() => {})
       throw error
     }
+  }
+
+  /**
+   * Refuses a caller who may not upload before their file is read into memory. An access function
+   * that looks at the document's data is left to `upload()`, which has it. @internal
+   */
+  async checkMayUpload(options: AccessOptions = {}): Promise<void> {
+    const guard = guardOf(options)
+    if (!guard.enforce) return
+    await this.checkGrant(guard, { collection: MEDIA }, 'create')
+    let looked = false
+    const look = () => {
+      looked = true
+      return undefined
+    }
+    const data = new Proxy({} as Data, {
+      get: look,
+      has: () => look() !== undefined,
+      ownKeys: () => {
+        look()
+        return []
+      },
+    })
+    const allowed = await Promise.resolve(
+      evaluateAccess(this.collection(MEDIA).access?.create, {
+        user: guard.user,
+        context: guard.context,
+        data,
+      }),
+    ).catch((error: unknown) => {
+      if (looked) return true
+      throw error
+    })
+    if (allowed !== true && !looked) throw deny(guard.user)
+  }
+
+  /**
+   * The caller's values for a new file, without the fields they may not set. The document itself is
+   * created with `overrideAccess`, for the fields the server fills.
+   */
+  private async uploadInput(guard: Guard, data: Data): Promise<Data> {
+    return filterInput(
+      this.collection(MEDIA).fields,
+      data,
+      await this.fieldChecker('create', guard, undefined, data),
+    )
   }
 
   /** Who may upload, and into which folder: `upload()` and direct uploads. */
@@ -1762,8 +1824,16 @@ export class EasyCMS<C extends Config = Config> {
     const user = options.user ?? null
     const enforce = options.overrideAccess === undefined ? user !== null : !options.overrideAccess
     const context = options.context ?? NO_CONTEXT
-    const input = await this.transitionInput(collection, transition, options.input)
     const cms = this as unknown as EasyCMS
+    const guard: Guard = { enforce, user, context }
+    if (enforce) {
+      // The transition's own `access` says who may make it, on documents they may read: another
+      // tenant's stays out of reach. An API key needs `update` too: it only narrows its user.
+      if (!keyAllows(user, { collection }, 'update'))
+        throw new ForbiddenError(`This API key may not update "${collection}"`)
+      await this.checkVisible(config, parsed, guard)
+    }
+    const input = await this.transitionInput(collection, transition, options.input)
     const write = async () => {
       const doc = (await this.findById(collection, parsed, {
         depth: 0,
@@ -1828,12 +1898,38 @@ export class EasyCMS<C extends Config = Config> {
     }
     const { updated, row } = this.db.transaction ? await this.transaction(write) : await write()
     if (transition.effect) await this.runEffect(row, new Date(), user)
-    return updated as Doc<C, S>
+    if (!enforce) return updated as Doc<C, S>
+    // The document as its caller reads it. In its new state it may be out of their sight.
+    const seen = await this.findById(collection, parsed, {
+      user,
+      context,
+      overrideAccess: false,
+      draft: true,
+    }).catch((error: unknown) => {
+      if (error instanceof ForbiddenError || error instanceof UnauthorizedError) return null
+      throw error
+    })
+    return (seen ?? { id: parsed, [field]: transition.to }) as Doc<C, S>
+  }
+
+  /** Throws `NotFoundError` for a document the caller may not read, as for one that isn't there. */
+  private async checkVisible(config: CollectionConfig, id: ID, guard: Guard): Promise<void> {
+    const where = await this.readWhere(config, guard, undefined)
+    const found = await this.db.count({
+      collection: config.slug,
+      where: this.whereFor(
+        config,
+        andWhere(draftWhere(config, readsDrafts(guard, true), where), { id: { equals: id } }),
+        {},
+      ) as Where,
+    })
+    if (found === 0) throw new NotFoundError(config.slug, id)
   }
 
   /**
    * The state history of a document of a collection with `stateMachine`, newest first (up to
-   * `limit`, default 100). Needs the access to read the document.
+   * `limit`, default 100). Needs the access to read the document; who made each transition and
+   * what they typed is for staff.
    */
   async transitionHistory<S extends Slug<C>>(
     collection: S,
@@ -1843,6 +1939,8 @@ export class EasyCMS<C extends Config = Config> {
     const config = this.collection(collection)
     if (!config.stateMachine) throw new QueryError(`"${collection}" has no stateMachine`)
     const { limit, ...access } = options
+    const guard = guardOf(access)
+    const people = !guard.enforce || (guard.user !== null && guard.user.member !== true)
     const doc = await this.findById(collection, id, { ...access, depth: 0, draft: true })
     if (!doc) throw new NotFoundError(collection, id)
     const found = await this.db.find({
@@ -1859,9 +1957,9 @@ export class EasyCMS<C extends Config = Config> {
       transition: String(row.transition),
       from: String(row.from),
       to: String(row.to),
-      user: (row.user as string | null) ?? null,
-      userName: (row.userName as string | null) ?? null,
-      input: typeof row.input === 'string' ? (JSON.parse(row.input) as Data) : null,
+      user: people ? ((row.user as string | null) ?? null) : null,
+      userName: people ? ((row.userName as string | null) ?? null) : null,
+      input: people && typeof row.input === 'string' ? (JSON.parse(row.input) as Data) : null,
       createdAt: String(row.createdAt),
     }))
   }
@@ -2128,7 +2226,14 @@ export class EasyCMS<C extends Config = Config> {
     const normalized =
       'global' in target ? target : { collection: target.collection, id: String(target.id) }
     const user = options.user ? String(options.user.id) : undefined
-    return signPreviewToken(this.config.secret, normalized, Date.now() + seconds * 1000, user)
+    const key = (options.user?.apiKey as { id: ID } | undefined)?.id
+    return signPreviewToken(
+      this.config.secret,
+      normalized,
+      Date.now() + seconds * 1000,
+      user,
+      key === undefined ? undefined : String(key),
+    )
   }
 
   /** What a preview token opens, or `null` when it is invalid or expired. */
@@ -2261,7 +2366,11 @@ export class EasyCMS<C extends Config = Config> {
     }
 
     const { input, password } = splitPassword(config, raw)
-    if (config.slug === USERS) await this.checkOwnCredentials(guard, existing, raw, password)
+    const own =
+      config.slug === USERS
+        ? await this.checkOwnCredentials(guard, existing, raw, password)
+        : undefined
+    if (password !== undefined) await this.auth.checkBreached(password)
     const filtered = await filterInput(
       config.fields,
       input,
@@ -2422,6 +2531,12 @@ export class EasyCMS<C extends Config = Config> {
     if (!live) await this.saveVersion(config, collectionParent(collection), parsed, doc, guard)
     // A new password signs the user out everywhere.
     if (password !== undefined) await this.auth.revokeSessions(parsed)
+    else if (config.slug === USERS && doc.active === false && existing.active !== false)
+      await this.auth.revokeSessions(parsed)
+    else if (config.slug === USERS) await this.auth.totp.roleChanged(existing, doc)
+    // Changed by its owner, or whoever sits at their session: the address it had hears of it.
+    if (own?.password) await this.auth.tellOwner(existing, 'password')
+    if (own?.email) await this.auth.tellOwner(existing, 'email')
     if (outbox) this.kickOutbox()
     else {
       await this.notify(config.hooks?.afterChange, 'afterChange', config.slug, {
@@ -2474,6 +2589,7 @@ export class EasyCMS<C extends Config = Config> {
         } else await this.roles.transfer(parsed, null)
         await this.auth.revokeSessions(parsed)
         await this.auth.sso.forget(parsed)
+        await this.auth.totp.forget(parsed)
       }
       // A folder's files and subfolders move up to its parent (as if it were no longer private).
       if (collection === MEDIA_FOLDERS) {
@@ -2778,29 +2894,33 @@ export class EasyCMS<C extends Config = Config> {
     existing: RawDocument,
     raw: Data,
     password: string | undefined,
-  ): Promise<void> {
+  ): Promise<{ password: boolean; email: boolean } | undefined> {
     const user = guard.user
     if (!guard.enforce || !user || user.apiKey || String(user.id) !== String(existing.id)) return
     const email = typeof raw.email === 'string' ? raw.email.trim().toLowerCase() : undefined
     const emailChanges = email !== undefined && email !== String(existing.email ?? '').toLowerCase()
     if (password === undefined && !emailChanges) return
-    const hash = typeof existing.passwordHash === 'string' ? existing.passwordHash : undefined
+    const changes = { password: password !== undefined, email: emailChanges }
     // Without a password (single sign-on only), the email stays; a first password may be set.
-    if (!hash) {
+    if (typeof existing.passwordHash !== 'string') {
       if (emailChanges)
         throw new ValidationError(USERS, [
           { field: 'email', message: "can't be changed on an account without a password" },
         ])
-      return
+      // A new way in: a session alone, which may be stolen, isn't enough.
+      requireRecent(user)
+      return changes
     }
-    const current = typeof raw.currentPassword === 'string' ? raw.currentPassword : ''
-    if (!current || !(await verifyPassword(current, hash)))
+    if (typeof raw.currentPassword !== 'string' || raw.currentPassword === '')
       throw new ValidationError(USERS, [
-        {
-          field: 'currentPassword',
-          message: current ? 'is not right' : 'is required to change your password or email',
-        },
+        { field: 'currentPassword', message: 'is required to change your password or email' },
       ])
+    await this.auth.checkOwner(
+      existing,
+      { password: raw.currentPassword, code: raw.currentCode },
+      { password: 'currentPassword', code: 'currentCode' },
+    )
+    return changes
   }
 
   /**
@@ -2927,19 +3047,36 @@ export class EasyCMS<C extends Config = Config> {
     this.background.add(tracked)
   }
 
-  /** Work goes on after the response: background tasks or emails being sent. */
+  /** What goes on after the response. A host that stops it midway may leave a write unfinished. */
+  private get inFlight(): readonly Promise<unknown>[] {
+    return [
+      ...this.background,
+      ...this.mailer.inFlight,
+      ...this.webhooks.inFlight,
+      ...(this.outbox?.inFlight ?? []),
+      ...(this.searchIndex?.inFlight ?? []),
+      ...this.jobs.inFlight,
+    ]
+  }
+
+  /** Work goes on after the response: background tasks, emails, webhooks, outbox entries, tasks. */
   get busy(): boolean {
-    return this.background.size > 0 || this.mailer.busy
+    return this.inFlight.length > 0
   }
 
   /**
-   * Waits for what goes on after a response (backups, emails being sent), e.g. before a
-   * serverless function returns. The API handlers do it with the host's `waitUntil`.
+   * Waits for what goes on after a response (backups, emails and webhooks being sent, the outbox,
+   * tasks), e.g. before a serverless function returns. The API handlers do it with the host's
+   * `waitUntil`.
    */
   async settle(): Promise<void> {
-    while (this.background.size > 0 || this.mailer.busy) {
-      await Promise.allSettled([...this.background])
-      await this.mailer.flush()
+    // Each is waited for once: on Workers, work stopped with its request never leaves the list.
+    const seen = new Set<Promise<unknown>>()
+    for (;;) {
+      const next = this.inFlight.filter((task) => !seen.has(task))
+      if (next.length === 0) return
+      for (const task of next) seen.add(task)
+      await Promise.allSettled(next)
     }
   }
 
@@ -4421,6 +4558,7 @@ export class EasyCMS<C extends Config = Config> {
 
     // A user without a password can't log in until they set one from an invitation link.
     const { input, password } = splitPassword(config, raw)
+    if (password !== undefined) await this.auth.checkBreached(password)
     const filtered = await filterInput(
       config.fields,
       input,
@@ -5528,7 +5666,7 @@ function deny(user: AuthUser | null) {
 /** Pulls `password` out of users input and checks it. */
 function splitPassword(config: CollectionConfig, raw: Data): { input: Data; password?: string } {
   if (config.slug !== USERS) return { input: raw }
-  const { currentPassword: _current, ...rest } = raw
+  const { currentPassword: _current, currentCode: _code, ...rest } = raw
   if (!Object.hasOwn(rest, 'password')) return { input: rest }
   const { password, ...input } = rest
   if (password === undefined || password === null || password === '') return { input }

@@ -15,6 +15,7 @@ export const DATABASE_BACKUPS = 'database-backups'
 export const JOB_RUNS = 'job-runs'
 export const ROLES = 'user-roles'
 export const USER_IDENTITIES = 'user-identities'
+export const USER_TOTP = 'user-totp'
 export const AUDIT_LOGS = 'audit-logs'
 export const OUTBOX = 'outbox'
 export const REALTIME_EVENTS = 'realtime-events'
@@ -44,6 +45,7 @@ export const INTERNAL_COLLECTIONS: ReadonlySet<string> = new Set([
   JOB_RUNS,
   ROLES,
   USER_IDENTITIES,
+  USER_TOTP,
   AUDIT_LOGS,
   OUTBOX,
   REALTIME_EVENTS,
@@ -441,6 +443,12 @@ export const internalCollections: readonly CollectionConfig[] = [
       { name: 'expiresAt', type: 'date', required: true, index: true },
       // How it started: `password`, a sign-in provider's id, or empty (before 1.43, other ways).
       { name: 'method', type: 'text', index: true },
+      // Written at most every few minutes: a session idle for `auth.idleTimeout` ends.
+      { name: 'lastUsedAt', type: 'date' },
+      // When its owner last proved who they are, after signing in (`POST <api>/auth/confirm`).
+      { name: 'confirmedAt', type: 'date' },
+      // The browser, for the owner's list of sessions.
+      { name: 'userAgent', type: 'text' },
     ],
   },
   {
@@ -705,6 +713,26 @@ export const userIdentitiesCollection: CollectionConfig = {
     { name: 'subject', type: 'text', required: true, index: true },
     { name: 'email', type: 'text' },
     { name: 'lastUsedAt', type: 'text' },
+  ],
+}
+
+/**
+ * Users' authenticator apps (#165), one row each: the secret encrypted, recovery codes hashed. A
+ * table of its own, so they are never in a user's versions, webhooks or answers.
+ */
+export const userTotpCollection: CollectionConfig = {
+  slug: USER_TOTP,
+  access: { read: nobody, create: nobody, update: nobody, delete: nobody },
+  fields: [
+    { name: 'user', type: 'relationship', to: USERS, required: true, unique: true },
+    { name: 'secret', type: 'text', required: true },
+    // The 30-second step of the last code used: it and earlier ones don't work again.
+    { name: 'lastStep', type: 'number' },
+    { name: 'recoverySalt', type: 'text' },
+    { name: 'recoveryCodes', type: 'json' },
+    { name: 'lastUsedAt', type: 'text' },
+    // Moves with every write, so two requests can't use one code.
+    { name: 'revision', type: 'number' },
   ],
 }
 

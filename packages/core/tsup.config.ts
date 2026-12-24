@@ -27,6 +27,7 @@ const swaps = new Map(
     ['node/files.ts', 'files.ts'],
     ['node/disk-storage.ts', 'disk-storage.ts'],
     ['node/remote-file.ts', 'remote-file.ts'],
+    ['node/outgoing.ts', 'outgoing.ts'],
   ].map(([from, to]) => [join(runtime, from as string), join(browser, to as string)]),
 )
 /** Packages that only work on a server, and what stands in for them. */

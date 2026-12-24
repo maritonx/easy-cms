@@ -111,6 +111,20 @@ function passwordToken(userId: string, purpose: 'invite' | 'reset') {
 /** The secret in playwright.config.ts. */
 const E2E_SECRET = '3f9c1e7a52b84d06a1c9e3f7b25d8c4e'
 
+/** The code an authenticator app shows for this key (RFC 6238); `step` 1 is the next one. */
+function appCode(key: string, step = 0) {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
+  const bits = [...key.replace(/\s/g, '')]
+    .map((c) => alphabet.indexOf(c).toString(2).padStart(5, '0'))
+    .join('')
+  const bytes = Buffer.from((bits.match(/.{8}/g) ?? []).map((b) => Number.parseInt(b, 2)))
+  const counter = Buffer.alloc(8)
+  counter.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30_000) + step))
+  const mac = createHmac('sha1', bytes).update(counter).digest()
+  const at = (mac[19] ?? 0) & 15
+  return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0')
+}
+
 async function shot(page: Page, name: string) {
   if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true })
 }
@@ -128,6 +142,7 @@ test('shows Thai by default and asks for the first admin (FR-ADM-02, FR-ADM-11)'
 
   await page.getByRole('button', { name: 'English' }).click()
   await expect(page.getByRole('heading', { name: 'Create the first admin' })).toBeVisible()
+  await page.getByLabel('Setup code').fill('e2e-setup-code')
   await page.getByLabel('Name').fill('Ada Admin')
   await page.getByLabel('Email').fill(ADMIN.email)
   await page.getByLabel('Password').fill(ADMIN.password)
@@ -2742,6 +2757,46 @@ test.describe('logged in as admin', () => {
     expect((await keys.json()).totalDocs).toBe(0)
   })
 
+  test('ends a session elsewhere from Account, after asking for the password (#170)', async ({
+    page,
+    playwright,
+    baseURL,
+  }) => {
+    const phone = await playwright.request.newContext({
+      baseURL: baseURL as string,
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 19_0 like Mac OS X) Version/19.0 Safari/604.1',
+      extraHTTPHeaders: { origin: baseURL as string },
+    })
+    expect((await phone.post('/api/cms/auth/login', { data: ADMIN })).status()).toBe(200)
+    // As if this browser signed in long ago: the server asks once.
+    let asked = false
+    await page.route('**/api/cms/auth/sessions/*', (route) => {
+      if (asked) return route.continue()
+      asked = true
+      return route.fulfill({
+        status: 403,
+        json: { errors: [{ message: 'Confirm', code: 'CONFIRM_REQUIRED' }] },
+      })
+    })
+    await openAccount(page)
+    const panel = page.getByRole('region', { name: 'Where you are signed in' })
+    await expect(panel).toContainText('This browser')
+    const row = panel.getByRole('listitem').filter({ hasText: 'Safari on iOS' })
+    await shot(page, 'account-sessions')
+    await row.getByRole('button', { name: 'Sign out' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Confirm it’s you' })
+    await dialog.getByLabel('Your password').fill('wrong-password')
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await shot(page, 'account-confirm')
+    await dialog.getByLabel('Your password').fill(ADMIN.password)
+    await dialog.getByRole('button', { name: 'Continue' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(row).toHaveCount(0)
+    expect((await (await phone.get('/api/cms/auth/me')).json()).user).toBeNull()
+    await phone.dispose()
+  })
+
   test('redirects old addresses, and renamed posts (redirects plugin)', async ({ page }) => {
     // Under Settings in the menu, edited in a drawer.
     await page.goto('/admin/')
@@ -3697,5 +3752,109 @@ test.describe('single sign-on', () => {
     await expect.poll(() => asked).toMatch(/account\(s\) will no longer sign in with a password/)
     // Not saved: still the config's.
     await expect(passwords).toContainText('From the code')
+  })
+})
+
+test.describe('authenticator app (#165)', () => {
+  test.beforeEach(({ page }) => english(page))
+  const signIn = async (page: Page, user: { email: string; password: string }) => {
+    await page.goto('/admin/login')
+    await page.getByLabel('Email').fill(user.email)
+    await page.getByLabel('Password').fill(user.password)
+    await page.getByRole('button', { name: 'Log in' }).click()
+  }
+  const key = async (page: Page) =>
+    (await page.locator('code').first().textContent())?.replace(/\s/g, '') ?? ''
+  // The password the editor chose in the test above.
+  const STAFF = { email: EDITOR.email, password: 'a-brand-new-password' }
+  let recovery: string[] = []
+
+  test('is turned on in Account, then asked for at login', async ({ page }) => {
+    await login(page, STAFF)
+    await openAccount(page)
+    const panel = page.getByRole('region', { name: 'Authenticator app' })
+    await expect(panel).toContainText('Off')
+    await panel.getByRole('button', { name: 'Set up' }).click()
+    await panel.getByLabel('Your password').fill(STAFF.password)
+    await panel.getByRole('button', { name: 'Continue' }).click()
+    await expect(panel.getByRole('img', { name: /QR code/ })).toBeVisible()
+    await shot(page, 'totp-account-setup')
+    const secret = await key(page)
+    await panel.getByLabel(/6-digit code/).fill(appCode(secret))
+    await panel.getByRole('button', { name: 'Turn on' }).click()
+    const codes = page.getByRole('region', { name: 'Save your recovery codes' })
+    await expect(codes.getByRole('listitem')).toHaveCount(10)
+    recovery = await codes.getByRole('listitem').allTextContents()
+    await codes.getByRole('button', { name: 'I saved them' }).click()
+    await expect(panel).toContainText('10 recovery codes left')
+    await shot(page, 'totp-account-on')
+
+    await logOut(page)
+    await signIn(page, STAFF)
+    await expect(page.getByRole('heading', { name: 'Enter your code' })).toBeVisible()
+    await expect(page.getByLabel('Code')).toBeFocused()
+    await shot(page, 'totp-login')
+    await page.getByLabel('Code').fill('000000')
+    await page.getByRole('button', { name: 'Log in' }).click()
+    await expect(page.getByRole('alert')).toContainText('That code is not right')
+    // The code that turned it on is used up; the next one is accepted early.
+    await page.getByLabel('Code').fill(appCode(secret, 1))
+    await page.getByRole('button', { name: 'Log in' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: GREETING })).toBeVisible()
+  })
+
+  test('takes a recovery code, and an admin resets it', async ({ page }) => {
+    await signIn(page, STAFF)
+    await page.getByRole('button', { name: /Use a recovery code/ }).click()
+    await page.getByLabel('Recovery code').fill(recovery[0] ?? '')
+    await page.getByRole('button', { name: 'Log in' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: GREETING })).toBeVisible()
+    await logOut(page)
+
+    await login(page, ADMIN)
+    const found = (await (
+      await page.request.get(`/api/cms/users?where[email][equals]=${STAFF.email}`)
+    ).json()) as { docs: { id: number }[] }
+    await page.goto(`/admin/collections/users/${found.docs[0]?.id}`)
+    const panel = page.getByRole('region', { name: 'Authenticator app' })
+    await expect(panel).toContainText('9 recovery codes left')
+    await shot(page, 'totp-user')
+    await panel.getByRole('button', { name: 'Reset' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Reset' }).click()
+    await expect(panel).toContainText('Off')
+    await logOut(page)
+    await login(page, STAFF)
+  })
+
+  test('a role can require it: set up at the next login', async ({ page }) => {
+    await login(page, ADMIN)
+    await fromMenu(page, 'Settings', standalone() ? 'Single sign-on' : 'Sign-in')
+    const rule = page.getByRole('group', { name: /Authenticator app/ })
+    await rule.getByRole('checkbox', { name: 'editor' }).check()
+    page.once('dialog', (dialog) => {
+      expect(dialog.message()).toContain('set up an app')
+      void dialog.accept()
+    })
+    await rule.getByRole('button', { name: 'Save' }).click()
+    await expect(rule).toContainText('Changed here')
+    await shot(page, 'totp-rule')
+    await logOut(page)
+
+    await signIn(page, STAFF)
+    await expect(page.getByRole('heading', { name: 'Set up an authenticator app' })).toBeVisible()
+    await shot(page, 'totp-login-setup')
+    await page.getByLabel(/6-digit code/).fill(appCode(await key(page)))
+    await page.getByRole('button', { name: 'Turn on' }).click()
+    await expect(page.getByRole('listitem')).toHaveCount(10)
+    await shot(page, 'totp-recovery-codes')
+    await page.getByRole('button', { name: 'I saved them' }).click()
+    await expect(page.getByRole('heading', { level: 1, name: GREETING })).toBeVisible()
+    await logOut(page)
+
+    // Back to as it was, for what runs after.
+    await login(page, ADMIN)
+    await fromMenu(page, 'Settings', standalone() ? 'Single sign-on' : 'Sign-in')
+    await rule.getByRole('button', { name: 'Use the code’s value' }).click()
+    await expect(rule).toContainText('From the code')
   })
 })

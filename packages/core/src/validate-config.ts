@@ -47,6 +47,7 @@ const RESERVED_SLUGS = new Set([
   'database-backups',
   'user-roles',
   'user-identities',
+  'user-totp',
   'audit-logs',
   'api-keys',
   'jobs',
@@ -718,8 +719,22 @@ function validateAuth(config: Config, add: Add) {
       )
   } else if (auth.password !== undefined && typeof auth.password !== 'boolean')
     add('auth.password', 'must be true, false or { breakGlass: [emails] }')
-  if (auth.setupCode !== undefined && typeof auth.setupCode !== 'string')
-    add('auth.setupCode', 'must be a string')
+  if (
+    auth.setupCode !== undefined &&
+    auth.setupCode !== false &&
+    typeof auth.setupCode !== 'string'
+  )
+    add('auth.setupCode', 'must be a string, or false')
+  const idle: unknown = auth.idleTimeout
+  if (idle !== undefined && idle !== false && !(typeof idle === 'number' && idle > 0))
+    add('auth.idleTimeout', 'must be a number of seconds above 0, or false')
+  const breached: unknown = auth.breachedPasswords
+  if (
+    breached !== undefined &&
+    typeof breached !== 'boolean' &&
+    !/^https?:\/\//.test(String((breached as { url?: unknown } | null)?.url ?? ''))
+  )
+    add('auth.breachedPasswords', 'must be true, false or { url }')
   const providers: unknown = auth.providers
   // Providers in the code, or sign-in integrations to turn on in the admin.
   const signsIn =
@@ -788,6 +803,7 @@ function validateAuth(config: Config, add: Add) {
     if (!signsIn) add('auth.providerSignUp', 'needs auth.providers or a sign-in plugin')
   }
   validateProviderRoles(config, signsIn, add)
+  validateTotp(config, add)
   if (auth.password !== undefined && auth.password !== true && !signsIn)
     add(
       'auth.password',
@@ -862,6 +878,31 @@ const LOCALIZABLE = new Set([
   'blocks',
   'array',
 ])
+
+/** `auth.totp`: roles that must use an authenticator app. */
+function validateTotp(config: Config, add: Add) {
+  const auth = config.auth ?? {}
+  const totp: unknown = auth.totp
+  if (totp === undefined) return
+  const at = 'auth.totp.requiredRoles'
+  if (typeof totp !== 'object' || totp === null || Array.isArray(totp)) {
+    add('auth.totp', 'must be an object', "e.g. { requiredRoles: ['admin'] }")
+    return
+  }
+  const roles = (totp as { requiredRoles?: unknown }).requiredRoles
+  if (roles === undefined) return
+  if (!Array.isArray(roles) || roles.some((r) => typeof r !== 'string' || r === '')) {
+    add(at, 'must be an array of roles', "e.g. ['admin']")
+    return
+  }
+  const members: unknown = auth.members?.roles
+  for (const role of roles as string[]) {
+    if (auth.rbac !== true && !(auth.roles ?? ['admin', 'editor']).includes(role))
+      add(at, `"${role}" must be one of auth.roles`)
+    else if (Array.isArray(members) && members.includes(role))
+      add(at, `"${role}" is a role of auth.members, who don't use an authenticator app`)
+  }
+}
 
 /** `auth.providerRoles`: roles from a provider's groups. */
 function validateProviderRoles(config: Config, signsIn: boolean, add: Add) {
@@ -2558,6 +2599,7 @@ export const RESERVED_PROVIDER_IDS: ReadonlySet<string> = new Set([
   'first-register',
   'identities',
   'test',
+  'totp',
 ])
 
 function validateCommands(config: Config, add: Add) {
@@ -2873,6 +2915,16 @@ function validateAdapterVersions(config: Config, add: Add) {
 
 /** Plugins' integrations (#311): ids, categories, and what connecting needs. */
 function validateIntegrations(config: Config, add: Add) {
+  const hosts: unknown = config.integrationHosts
+  if (hosts !== undefined && !Array.isArray(hosts))
+    add('integrationHosts', 'must be an array of host names', "e.g. ['localhost']")
+  else
+    for (const [i, host] of ((hosts as unknown[] | undefined) ?? []).entries())
+      if (typeof host !== 'string' || !(HOST_PATTERN.test(host) || /^[\da-f:.]+$/i.test(host)))
+        add(
+          `integrationHosts[${i}]`,
+          `must be a host name or IP address like "localhost" or "*.corp.example", without a port (got ${JSON.stringify(host)})`,
+        )
   const list: unknown = config.integrations
   if (list === undefined) return
   if (!Array.isArray(list)) {

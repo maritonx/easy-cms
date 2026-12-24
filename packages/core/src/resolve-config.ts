@@ -22,6 +22,7 @@ import {
   stateTransitionsCollection,
   taskQueueCollection,
   userIdentitiesCollection,
+  userTotpCollection,
   versionsCollection,
   webhookDeliveriesCollection,
   withCreatedBy,
@@ -48,6 +49,7 @@ export const DEFAULT_ADMIN_PATH = '/admin'
 export const DEFAULT_API_PATH = '/api/cms'
 export const DEFAULT_MAX_FILE_SIZE = 10 * 1024 * 1024
 export const DEFAULT_TOKEN_EXPIRATION = 7 * 24 * 60 * 60
+const DEFAULT_IDLE_TIMEOUT = 24 * 60 * 60
 
 const resolved = new WeakSet<object>()
 
@@ -162,6 +164,10 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       providers: config.auth?.providers ?? [],
       providerSignUp: config.auth?.providerSignUp ?? { domains: [] },
       providerRoles: config.auth?.providerRoles ?? {},
+      totp: {
+        requiredRoles: [...(config.auth?.totp?.requiredRoles ?? [])],
+        ...(config.auth?.totp?.rolesOf ? { rolesOf: config.auth.totp.rolesOf } : {}),
+      },
       locked: config.auth?.locked === true,
       password:
         typeof config.auth?.password === 'object'
@@ -169,6 +175,8 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
           : config.auth?.password !== false,
       setupCode: config.auth?.setupCode ?? process.env.EASY_CMS_SETUP_CODE ?? '',
       tokenExpiration: config.auth?.tokenExpiration ?? DEFAULT_TOKEN_EXPIRATION,
+      idleTimeout: config.auth?.idleTimeout ?? DEFAULT_IDLE_TIMEOUT,
+      breachedPasswords: config.auth?.breachedPasswords ?? false,
       maxLoginAttempts: config.auth?.maxLoginAttempts ?? 5,
       lockWindow: config.auth?.lockWindow ?? 15 * 60,
       trustedOrigins: config.auth?.trustedOrigins ?? [],
@@ -207,6 +215,7 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
       ...(config.rateLimit ? [rateLimitsCollection] : []),
       databaseBackupsCollection,
       adminSettingsCollection,
+      userTotpCollection,
       bulkOperationsCollection,
       savedViewsCollection,
       ...(resolvedIntegrations(config).length > 0 ? [connectionsCollection] : []),
@@ -246,9 +255,10 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
 
 /**
  * A container's fields as the admin shows them: `ui` and `join` fields included (see
- * `withoutUiFields`).
+ * `withoutUiFields`). `Symbol.for`: a server can have several copies of core (Next.js bundles one for
+ * pages and one for route handlers), and one reads the config another resolved.
  */
-export const ADMIN_FIELDS = Symbol('easy-cms.adminFields')
+export const ADMIN_FIELDS = Symbol.for('easy-cms.adminFields')
 
 type WithAdminFields = { [ADMIN_FIELDS]?: readonly Field[] }
 
