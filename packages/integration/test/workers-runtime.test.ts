@@ -71,10 +71,23 @@ describe.skipIf(DIALECT !== 'sqlite')('writes on Cloudflare Workers', () => {
     await cms.destroy()
     database = await serveHrana(file, (statements) => delay(statements))
     mf = new Miniflare({
-      modules: [{ type: 'ESModule', path: 'worker.mjs', contents: await bundle() }],
-      compatibilityDate: '2026-01-01',
-      compatibilityFlags: ['nodejs_compat'],
-      bindings: { DATABASE_URL: database.url, NODE_ENV: 'production' },
+      workers: [
+        {
+          config: {
+            name: 'cms',
+            compatibilityDate: '2026-01-01',
+            compatibilityFlags: ['nodejs_compat'],
+            env: {
+              DATABASE_URL: { type: 'text', value: database.url },
+              NODE_ENV: { type: 'text', value: 'production' },
+            },
+            manifest: {
+              mainModule: 'worker.mjs',
+              modules: { 'worker.mjs': { type: 'esm', contents: await bundle() } },
+            },
+          },
+        },
+      ],
     })
     expect((await mf.dispatchFetch('http://cms.test/healthz')).status).toBe(200)
   })

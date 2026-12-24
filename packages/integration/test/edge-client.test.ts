@@ -102,16 +102,25 @@ describe('@easy-cms/core/client on edge runtimes (#336)', () => {
 
   it('does the same in a Cloudflare Worker (workerd)', async () => {
     const mf = new Miniflare({
-      modules: [
+      workers: [
         {
-          type: 'ESModule',
-          path: 'worker.mjs',
-          contents: `import { createClient } from './client.mjs'\n${vars}
+          config: {
+            name: 'client',
+            compatibilityDate: '2026-01-01',
+            manifest: {
+              mainModule: 'worker.mjs',
+              modules: {
+                'worker.mjs': {
+                  type: 'esm',
+                  contents: `import { createClient } from './client.mjs'\n${vars}
             export default { async fetch() { return Response.json(await (async () => {${script}})()) } }`,
+                },
+                'client.mjs': { type: 'esm', contents: clientCode },
+              },
+            },
+          },
         },
-        { type: 'ESModule', path: 'client.mjs', contents: clientCode },
       ],
-      compatibilityDate: '2026-01-01',
     })
     try {
       const res = await mf.dispatchFetch('http://worker/')
