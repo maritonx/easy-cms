@@ -565,7 +565,7 @@ export class Integrations {
     if (!row.secret) return { ...plain }
     const { values, old } = decryptValues(this.secrets, String(row.secret))
     // Encrypted with an older secret: again with the current one.
-    if (old) void this.reseal(row, values)
+    if (old) this.cms.inBackground(this.reseal(row, values))
     return { ...plain, ...values }
   }
   private async reseal(row: Data, secrets: Record<string, string>) {

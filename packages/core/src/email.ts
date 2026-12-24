@@ -324,9 +324,9 @@ export class Mailer {
     this.track(this.deliver(message, body, id))
   }
 
-  /** Emails are being sent right now. */
-  get busy(): boolean {
-    return this.pending.size > 0
+  /** What is going on now, for `EasyCMS.settle`. */
+  get inFlight(): readonly Promise<unknown>[] {
+    return [...this.pending]
   }
 
   /** Waits for emails being sent, e.g. before a serverless function returns. */

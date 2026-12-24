@@ -285,8 +285,8 @@ export async function startBulk(
     detail: { total, operation: String(row.id) },
   })
   await pruneFinished(cms, String(options.user.id))
-  // Where the process keeps running, the whole operation goes on now.
-  if (total > 0) void runBulk(cms, row.id).catch(() => {})
+  // Goes on now, for as long as the host lets it; scheduled jobs do what is left.
+  if (total > 0) cms.inBackground(runBulk(cms, row.id))
   return toOperation(row)
 }
 
