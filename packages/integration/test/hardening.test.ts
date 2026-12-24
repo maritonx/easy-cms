@@ -170,6 +170,26 @@ describe('sign-in limits', () => {
     expect(results.filter((r) => r === 'UnauthorizedError').length).toBeLessThanOrEqual(2)
   })
 
+  it('counts only the attempts whose password was checked', async () => {
+    await user('ann@x.test')
+    const burst = (password?: string) =>
+      Promise.all(Array.from({ length: 8 }, () => attempt('ann@x.test', '203.0.113.1', password)))
+    const counted = () =>
+      cms.db.count({
+        collection: 'login-attempts',
+        where: { key: { equals: 'ann@x.test|203.0.113.1' } },
+      })
+    // More at once than the limit: refused, but the next one with the right password gets in.
+    expect(await burst(PASSWORD)).toContain('TooManyRequestsError')
+    expect(await counted()).toBe(0)
+    expect(await attempt('ann@x.test', '203.0.113.1', PASSWORD)).toBe('in')
+    // Wrong passwords that were checked stay counted.
+    const wrong = (await burst()).filter((r) => r === 'UnauthorizedError').length
+    expect(await counted()).toBe(wrong)
+    for (let i = wrong; i < 2; i++) await attempt('ann@x.test', '203.0.113.1')
+    expect(await attempt('ann@x.test', '203.0.113.1', PASSWORD)).toBe('TooManyRequestsError')
+  })
+
   it('counts an IPv6 network as one client', async () => {
     await user('ann@x.test')
     await attempt('ann@x.test', '2001:db8:1:2::1')
