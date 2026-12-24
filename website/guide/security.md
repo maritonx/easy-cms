@@ -129,6 +129,40 @@ not the Local API or pages your app renders on the server.
 
 Logins, sign-ups and form submissions keep their own, lower limits.
 
+## Checking the proxy
+
+`trustProxy` means "the last address in `X-Forwarded-For` is the visitor's". That is right behind
+exactly one proxy that adds to the header. Easy CMS can't tell when the proxies in front of it
+change, so check after you set it, and again after each change to a CDN, load balancer or ingress.
+
+**1. Sign in with a wrong password and a made-up address**, through the site's public URL. Use an
+email nobody has:
+
+```sh
+curl -i https://example.com/api/cms/auth/login \
+  -H 'Content-Type: application/json' \
+  -H 'X-Forwarded-For: 192.0.2.1' \
+  -d '{"email":"proxy-check@example.com","password":"wrong"}'
+```
+
+It answers `401`. Then find the address recorded for `login.failed`: in
+**Settings → Audit log**, or in the server's log when the [audit log](./audit-log) is off.
+
+| Recorded address | What it means |
+|---|---|
+| Your own public address | The setting matches. |
+| A CDN's or proxy's address | With `trustProxy` on, there is one more proxy than it expects; with it off, there is a proxy it doesn't know about. Many visitors share one limit. |
+| `192.0.2.1`, the made-up one | Nothing in front of the app adds to the header, so anyone can choose their address and get around the limits. Turn `trustProxy` off, or put the proxy back. |
+| None | The app doesn't know the address. Behind your own proxy, turn `trustProxy` on. |
+
+**2. Try to go around the proxies.** From outside your network, open the app's own address and
+port, and those of any proxy behind the CDN. They should refuse the connection: a setting that is
+right for the whole chain can be wrong for a request that skips part of it.
+
+With two or more proxies, have the one nearest the app work out the visitor's address and send it
+as the last one in `X-Forwarded-For`. In Next.js and
+[other frameworks](./other-frameworks), `getClientIp` can read it from your CDN's header instead.
+
 ## Rotating the secret
 
 Replace `EASY_CMS_SECRET` when it may have leaked, or on a schedule, without logging everyone out.
@@ -178,7 +212,8 @@ theirs again.
   `X-Forwarded-For` counts. The CSRF origin check then also uses `X-Forwarded-Host`; without
   trust-proxy, a proxy that changes the `Host` makes admin writes fail with `403`. Vercel and
   Netlify are recognized automatically and need nothing. Without an IP, failed logins count
-  per email, and the server log says so.
+  per email, and the server log says so. [Check it](#checking-the-proxy), and again after each
+  change to a CDN, load balancer or ingress.
 - [ ] The connections to the [database](./databases#connections) and the [email](./email) server are
   encrypted, and [`integrationHosts`](./integrations#private-addresses) lists the private hosts
   Integrations may call.
