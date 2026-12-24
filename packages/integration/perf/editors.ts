@@ -1,6 +1,6 @@
 // Editors at work, against a running server: `node perf/editors.ts <results.json>`, with
 // BASE_URL (default http://127.0.0.1:4000), PERF_PASSWORD, PERF_USERS (200), PERF_SECONDS (300)
-// and PERF_DOCS. Each editor signs in, then sends a request, waits 1 to 3 seconds, and again:
+// and PERF_DOCS. The editors sign in, then each sends a request, waits 1 to 3 seconds, and again:
 // 90% reads, 10% saves. Latencies are per kind of request, after a 30-second warm-up.
 //
 // Lists by page number are what a site and the admin send. The site (no sign-in) pages up to
@@ -128,14 +128,18 @@ const times = new Map<string, number[]>(KINDS.map((k) => [k.name, []]))
 const errors = new Map<string, number>(KINDS.map((k) => [k.name, 0]))
 /** What failed, by kind and message. */
 const failures = new Map<string, number>()
+// Before the clock starts, one after another: they share an account, and more sign-ins at once than
+// `auth.maxLoginAttempts` are refused.
+const sessions: Session[] = []
+for (let i = 0; i < USERS; i++) sessions.push(await signIn())
+
 const started = performance.now()
 const measureFrom = started + WARMUP * 1000
 const until = measureFrom + SECONDS * 1000
 
-async function editor(index: number) {
-  // Spread the sign-ins over the first seconds, as people arrive.
+async function editor(session: Session, index: number) {
+  // Spread over the first seconds, as people arrive.
   await new Promise((r) => setTimeout(r, (index / USERS) * 5000))
-  const session = await signIn()
   while (performance.now() < until) {
     const kind = pick()
     const t = performance.now()
@@ -164,7 +168,7 @@ async function editor(index: number) {
 console.log(
   `${USERS} editors for ${SECONDS}s after ${WARMUP}s warm-up, ${DOCS.toLocaleString()} posts`,
 )
-await Promise.all(Array.from({ length: USERS }, (_, i) => editor(i)))
+await Promise.all(sessions.map(editor))
 
 const quantile = (sorted: number[], p: number) =>
   Number((sorted[Math.floor(p * (sorted.length - 1))] ?? 0).toFixed(1))

@@ -1252,7 +1252,8 @@ export class Auth {
    * Counts a login before its password is checked, so many at once can't pass the limit together.
    * Besides the limit per email and network there are totals: one network trying many emails is
    * refused, and an email tried from many networks gets one attempt from each, so its owner still
-   * gets in with the right password. Returns how to forget the attempt when the password was right.
+   * gets in with the right password. An attempt refused here isn't kept: its password was never
+   * checked. Returns how to forget the attempt when the password was right.
    */
   private async countLogin(
     email: string,
@@ -1270,10 +1271,16 @@ export class Auth {
     await check(0)
     const ids: ID[] = []
     for (const k of [key, network, account]) if (k !== null) ids.push(await this.recordFailure(k))
-    await check(1)
-    return async () => {
+    const forget = async () => {
       for (const id of ids) await this.db.delete({ collection: LOGIN_ATTEMPTS, id })
     }
+    try {
+      await check(1)
+    } catch (error) {
+      await forget()
+      throw error
+    }
+    return forget
   }
 
   private attempts(key: string): Promise<number> {
