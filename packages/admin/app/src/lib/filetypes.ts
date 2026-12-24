@@ -13,16 +13,7 @@ import type { Component } from 'vue'
 
 /** What a file is, for its icon, color and preview. */
 export type FileKind =
-  | 'image'
-  | 'pdf'
-  | 'word'
-  | 'sheet'
-  | 'slides'
-  | 'archive'
-  | 'audio'
-  | 'video'
-  | 'text'
-  | 'file'
+  'image' | 'pdf' | 'word' | 'sheet' | 'slides' | 'archive' | 'audio' | 'video' | 'text' | 'file'
 
 const BY_TYPE: Record<string, FileKind> = {
   'application/pdf': 'pdf',

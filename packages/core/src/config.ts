@@ -389,14 +389,7 @@ export type ActionPlace = 'document' | 'row' | 'bulk'
 
 /** The field types an action's form (`fields`) may have. */
 export type ActionFieldType =
-  | 'text'
-  | 'textarea'
-  | 'number'
-  | 'select'
-  | 'boolean'
-  | 'date'
-  | 'email'
-  | 'relationship'
+  'text' | 'textarea' | 'number' | 'select' | 'boolean' | 'date' | 'email' | 'relationship'
 
 /** What an action's `run`, `when` and `access` get. */
 export interface ActionArgs {
@@ -734,12 +727,7 @@ export interface DashboardWidget {
  * `scheduled`, `system` (admins only).
  */
 export type DashboardPanelName =
-  | 'attention'
-  | 'collections'
-  | 'drafts'
-  | 'recent'
-  | 'scheduled'
-  | 'system'
+  'attention' | 'collections' | 'drafts' | 'recent' | 'scheduled' | 'system'
 
 /** A built-in panel for some roles only, e.g. `{ panel: 'recent', roles: ['editor'] }`. */
 export interface DashboardPanel {
@@ -788,11 +776,7 @@ export interface DashboardList extends DashboardQuery {
  * built-in panels; name any built-in panel and the list is the whole page, in its order.
  */
 export type DashboardItem =
-  | DashboardPanelName
-  | DashboardPanel
-  | DashboardStat
-  | DashboardList
-  | DashboardWidget
+  DashboardPanelName | DashboardPanel | DashboardStat | DashboardList | DashboardWidget
 
 export interface AdminConfig {
   /**

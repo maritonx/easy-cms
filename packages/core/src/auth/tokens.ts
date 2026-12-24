@@ -64,8 +64,7 @@ export { safeEqual }
 
 /** What a preview token opens: one document of a collection, or one global. */
 export type PreviewTarget =
-  | { readonly collection: string; readonly id: string }
-  | { readonly global: string }
+  { readonly collection: string; readonly id: string } | { readonly global: string }
 
 /**
  * Short-lived token that lets a page read one unpublished document (live preview on another

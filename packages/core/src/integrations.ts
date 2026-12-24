@@ -16,14 +16,7 @@ import { aesGcmDecrypt, aesGcmEncrypt, hash, hkdf, randomBytes } from './runtime
 // admins connect accounts to them on the Integrations page. Secrets are encrypted at rest.
 
 export type IntegrationCategory =
-  | 'social'
-  | 'ai'
-  | 'notifications'
-  | 'automation'
-  | 'backups'
-  | 'email'
-  | 'analytics'
-  | 'sign-in'
+  'social' | 'ai' | 'notifications' | 'automation' | 'backups' | 'email' | 'analytics' | 'sign-in'
 
 /**
  * A provider's logo: SVG paths, e.g. from simple-icons. Without `fill`, a path takes `color` (the

@@ -135,14 +135,7 @@ export interface AdminWorkflows {
 /** What Settings → Jobs shows (`GET <api>/admin/jobs`). */
 /** Work Easy CMS itself does with every run of the jobs, when it is set up. */
 export type BuiltInJob =
-  | 'scheduled'
-  | 'webhooks'
-  | 'emails'
-  | 'outbox'
-  | 'tasks'
-  | 'workflows'
-  | 'backups'
-  | 'audit'
+  'scheduled' | 'webhooks' | 'emails' | 'outbox' | 'tasks' | 'workflows' | 'backups' | 'audit'
 
 export interface AdminJobs {
   jobs: AdminJob[]

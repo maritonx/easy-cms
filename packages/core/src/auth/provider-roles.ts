@@ -24,8 +24,7 @@ export interface ProviderRoleRule {
 export type NoRoleReason = 'no-group' | 'groups-missing' | 'groups-overage'
 
 export type RoleDecision =
-  | { readonly role: string; readonly group: string | null }
-  | { readonly refused: NoRoleReason }
+  { readonly role: string; readonly group: string | null } | { readonly refused: NoRoleReason }
 
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 
