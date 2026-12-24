@@ -54,9 +54,7 @@ export interface AdminDashboard {
 
 /** A widget's numbers or documents (`GET <api>/admin/ui/dashboard`), or why there are none. */
 export type AdminWidgetData =
-  | { value: number | null }
-  | { docs: Record<string, unknown>[]; total: number }
-  | { error: string }
+  { value: number | null } | { docs: Record<string, unknown>[]; total: number } | { error: string }
 
 const isPanel = (item: DashboardItem): item is DashboardPanelName | { panel: DashboardPanelName } =>
   typeof item === 'string' || 'panel' in item

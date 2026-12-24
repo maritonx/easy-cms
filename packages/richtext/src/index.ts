@@ -12,8 +12,7 @@ export interface RichTextNode {
 
 /** What rich text fields hold: `@easy-cms/core`'s `RichTextDocument` fits. */
 export type RichTextInput =
-  | RichTextNode
-  | { readonly type: string; readonly content?: readonly unknown[] }
+  RichTextNode | { readonly type: string; readonly content?: readonly unknown[] }
 
 /**
  * A block between paragraphs (#328): `{ type: 'block', attrs: { blockType, id, fields } }` in the

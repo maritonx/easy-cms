@@ -14,10 +14,7 @@ type Where = Record<string, unknown>
  * action) the collection, with the list's filter.
  */
 export type ActionTarget =
-  | { id: Id }
-  | { ids: Id[] }
-  | { where: Where; count: number }
-  | { list: Where }
+  { id: Id } | { ids: Id[] } | { where: Where; count: number } | { list: Where }
 
 /** A document's action or a list action: what the dialog and the buttons need of either. */
 export type AnyAction = AdminAction | AdminListAction
