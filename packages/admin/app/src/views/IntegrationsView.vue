@@ -29,14 +29,7 @@ import { notify } from '../lib/toast'
  */
 
 type Category =
-  | 'social'
-  | 'ai'
-  | 'notifications'
-  | 'automation'
-  | 'backups'
-  | 'email'
-  | 'analytics'
-  | 'sign-in'
+  'social' | 'ai' | 'notifications' | 'automation' | 'backups' | 'email' | 'analytics' | 'sign-in'
 interface Field {
   name: string
   label?: Label

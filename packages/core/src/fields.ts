@@ -24,8 +24,7 @@ export type FieldValidate<TValue> = (
  * with `ecms-`. `props` (plain JSON) reach the element as its `options` property.
  */
 export type AdminComponent =
-  | string
-  | { readonly tag: string; readonly props?: Readonly<Record<string, unknown>> }
+  string | { readonly tag: string; readonly props?: Readonly<Record<string, unknown>> }
 
 /** How the admin shows a field, with components from admin modules. */
 export interface FieldAdmin {
