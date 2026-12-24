@@ -43,6 +43,8 @@ export class RateLimiter {
     private readonly secret: string,
     private readonly logger: Logger,
     settings: RateLimitConfig,
+    /** Keeps a serverless host going for work that outlives its request. */
+    private readonly inBackground: (task: Promise<unknown>) => void,
   ) {
     this.settings = { ...DEFAULTS, ...settings }
   }
@@ -63,7 +65,7 @@ export class RateLimiter {
       count = { total: 0, pending: 0, ends: (bucket + 1) * windowMs }
       this.counts.set(key, count)
     }
-    if (now - this.lastSync >= SYNC_MS && !this.syncing) void this.sync(now)
+    if (now - this.lastSync >= SYNC_MS && !this.syncing) this.inBackground(this.sync(now))
     if (count.total + count.pending >= limit)
       return Math.max(1, Math.ceil((count.ends - now) / 1000))
     count.pending++

@@ -266,7 +266,7 @@ async function sendCopy(
   try {
     const destination = await destinationFor(cms, place)
     const stored = await destination.put(filename, data)
-    void cms.integrations.markUsed(place.slice(0, at), place.slice(at + 1)).catch(() => {})
+    cms.inBackground(cms.integrations.markUsed(place.slice(0, at), place.slice(at + 1)))
     return {
       state: 'done',
       at: new Date().toISOString(),

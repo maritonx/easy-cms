@@ -302,6 +302,11 @@ export class TaskQueue {
       })
   }
 
+  /** What is going on now, for `EasyCMS.settle`. */
+  get inFlight(): readonly Promise<unknown>[] {
+    return this.draining ? [this.draining] : []
+  }
+
   /** Waits for what `kick` started (tests, and before a serverless function returns). */
   async idle(): Promise<void> {
     while (this.draining) await this.draining

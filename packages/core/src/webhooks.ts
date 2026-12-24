@@ -159,6 +159,11 @@ export class Webhooks {
     }
   }
 
+  /** What is going on now, for `EasyCMS.settle`. */
+  get inFlight(): readonly Promise<unknown>[] {
+    return [...this.pending]
+  }
+
   /** Waits for deliveries in progress, e.g. before a serverless function returns. */
   async flush(): Promise<void> {
     while (this.pending.size > 0) await Promise.allSettled([...this.pending])

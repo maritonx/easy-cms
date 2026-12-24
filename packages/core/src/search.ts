@@ -375,6 +375,11 @@ export class SearchIndex {
     this.pending.add(run)
   }
 
+  /** What is going on now, for `EasyCMS.settle`. */
+  get inFlight(): readonly Promise<unknown>[] {
+    return [...this.pending]
+  }
+
   /** Waits for indexing started so far. */
   async flush(): Promise<void> {
     await this.building

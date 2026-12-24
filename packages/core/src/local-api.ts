@@ -702,7 +702,9 @@ export class EasyCMS<C extends Config = Config> {
         )
       : undefined
     this.rateLimiter = config.rateLimit
-      ? new RateLimiter(db, config.secret, logger, config.rateLimit)
+      ? new RateLimiter(db, config.secret, logger, config.rateLimit, (task) =>
+          this.inBackground(task),
+        )
       : undefined
     this.searchIndex = config.search
       ? new SearchIndex(
@@ -3045,19 +3047,36 @@ export class EasyCMS<C extends Config = Config> {
     this.background.add(tracked)
   }
 
-  /** Work goes on after the response: background tasks or emails being sent. */
+  /** What goes on after the response. A host that stops it midway may leave a write unfinished. */
+  private get inFlight(): readonly Promise<unknown>[] {
+    return [
+      ...this.background,
+      ...this.mailer.inFlight,
+      ...this.webhooks.inFlight,
+      ...(this.outbox?.inFlight ?? []),
+      ...(this.searchIndex?.inFlight ?? []),
+      ...this.jobs.inFlight,
+    ]
+  }
+
+  /** Work goes on after the response: background tasks, emails, webhooks, outbox entries, tasks. */
   get busy(): boolean {
-    return this.background.size > 0 || this.mailer.busy
+    return this.inFlight.length > 0
   }
 
   /**
-   * Waits for what goes on after a response (backups, emails being sent), e.g. before a
-   * serverless function returns. The API handlers do it with the host's `waitUntil`.
+   * Waits for what goes on after a response (backups, emails and webhooks being sent, the outbox,
+   * tasks), e.g. before a serverless function returns. The API handlers do it with the host's
+   * `waitUntil`.
    */
   async settle(): Promise<void> {
-    while (this.background.size > 0 || this.mailer.busy) {
-      await Promise.allSettled([...this.background])
-      await this.mailer.flush()
+    // Each is waited for once: on Workers, work stopped with its request never leaves the list.
+    const seen = new Set<Promise<unknown>>()
+    for (;;) {
+      const next = this.inFlight.filter((task) => !seen.has(task))
+      if (next.length === 0) return
+      for (const task of next) seen.add(task)
+      await Promise.allSettled(next)
     }
   }
 

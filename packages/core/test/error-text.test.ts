@@ -62,7 +62,7 @@ describe('RateLimiter', () => {
       find: () => Promise.reject(failure),
       create: () => Promise.reject(failure),
     } as unknown as Database
-    const limiter = new RateLimiter(db, 'secret', logger, { anonymous: 10 })
+    const limiter = new RateLimiter(db, 'secret', logger, { anonymous: 10 }, () => {})
     limiter.hit(null, '203.0.113.9')
     await limiter.sync()
     expect(warnings).toEqual([
