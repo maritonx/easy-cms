@@ -49,7 +49,13 @@ const encode = (v: unknown): Value => {
 
 const sqlOf = (stream: Stream, stmt: Stmt) => stmt.sql ?? stream.sqls.get(stmt.sql_id ?? -1) ?? ''
 
-function run(stream: Stream, stmt: Stmt) {
+/**
+ * How long a stream may be idle, in ms: Turso and sqld end an abandoned transaction after about
+ * 5 seconds, which rolls it back and frees its lock.
+ */
+const IDLE = 5000
+
+function runNow(stream: Stream, stmt: Stmt) {
   const statement = stream.db.prepare(sqlOf(stream, stmt))
   statement.setReadBigInts(true)
   const args = (stmt.args ?? []).map(decode)
@@ -70,7 +76,24 @@ function run(stream: Stream, stmt: Stmt) {
   }
 }
 
-function batch(stream: Stream, steps: { condition?: Condition | null; stmt: Stmt }[]) {
+/**
+ * Runs a statement once another stream's transaction is over, as the servers do. SQLite's own
+ * wait (`busy_timeout`) would stop this process, and with it the timer that ends that stream.
+ */
+async function run(stream: Stream, stmt: Stmt) {
+  const until = Date.now() + 2 * IDLE
+  for (;;) {
+    try {
+      return runNow(stream, stmt)
+    } catch (error) {
+      const busy = /database is locked/.test((error as Error).message)
+      if (!busy || stream.db.isTransaction || Date.now() > until) throw error
+      await new Promise((resolve) => setTimeout(resolve, 50))
+    }
+  }
+}
+
+async function batch(stream: Stream, steps: { condition?: Condition | null; stmt: Stmt }[]) {
   const results: unknown[] = []
   const errors: unknown[] = []
   const holds = (c: Condition | null | undefined): boolean => {
@@ -87,19 +110,13 @@ function batch(stream: Stream, steps: { condition?: Condition | null; stmt: Stmt
     errors[i] = null
     if (!holds(step.condition)) continue
     try {
-      results[i] = run(stream, step.stmt)
+      results[i] = await run(stream, step.stmt)
     } catch (error) {
       errors[i] = { message: (error as Error).message, code: 'SQLITE_ERROR' }
     }
   }
   return { step_results: results, step_errors: errors }
 }
-
-/**
- * How long a stream may be idle, in ms: Turso and sqld end an abandoned transaction after about
- * 5 seconds, which rolls it back and frees its lock.
- */
-const IDLE = 5000
 
 /** Serves a SQLite file; `delay` is how long (ms) a request with these statements takes. */
 export async function serveHrana(file: string, delay: (statements: string[]) => number) {
@@ -108,13 +125,13 @@ export async function serveHrana(file: string, delay: (statements: string[]) => 
   let batons = 0
   const open = (): Stream => {
     const db = new DatabaseSync(file)
-    db.exec('PRAGMA busy_timeout = 5000')
     all.add(db)
     return { db, sqls: new Map() }
   }
-  const answer = (stream: Stream, r: StreamRequest): Record<string, unknown> => {
-    if (r.type === 'execute' && r.stmt) return { type: r.type, result: run(stream, r.stmt) }
-    if (r.type === 'batch' && r.batch) return { type: r.type, result: batch(stream, r.batch.steps) }
+  const answer = async (stream: Stream, r: StreamRequest): Promise<Record<string, unknown>> => {
+    if (r.type === 'execute' && r.stmt) return { type: r.type, result: await run(stream, r.stmt) }
+    if (r.type === 'batch' && r.batch)
+      return { type: r.type, result: await batch(stream, r.batch.steps) }
     if (r.type === 'sequence') stream.db.exec(sqlOf(stream, r))
     if (r.type === 'get_autocommit')
       return { type: r.type, is_autocommit: !stream.db.isTransaction }
@@ -138,13 +155,15 @@ export async function serveHrana(file: string, delay: (statements: string[]) => 
       ),
     )
     await new Promise((resolve) => setTimeout(resolve, delay(statements)))
-    const results = requests.map((r) => {
+    const results: unknown[] = []
+    for (const r of requests) {
       try {
-        return { type: 'ok', response: answer(stream, r) }
+        results.push({ type: 'ok', response: await answer(stream, r) })
       } catch (error) {
-        return { type: 'error', error: { message: (error as Error).message, code: 'SQLITE_ERROR' } }
+        const { message } = error as Error
+        results.push({ type: 'error', error: { message, code: 'SQLITE_ERROR' } })
       }
-    })
+    }
     let next: string | null = null
     if (all.has(stream.db)) {
       next = `stream-${++batons}`
