@@ -1088,6 +1088,12 @@ function validateWebhooks(config: Config, add: Add) {
     if (typeof hook?.url !== 'string' || !/^https?:\/\/\S+$/.test(hook.url)) {
       add(`${path}.url`, 'must be an http(s) URL')
     }
+    if (hook?.legacySignature !== undefined && hook.legacySignature !== false)
+      add(
+        `${path}.legacySignature`,
+        'can only be false',
+        'leave it out to keep sending x-easy-cms-signature through 1.x; 2.0 stops sending it',
+      )
     for (const event of hook?.events ?? []) {
       if (!(WEBHOOK_EVENTS as readonly string[]).includes(event) && !custom.has(event))
         add(

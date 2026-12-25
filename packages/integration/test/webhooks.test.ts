@@ -77,6 +77,32 @@ const config = () =>
   })
 
 describe('webhooks (FR-HOOK)', () => {
+  it('leaves out the old signature with `legacySignature: false`, on retries too', async () => {
+    const signed = { secret: 'hook-secret', collections: ['notes'] }
+    const cms = await open(
+      defineConfig({
+        ...config(),
+        webhooks: [
+          { url: `${url}/new-only`, ...signed, legacySignature: false },
+          { url: `${url}/both`, ...signed },
+        ],
+      }),
+    )
+    // Each webhook's first try fails, then its retry succeeds.
+    answers = [500, 500]
+    await cms.create('notes', { text: 'hi' })
+    await cms.flushWebhooks()
+    expect(to('/new-only')).toHaveLength(2)
+    for (const { body, headers, payload } of to('/new-only')) {
+      expect(headers).not.toHaveProperty('x-easy-cms-signature')
+      expect(verifyWebhook(body, headers, 'hook-secret')).toEqual(payload)
+    }
+    expect(to('/both')).toHaveLength(2)
+    for (const { headers } of to('/both'))
+      expect(headers['x-easy-cms-signature']).toMatch(/^sha256=[0-9a-f]{64}$/)
+    await cms.destroy()
+  })
+
   it('sends signed events for creates, updates, deletes and publishing (FR-HOOK-01)', async () => {
     const cms = await open(config())
     const post = await cms.create('posts', { title: 'Draft' })

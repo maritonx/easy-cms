@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Config } from '../src/config.js'
-import { warnOldNode, warnOutboxDefault } from '../src/next-major.js'
+import { warnLegacySignature, warnOldNode, warnOutboxDefault } from '../src/next-major.js'
 import { resolveConfig } from '../src/resolve-config.js'
 import { baseConfig } from './helpers.js'
 
@@ -77,6 +77,43 @@ describe('EASY_CMS_DEP007: outbox on by default', () => {
 
   it.each([true, false])('ends with `outbox: %s`', async (outbox) => {
     expect(await check({ outbox, webhooks: [{ url: 'https://example.com/hook' }] })).toEqual([])
+  })
+})
+
+describe('EASY_CMS_DEP009: the old webhook signature', () => {
+  const check = async (webhooks: Config['webhooks']) => {
+    warnLegacySignature(await resolveConfig(baseConfig(webhooks ? { webhooks } : {})))
+    return warned()
+  }
+
+  it('names the hosts of signed webhooks, never the rest of their URL', async () => {
+    const [message, ...more] = await check([
+      { url: 'https://user:pass@a.example.com/hook/t0ken?key=k3y', secret: 's3cret' },
+      { url: 'https://a.example.com/other', secret: 's3cret' },
+      { url: 'http://b.example.com:8080/hook', secret: 's3cret' },
+      { url: 'https://unsigned.example.com/hook' },
+      { url: 'https://done.example.com/hook', secret: 's3cret', legacySignature: false },
+    ])
+    expect(message).toMatch(
+      /^EASY_CMS_DEP009 Webhooks to a\.example\.com, b\.example\.com:8080 still/,
+    )
+    expect(message).toContain('`legacySignature: false`')
+    expect(message).not.toMatch(/t0ken|k3y|pass|s3cret|unsigned|done/)
+    expect(more).toEqual([])
+  })
+
+  it('says nothing without a signed webhook, or once each stopped sending it', async () => {
+    expect(await check(undefined)).toEqual([])
+    expect(await check([{ url: 'https://example.com/hook' }])).toEqual([])
+    expect(
+      await check([{ url: 'https://example.com/hook', secret: 's', legacySignature: false }]),
+    ).toEqual([])
+  })
+
+  it('takes only `false`: 2.0 has no way to keep the old signature', async () => {
+    await expect(
+      check([{ url: 'https://example.com/hook', secret: 's', legacySignature: true as never }]),
+    ).rejects.toThrow(/webhooks\[0\]\.legacySignature.*can only be false/)
   })
 })
 

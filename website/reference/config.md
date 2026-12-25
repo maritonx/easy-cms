@@ -276,6 +276,7 @@ The other entries of `admin.dashboard`:
 | `collections` | `string[]` | all but `users` | Collections to send events for; `[]` for none. List `users` to get user accounts. |
 | `globals` | `string[]` | all | Globals to send events for; `[]` for none. |
 | `secret` | `string` | — | Signs each attempt: `x-easy-cms-timestamp` and `x-easy-cms-signature-v2` ([checking it](/guide/webhooks#checking-the-signature)). |
+| `legacySignature` | `false` | — | `false` stops the deprecated `x-easy-cms-signature` ([moving off it](/guide/webhooks#the-old-signature)). |
 | `headers` | `Record<string, string>` | — | Extra request headers. |
 
 `events` also takes the config's own `events` (e.g. `order.paid`): those are sent only to webhooks
