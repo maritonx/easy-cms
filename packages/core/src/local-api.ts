@@ -496,6 +496,12 @@ export interface ScheduledPublish {
   readonly state: 'pending' | 'running' | 'done' | 'failed'
   readonly error: string | null
   readonly author: ID | null
+  /**
+   * The required fields still empty, for which publishing would be refused now: fill them in
+   * before `runAt`. Paths as in a `ValidationError`. Only for a `publish`, and only from
+   * `schedule`, `findSchedule` and those of globals; absent when nothing is missing.
+   */
+  readonly missing?: readonly FieldError[]
 }
 
 const toJob = (row: RawDocument): ScheduledPublish => ({
@@ -3932,7 +3938,7 @@ export class EasyCMS<C extends Config = Config> {
     options: AccessOptions = {},
   ): Promise<ScheduledPublish[]> {
     const { parsed } = await this.scheduleTarget(collection, id, options)
-    return this.pendingJobs(collection, parsed)
+    return this.withMissing(collection, parsed, await this.pendingJobs(collection, parsed))
   }
 
   async cancelSchedule<S extends Slug<C>>(
@@ -3956,7 +3962,7 @@ export class EasyCMS<C extends Config = Config> {
 
   async findGlobalSchedule<S extends GSlug<C>>(slug: S, options: AccessOptions = {}) {
     const key = await this.globalScheduleTarget(slug, options)
-    return this.pendingJobs(`global:${key}`, 0)
+    return this.withMissing(`global:${key}`, 0, await this.pendingJobs(`global:${key}`, 0))
   }
 
   async cancelGlobalSchedule<S extends GSlug<C>>(
@@ -4027,7 +4033,63 @@ export class EasyCMS<C extends Config = Config> {
       ...(guardOf(options).user ? { user: guardOf(options).user } : {}),
       detail: { action: job.action, at: runAt.toISOString() },
     })
-    return toJob(row)
+    const [added] = await this.withMissing(parent, doc, [toJob(row)])
+    return added as ScheduledPublish
+  }
+
+  /** The jobs, each `publish` with what the document still lacks for it. */
+  private async withMissing(
+    parent: string,
+    doc: ID,
+    jobs: ScheduledPublish[],
+  ): Promise<ScheduledPublish[]> {
+    if (!jobs.some((job) => job.action === 'publish')) return jobs
+    let missing: FieldError[]
+    try {
+      missing = await this.missingToPublish(parent, doc)
+    } catch (error) {
+      // E.g. a computed field that throws. The job itself is fine.
+      this.logger.warn(`Could not check what ${parent} ${doc} lacks: ${errorText(error)}`)
+      return jobs
+    }
+    if (missing.length === 0) return jobs
+    return jobs.map((job) => (job.action === 'publish' ? { ...job, missing } : job))
+  }
+
+  /**
+   * The required fields a scheduled publish would be refused for, were it to run now: checked as
+   * `runScheduled` does, without a user and in the default locale. Hooks aren't run.
+   */
+  private async missingToPublish(parent: string, doc: ID): Promise<FieldError[]> {
+    let config: CollectionConfig | GlobalConfig
+    let current: Data | undefined
+    if (parent.startsWith('global:')) {
+      const key = parent.slice('global:'.length)
+      config = this.global(splitGlobalKey(key).slug)
+      current = await this.globalDraft(config, (await this.db.findGlobal({ slug: key })) ?? {}, key)
+    } else {
+      config = this.collection(parent)
+      const existing = await this.db.findById({ collection: parent, id: doc })
+      if (existing) [current] = await this.withDrafts(config, [existing])
+    }
+    if (!current) return []
+    const { localization } = this.config
+    const data = await this.computeFields(
+      config,
+      generateSlugs(config.fields, mergeForUpdate(config.fields, current, {}), localization),
+      'stored',
+      { user: null },
+      current,
+    )
+    const requiredLocales = config.requiredLocales ?? localization?.requiredLocales
+    const { errors } = await validateFields(config.fields, data, {
+      operation: 'update',
+      root: { ...data, status: 'published' },
+      localization,
+      ...(requiredLocales ? { requiredLocales } : {}),
+    })
+    // Drafts are checked for the rest when they are saved.
+    return errors.filter((error) => error.rule === 'required')
   }
 
   /**

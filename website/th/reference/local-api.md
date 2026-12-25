@@ -107,7 +107,7 @@ Local API เชื่อผู้เรียกและข้ามกฎส�
 | Method | คืนค่า | |
 |---|---|---|
 | `schedule(collection, id, { action, at }, options?)` | งาน | เผยแพร่หรือยกเลิกเมื่อถึง `at` |
-| `findSchedule(collection, id, options?)` | รายการงาน | งานที่รออยู่ของเอกสาร เรียงตามเวลาที่ใกล้สุด |
+| `findSchedule(collection, id, options?)` | รายการงาน | งานที่รออยู่ของเอกสาร เรียงตามเวลาที่ใกล้สุด `missing` ของงาน `publish` คือ field ที่ต้องกรอกแต่ยังว่าง ([การตั้งเวลา](/th/guide/drafts#scheduled-publishing)) |
 | `cancelSchedule(collection, id, jobId, options?)` | — | ยกเลิกงานที่รออยู่ |
 | `scheduleGlobal(slug, { action, at }, options?)` | งาน | แบบเดียวกันสำหรับ global |
 | `findGlobalSchedule(slug, options?)` | รายการงาน | |

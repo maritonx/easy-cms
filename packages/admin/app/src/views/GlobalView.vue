@@ -345,6 +345,8 @@ onBeforeUnmount(() => {
             ref="scheduler"
             :path="`/globals/${slug}`"
             :reload-key="historyKey"
+            :fields="global.fields"
+            @go="goToError"
           />
           <div v-if="!readOnly && ((global.schedule && canPublish) || (separateDrafts && live))" class="side-actions">
             <button v-if="global.schedule && canPublish" type="button" class="btn btn-sm" @click="scheduler?.open()">

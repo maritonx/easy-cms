@@ -19,7 +19,7 @@ const setup = (central?: 'default' | 'all' | 'written') =>
       ],
       globals: [
         { slug: 'site', drafts: true, fields },
-        { slug: 'banner', drafts: true, requiredLocales: 'all', fields },
+        { slug: 'banner', drafts: true, schedule: true, requiredLocales: 'all', fields },
       ],
     } as never),
   ) as Promise<EasyCMS>
@@ -88,5 +88,33 @@ describe('requiredLocales', () => {
     expect(await publish('banner')).toEqual(['title.th'])
     await cms.updateGlobal('banner', { title: 'ก', status: 'draft' }, th)
     expect(await publish('banner')).toBeNull()
+  })
+})
+
+describe('what a scheduled document lacks', () => {
+  const at = new Date(Date.now() + 3_600_000)
+  const publish = { action: 'publish', at } as const
+
+  it('is what the scheduler will ask for, in the default locale without a user', async () => {
+    for (const central of ['default', undefined] as const) {
+      const cms = await setup(central)
+      const { id } = await cms.create('posts', { title: 'ไทย' }, th)
+      const { missing } = await cms.schedule('posts', id, publish)
+      expect(missing?.map((e) => e.field)).toEqual(['title'])
+      const later = new Date(at.getTime() + 1000)
+      expect(await cms.runScheduled(later)).toEqual({ ran: 0, failed: 1 })
+      expect(warned()).toEqual([])
+    }
+  })
+
+  it('names the other locales, for a global too', async () => {
+    const cms = await setup('default')
+    await cms.updateGlobal('banner', { title: 'English' })
+    const { missing } = await cms.scheduleGlobal('banner', publish)
+    expect(missing?.map((e) => e.field)).toEqual(['title.th'])
+    const [job] = await cms.findGlobalSchedule('banner')
+    expect(job?.missing).toEqual(missing)
+    await cms.updateGlobal('banner', { title: 'ไทย' }, th)
+    expect((await cms.findGlobalSchedule('banner'))[0]?.missing).toBeUndefined()
   })
 })

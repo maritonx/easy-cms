@@ -101,6 +101,19 @@ await cms.findSchedule('posts', id) // pending jobs, soonest first
 await cms.cancelSchedule('posts', id, jobId)
 ```
 
+A document with a `required` field still empty can be scheduled. The admin says at once what to fill
+in before then, and updates the list with every save; in code it is `missing` on the job, from
+`schedule` and `findSchedule`:
+
+```ts
+const job = await cms.schedule('posts', id, { action: 'publish', at })
+job.missing // [{ field: 'summary', message: 'is required', rule: 'required' }], or not set
+```
+
+If it is still empty when the time comes, the document isn't published and the job is kept as
+failed. `missing` doesn't run your hooks: a field that a `beforeValidate` hook fills in when
+publishing is listed too.
+
 Scheduling the same action again replaces the pending job. Globals have `scheduleGlobal`,
 `findGlobalSchedule` and `cancelGlobalSchedule`.
 

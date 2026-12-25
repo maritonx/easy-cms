@@ -966,6 +966,8 @@ onBeforeRouteLeave(() => (dirty.value && !saving.value ? window.confirm(t('edit.
             ref="scheduler"
             :path="`/${slug}/${encodeURIComponent(id)}`"
             :reload-key="historyKey"
+            :fields="collection.fields"
+            @go="goToError"
             @change="(next) => (jobs = next)"
           />
           <div v-if="(canSave || canDelete) && !liveGone" class="side-actions">

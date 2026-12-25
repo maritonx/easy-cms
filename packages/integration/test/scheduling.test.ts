@@ -94,6 +94,29 @@ describe('scheduled publishing (FR-SCH)', () => {
     await cms.destroy()
   })
 
+  it('says what a scheduled document still lacks', async () => {
+    const cms = await open(config)
+    const missing = [{ field: 'summary', message: 'is required', rule: 'required' }]
+    const post = await cms.create('posts', { title: 'x' } as never)
+    // It can be scheduled all the same, and filled in before the time comes.
+    const job = await cms.schedule('posts', post.id, { action: 'publish', at: future() })
+    expect(job.missing).toEqual(missing)
+    await cms.schedule('posts', post.id, { action: 'unpublish', at: new Date(Date.now() + 7e6) })
+    const jobs = () => cms.findSchedule('posts', post.id)
+    expect((await jobs()).map((j) => j.missing)).toEqual([missing, undefined])
+
+    await cms.update('posts', post.id, { summary: 's' })
+    expect((await jobs()).some((j) => 'missing' in j)).toBe(false)
+    expect(await cms.runScheduled(new Date(Date.now() + 3_700_000))).toEqual({ ran: 1, failed: 0 })
+
+    // The pending draft of a published document is what will be published.
+    await cms.update('posts', post.id, { summary: '', status: 'draft' })
+    const again = await cms.schedule('posts', post.id, { action: 'publish', at: future() })
+    expect(again.missing).toEqual(missing)
+    expect(await cms.findById('posts', post.id)).toMatchObject({ summary: 's' })
+    await cms.destroy()
+  })
+
   it('lists upcoming jobs across collections and globals, for users who may update them', async () => {
     const cms = await open(config)
     const post = await cms.create('posts', { title: 'Later', summary: 's' })

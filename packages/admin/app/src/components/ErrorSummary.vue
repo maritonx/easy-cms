@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import type { AdminField } from '@easy-cms/core'
 import { computed, nextTick, ref } from 'vue'
-import { localeName } from '../lib/content-locale'
-import { fieldInputId, fieldsInside, splitErrorPath } from '../lib/error-target'
-import { label, t } from '../lib/i18n'
-import { session } from '../lib/session'
+import { errorLabel } from '../lib/error-label'
+import { fieldInputId } from '../lib/error-target'
+import { t } from '../lib/i18n'
 
 /**
  * After a save that failed: every field to fix, each a link to it. Takes focus, so screen readers
@@ -17,33 +16,10 @@ const props = defineProps<{
 const emit = defineEmits<{ go: [path: string] }>()
 const root = ref<HTMLElement>()
 
-/** "SEO › Title", with the language when the value of another one is meant: "Title (Thai)". */
-function fieldLabel(errorPath: string): string {
-  const { path, locale } = splitErrorPath(
-    props.fields,
-    errorPath,
-    session.schema?.localization?.locales ?? [],
-  )
-  const parts = path.split('.')
-  let fields = props.fields
-  const names: string[] = []
-  for (const part of parts) {
-    const field = fields.find((f) => f.name === part)
-    if (!field) {
-      if (/^\d+$/.test(part)) names.push(`#${Number(part) + 1}`)
-      continue
-    }
-    names.push(label(field.label, field.name))
-    fields = fieldsInside(field)
-  }
-  const name = names.join(' › ') || path
-  return locale ? `${name} (${localeName(locale)})` : name
-}
-
 const items = computed(() =>
   Object.entries(props.errors).map(([path, messages]) => ({
     path,
-    label: fieldLabel(path),
+    label: errorLabel(props.fields, path),
     message: messages.join(' '),
   })),
 )
