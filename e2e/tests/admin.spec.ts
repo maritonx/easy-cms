@@ -3049,8 +3049,11 @@ test.describe('logged in as admin', () => {
     // A plugin's half-width panel sits in the side column, at the top of the page.
     const panel = page.locator('.side ecms-forms-widget')
     await expect(panel).toBeVisible()
-    const widget = await panel.boundingBox()
-    expect(widget && d && Math.abs(widget.y - d.y) < 80).toBe(true)
+    // Both measured again together: what loads above them moves them.
+    await expect(async () => {
+      const [widget, top] = await Promise.all([panel.boundingBox(), drafts.boundingBox()])
+      expect(Math.abs((widget?.y ?? Number.NaN) - (top?.y ?? Number.NaN))).toBeLessThan(80)
+    }).toPass({ timeout: 5_000 })
     // For admins: the system, with the plugins and their versions.
     const system = page.getByRole('region', { name: 'System' })
     await expect(system).toContainText('Easy CMS')
