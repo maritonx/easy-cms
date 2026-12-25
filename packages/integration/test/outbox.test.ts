@@ -8,7 +8,7 @@ import {
   type DatabaseAdapter,
   defineConfig,
 } from '@easy-cms/core'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, open, SECRET, tempProject } from './helpers.js'
 
 // The outbox (#178, ADR-0053): after hooks, webhooks and purges of a save are written in its
@@ -343,6 +343,39 @@ describe('outbox (#178)', () => {
     }
     await expect(open(config({ db: without }))).rejects.toThrow(ConfigError)
     await expect(open(config({ db: without }))).rejects.toThrow(/outbox/)
+  })
+
+  it('warns at start that 2.0 turns it on, until the config says which', async () => {
+    const forget = () =>
+      (globalThis as { [k: symbol]: Set<string> | undefined })[
+        Symbol.for('easy-cms.deprecations')
+      ]?.clear()
+    const emit = vi.spyOn(process, 'emitWarning').mockImplementation(() => {})
+    /** With `outbox` as given, or not in the config at all. */
+    const warned = async (outbox: boolean | undefined, extra: Partial<Config> = {}) => {
+      const { outbox: _on, ...rest } = config(extra)
+      forget()
+      emit.mockClear()
+      await (await open(outbox === undefined ? rest : { ...rest, outbox })).destroy()
+      return emit.mock.calls.filter(
+        (c) => (c[1] as { code?: string } | undefined)?.code === 'EASY_CMS_DEP007',
+      ).length
+    }
+    const adapter = db()
+    const without: DatabaseAdapter = {
+      ...adapter,
+      init: async (args) =>
+        Object.assign(Object.create(await adapter.init(args)), { outbox: false }),
+    }
+    try {
+      expect(await warned(undefined)).toBe(1)
+      expect(await warned(true)).toBe(0)
+      expect(await warned(false)).toBe(0)
+      // Nothing to turn on with this adapter.
+      expect(await warned(undefined, { db: without })).toBe(0)
+    } finally {
+      emit.mockRestore()
+    }
   })
 
   it('keeps hooks in the request without it', async () => {

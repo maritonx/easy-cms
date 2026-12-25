@@ -17,6 +17,8 @@ const frontendURL = process.env.FRONTEND_URL ?? 'http://localhost:5173'
 export default defineConfig({
   secret: process.env.EASY_CMS_SECRET ?? '',
   db: sqlite({ url: process.env.DATABASE_URL ?? 'file:./cms.db' }),
+  // Plugins' hooks run in the request, as in 1.x; 2.0 turns the outbox on by default.
+  outbox: false,
   // The admin menu: posts first; users are listed under Settings. `modules`: the admin's own
   // components, here the reading time beside a post, the posts' headers and cards, and the
   // Contact form. reading-time.js, list-tools.js and contact-form.js are written by hand;

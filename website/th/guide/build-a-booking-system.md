@@ -368,6 +368,8 @@ const frontDesk = ({ user }: { user: { role?: unknown } | null }) =>
 export default defineConfig({
   secret: process.env.EASY_CMS_SECRET ?? '',
   db: sqlite({ url: 'file:./cms.db' }),
+  // The hooks below hold and free a booking's time before the save answers, not after it.
+  outbox: false,
   timeZone: 'Asia/Bangkok',
   auth: { roles: ['admin', 'reception'] },
   admin: {

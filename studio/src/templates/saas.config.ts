@@ -8,6 +8,8 @@ import { multiTenantPlugin } from '@easy-cms/plugin-multi-tenant'
 export default defineConfig({
   secret: process.env.EASY_CMS_SECRET ?? '',
   db: sqlite({ url: 'file:./cms.db' }),
+  // Plugins' hooks run in the request, as in 1.x; 2.0 turns the outbox on by default.
+  outbox: false,
   auth: { rbac: true },
   admin: {
     brand: { name: 'Taskflow', color: '#0f766e' },

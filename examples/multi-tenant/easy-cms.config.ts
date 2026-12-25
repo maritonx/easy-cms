@@ -10,6 +10,8 @@ import { multiTenantPlugin } from '@easy-cms/plugin-multi-tenant'
 export default defineConfig({
   secret: process.env.EASY_CMS_SECRET ?? '',
   db: sqlite({ url: process.env.DATABASE_URL ?? 'file:./cms.db' }),
+  // Plugins' hooks run in the request, as in 1.x; 2.0 turns the outbox on by default.
+  outbox: false,
   // Roles from the admin (Settings → Roles): members get one in each tenant.
   auth: { rbac: true },
   apiKeys: true,

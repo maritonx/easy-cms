@@ -28,6 +28,8 @@ function pageURL(collection: string, doc: Record<string, unknown>, locale: strin
 
 export default defineConfig({
   secret: process.env.EASY_CMS_SECRET ?? '',
+  // Plugins' hooks run in the request, as in 1.x; 2.0 turns the outbox on by default.
+  outbox: false,
   // A Postgres server when DATABASE_URL is set; otherwise PGlite (Postgres in WebAssembly) in .pglite.
   db: process.env.DATABASE_URL?.startsWith('postgres')
     ? postgres({ url: process.env.DATABASE_URL })

@@ -98,7 +98,11 @@ What changes for hooks:
   scheduled jobs pick the entries up later.
 
 The outbox needs a migration for its table (`easy-cms migrate:create`), and `@easy-cms/db-sqlite`
-or `@easy-cms/db-postgres`. In 2.0 it becomes the default.
+or `@easy-cms/db-postgres`.
+
+In 2.0 it becomes the default. Until your config sets `outbox`, a project with after hooks,
+webhooks or `httpCache.purge` gets a [warning](./versioning#deprecations) when it starts. Set
+`outbox: true` to move now, or `outbox: false` to keep hooks in the request, in 2.x too.
 
 ## Recipes
 

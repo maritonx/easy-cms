@@ -87,7 +87,11 @@ export default defineConfig({
 - บน serverless ให้เรียก `await cms.flushOutbox()` ก่อนฟังก์ชันจบ ไม่อย่างนั้นงานตามเวลาจะมาหยิบไปทำทีหลัง
 
 outbox ต้องสร้าง migration สำหรับตารางของมัน (`easy-cms migrate:create`) และใช้กับ `@easy-cms/db-sqlite`
-หรือ `@easy-cms/db-postgres` ใน 2.0 จะเปิดเป็นค่าปริยาย
+หรือ `@easy-cms/db-postgres`
+
+ใน 2.0 จะเปิดเป็นค่าปริยาย โปรเจกต์ที่มี after hook, webhook หรือ `httpCache.purge` จะเห็น[คำเตือน](./versioning#deprecations)
+ตอนเริ่ม จนกว่า config จะตั้ง `outbox` ตั้ง `outbox: true` เพื่อย้ายตอนนี้ หรือ `outbox: false` เพื่อให้ hook รันใน request
+ต่อไป ซึ่งยังใช้ได้ใน 2.x
 
 ## ตัวอย่าง {#recipes}
 
