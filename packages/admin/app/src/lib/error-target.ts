@@ -1,4 +1,32 @@
+import type { AdminField } from '@easy-cms/core'
+
 // Where an error summary's link goes (#390): the input of the field with the error.
+
+/**
+ * The path of an error in another content locale, `seo.title.th`, as the field's own path and
+ * that locale: `seo.title` and `th`. The locale comes right after the localized field.
+ */
+export function splitErrorPath(
+  fields: readonly AdminField[],
+  path: string,
+  locales: readonly string[],
+): { path: string; locale: string | null } {
+  const parts = path.split('.')
+  let list = fields
+  for (const [i, part] of parts.entries()) {
+    const field = list.find((f) => f.name === part)
+    if (!field) continue
+    const next = parts[i + 1]
+    if (field.localized && next !== undefined && locales.includes(next))
+      return { path: [...parts.slice(0, i + 1), ...parts.slice(i + 2)].join('.'), locale: next }
+    list = fieldsInside(field)
+  }
+  return { path, locale: null }
+}
+
+/** The fields of a group or a list's rows; of blocks, those of every block. */
+export const fieldsInside = (field: AdminField): readonly AdminField[] =>
+  field.fields ?? field.blocks?.flatMap((block) => block.fields) ?? []
 
 /** A field's input id: `field-<path>`, dots and other marks as `-` (`meta.title` → `field-meta-title`). */
 export function fieldInputId(path: string): string {

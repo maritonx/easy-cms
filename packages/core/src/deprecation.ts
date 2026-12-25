@@ -23,9 +23,18 @@ function warned(): Set<string> {
  * ```
  */
 export function warnDeprecated(code: string, message: string): void {
+  warnOnce(code, code, message)
+}
+
+/** `warnDeprecated`, once for each `subject` (a collection, say) instead of once in all. */
+export function warnDeprecatedFor(code: string, subject: string, message: string): void {
+  warnOnce(`${code} ${subject}`, code, message)
+}
+
+function warnOnce(key: string, code: string, message: string): void {
   const seen = warned()
-  if (seen.has(code)) return
-  seen.add(code)
+  if (seen.has(key)) return
+  seen.add(key)
   const node = (globalThis as { process?: { emitWarning?: NodeJS.Process['emitWarning'] } }).process
   if (typeof node?.emitWarning === 'function')
     node.emitWarning(message, { type: 'DeprecationWarning', code })

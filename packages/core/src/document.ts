@@ -1,5 +1,6 @@
 import type { ID } from './access.js'
 import { matchesCondition } from './conditions.js'
+import type { RequiredLocales } from './config.js'
 import type { FieldError, ValidationRule } from './errors.js'
 import {
   type BlocksField,
@@ -211,6 +212,13 @@ export interface ValidateOptions {
    * errors use the plain field path. Default: the default locale.
    */
   readonly locale?: string
+  /** The locales in which `required` applies. Default `'written'`: only in `locale`. */
+  readonly requiredLocales?: RequiredLocales
+  /**
+   * Called with the path of each `required` field that is empty in the default locale and passes
+   * because another one is written.
+   */
+  readonly onDefaultMissing?: (path: string) => void
   /**
    * The stored value of what is validated (the document, then a group's, a list's, a row's).
    * What is empty in it already may stay empty, `required` or not; emptying a value is refused.
@@ -227,6 +235,13 @@ export interface ValidateResult {
 }
 
 const isBlank = (value: unknown) => isEmpty(value) || (Array.isArray(value) && value.length === 0)
+
+const requiredIn = (
+  setting: RequiredLocales = 'written',
+  locale: string,
+  written: string,
+  defaultLocale: string,
+) => setting === 'all' || locale === (setting === 'default' ? defaultLocale : written)
 
 /** The options for a value inside the validated one, with its own `previous`. */
 const inside = (options: ValidateOptions, previous: unknown): ValidateOptions =>
@@ -317,8 +332,11 @@ export async function validateFields(
         const value = map[locale]
         const valueBefore = isPlainObject(before) ? before[locale] : undefined
         if (isBlank(value)) {
-          if (own && field.required && !skipRequired && !wasBlank(valueBefore))
-            failLocale('is required', 'required')
+          if (field.required && !skipRequired && !wasBlank(valueBefore)) {
+            if (requiredIn(options.requiredLocales, locale, written, localization.defaultLocale))
+              failLocale('is required', 'required')
+            else if (locale === localization.defaultLocale) options.onDefaultMissing?.(path)
+          }
           out[locale] = hasRows(field) || isHasMany(field) ? [] : null
           if (own && !field.required) await runCustom(field, null, options, failLocale)
           continue

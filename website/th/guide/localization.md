@@ -31,6 +31,7 @@ export default defineConfig({
 | `locales` | จำเป็น | รหัสภาษา เช่น `['th', 'en']` หรือ `['en', 'en-GB']` |
 | `defaultLocale` | ภาษาแรก | ใช้เมื่อไม่ได้ระบุภาษา และค่าของภาษานี้ใช้แทนค่าที่ว่าง |
 | `fallback` | `true` | เมื่อค่าของภาษาที่อ่านว่าง จะคืนค่าของภาษาเริ่มต้นแทน |
+| `requiredLocales` | `'written'` | ภาษาที่ field แบบ `required` ต้องมีค่าก่อนเผยแพร่ ดู [field ที่บังคับ](#required) |
 
 `localized: true` ใช้ได้กับ field ประเภท text, textarea, email, slug, rich text, number, boolean, date,
 JSON, select, upload, relationship (รวมถึง `hasMany`), array และ blocks field แบบ array หรือ blocks ที่ localized
@@ -52,7 +53,8 @@ await cms.update('posts', id, { title: 'Hello' }, { locale: 'en' }) // Thai titl
   เขียนเป็น map แบบ `{ [locale]: value }` โดยตรง
 - การอ่านด้วย `locale: 'all'` มี type ตามนั้นด้วย คือ `title` เป็น `{ th?: string | null; en?: …}`
   ([TypeScript](./typescript#every-locale-at-once))
-- `required` และ `validate` ที่เขียนเองจะตรวจเฉพาะภาษาที่กำลังเขียน ([ข้อจำกัด](#limits))
+- `required` ตรวจภาษาที่กำลังเขียน เว้นแต่จะ[เลือกภาษาอื่น](#required) ส่วน `validate` ที่เขียนเองตรวจเฉพาะ
+  ภาษาที่กำลังเขียนเสมอ
 - `where` และ `sort` ใช้ภาษาที่กำลังอ่าน เช่น `{ locale: 'en', where: { title: { like: 'x' } } }` จะค้นใน
   ชื่อภาษาอังกฤษ ถ้าต้องการระบุภาษาเองให้ใช้ `title.en` ทั้งสองดูค่าที่เก็บไว้จริง ไม่ใช่ค่า fallback
   ([ข้อจำกัด](#limits))
@@ -60,6 +62,37 @@ await cms.update('posts', id, { title: 'Hello' }, { locale: 'en' }) // Thai titl
 - เวอร์ชันเก็บทุกภาษา และการกู้คืนจะนำทุกภาษากลับมาพร้อมกัน
 
 ผ่าน REST ให้เติม `?locale=en` (หรือ `all`) และ `?fallbackLocale=false` ได้ทั้งการอ่านและการเขียน
+
+## field ที่บังคับ {#required}
+
+`requiredLocales` บอกว่า field ที่ localized และ `required` ต้องมีค่าในภาษาใดบ้างจึงจะเผยแพร่ได้:
+
+```ts
+export default defineConfig({
+  localization: { locales: ['en', 'th'], requiredLocales: 'default' },
+  collections: [
+    { slug: 'posts', drafts: true, fields: [/* … */] },
+    // เขียนภาษาเดียว ภาษาใดก็ได้
+    { slug: 'local-news', drafts: true, requiredLocales: 'written', fields: [/* … */] },
+  ],
+})
+```
+
+| ค่า | เผยแพร่ได้เมื่อ field ที่บังคับมีค่าใน |
+|---|---|
+| `'default'` | ภาษาเริ่มต้น ไม่ว่าจะบันทึกด้วยภาษาใด |
+| `'all'` | ทุกภาษา |
+| `'written'` | ภาษาที่การบันทึกนั้นเขียน คือภาษาที่ระบุ หรือภาษาเริ่มต้นถ้าไม่ระบุ ภาษาอื่นรวมถึงภาษาเริ่มต้นว่างได้ |
+
+- collection หรือ global ตั้งค่าของตัวเองได้ และจะใช้แทนค่าใน `localization`
+- ตรวจเฉพาะตอนเผยแพร่ ฉบับร่างยังไม่ครบก็บันทึกได้ ถ้าไม่ได้เปิด `drafts` การบันทึกทุกครั้งคือการเผยแพร่
+- ข้อผิดพลาดของภาษาอื่นที่ไม่ใช่ภาษาที่บันทึกจะระบุภาษาไว้ เช่น `title.th` หน้า admin แสดงเป็น
+  "ชื่อเรื่อง (ไทย)" และลิงก์จะสลับไปภาษานั้นให้
+
+ถ้าไม่ตั้ง 1.x จะทำงานแบบ `'written'` และเตือนด้วย
+[`EASY_CMS_DEP010`](./versioning#current-deprecations) เมื่อเผยแพร่เอกสารที่ภาษาเริ่มต้นยังว่าง
+**2.0 จะใช้ `'default'` เป็นค่าเริ่มต้น** จึงควรตั้งไว้ตั้งแต่ตอนนี้ หรือตั้ง `'written'` เพื่อเผยแพร่ภาษาเดียวได้ต่อไป
+เอกสารที่เผยแพร่ไปแล้วยังเผยแพร่อยู่ และจะถูกถามหาค่าที่ขาดเมื่อบันทึกแบบเผยแพร่ครั้งถัดไป
 
 ## หน้า admin {#admin}
 
@@ -112,27 +145,6 @@ field ที่ localized แต่ละตัวจะมีคอลัมน
   `locale: 'en'` จะแสดงค่าภาษาไทย แต่การค้นในภาษาอังกฤษดูค่าภาษาอังกฤษของโพสต์ซึ่งว่างอยู่ ค้นด้วย `slug`
   ภาษาอังกฤษจึงไม่เจอ และการเรียงตาม `title` ภาษาอังกฤษจะถือว่าโพสต์นี้ไม่มีชื่อ ให้ค้นในภาษาที่มีค่า
   (`locale: 'th'` หรือ path `slug.th`) หรือตั้ง slug ให้ทุกภาษา
-- **`required` ตรวจเฉพาะภาษาที่กำลังเขียน**
-  ([#587](https://github.com/maritonx/easy-cms/issues/587)) field ที่ localized และ `required` ต้องมีค่าใน
-  ภาษาที่การบันทึกนั้นเขียน คือภาษาที่ระบุ หรือภาษาเริ่มต้นถ้าไม่ระบุ (รวมถึงเมื่อใช้ `locale: 'all'`) ภาษาอื่น
-  รวมถึงภาษาเริ่มต้น ว่างได้ โพสต์ที่บันทึกด้วย `locale: 'th'` จึงผ่านทั้งที่ `title.en` ว่าง และเผยแพร่ได้
-  คอลัมน์ **คำแปล** ในหน้ารายการจะบอกภาษาที่ยังขาด ถ้าต้องการบังคับภาษาใดก่อนเผยแพร่ ให้ตรวจใน hook
-  `beforeChange` ซึ่ง field ที่ localized เป็น map แบบ `{ th, en }`:
-
-  ```ts
-  import { ValidationError } from '@easy-cms/core'
-
-  hooks: {
-    beforeChange: [
-      ({ data }) => {
-        const title = data.title as { en?: string | null } | undefined
-        if (data.status === 'published' && !title?.en)
-          throw new ValidationError('posts', [{ field: 'title', message: 'needs English to publish' }])
-      },
-    ],
-  },
-  ```
-
 - **ยังเผยแพร่แยกตามภาษาไม่ได้** ([#588](https://github.com/maritonx/easy-cms/issues/588)) `status`
   การตั้งเวลาเผยแพร่ และเวอร์ชันเป็นของทั้งเอกสาร การเผยแพร่จึงเผยแพร่ทุกภาษา รวมถึงคำแปลที่ยังไม่เสร็จ
   ให้แปลต่อใน[ร่าง](./drafts)แล้วค่อยเผยแพร่เมื่อทุกภาษาพร้อม หรือเพิ่ม field ที่ localized ของคุณเอง เช่น

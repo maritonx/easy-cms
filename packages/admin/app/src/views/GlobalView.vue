@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CalendarClock, Eye, EyeOff } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { onBeforeRouteLeave, useRoute } from 'vue-router'
 import ActivityPanel from '../components/ActivityPanel.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -16,7 +16,7 @@ import FieldList from '../fields/FieldList.vue'
 import { ApiError, api } from '../lib/api'
 import { useComputedFields } from '../lib/computed'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
-import { focusError } from '../lib/error-target'
+import { focusError, splitErrorPath } from '../lib/error-target'
 import { snapshot, toFormValues } from '../lib/fields'
 import { formatDate, label, t } from '../lib/i18n'
 import { useDelayedLoading } from '../lib/loading'
@@ -56,7 +56,15 @@ const layoutRef = ref<InstanceType<typeof FieldLayout>>()
 const summary = ref<InstanceType<typeof ErrorSummary>>()
 const topPanels = computed(() => (global?.sidebar ?? []).filter((p) => p.position === 'top'))
 const otherPanels = computed(() => (global?.sidebar ?? []).filter((p) => p.position !== 'top'))
-async function goToError(path: string) {
+/** Goes to the field with the error; to its language first, when that is another one. */
+async function goToError(errorPath: string) {
+  const locales = session.schema?.localization?.locales ?? []
+  const { path, locale } = splitErrorPath(global?.fields ?? [], errorPath, locales)
+  if (locale) {
+    await switchLocale(locale)
+    if (contentLocale() !== locale) return
+    await nextTick()
+  }
   await layoutRef.value?.reveal(path)
   focusError(document, path)
 }

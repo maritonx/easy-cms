@@ -1,7 +1,8 @@
 import type { ResolvedConfig } from './config.js'
-import { warnDeprecated } from './deprecation.js'
+import { warnDeprecated, warnDeprecatedFor } from './deprecation.js'
 
-// What 2.0 changes for a running project (ADR-0088), said at start through 1.x.
+// What 2.0 changes for a running project (ADR-0088), said through 1.x: at start, except
+// `EASY_CMS_DEP010`, which depends on what is published.
 
 /** The oldest Node.js of 2.0: the first LTS release of 24. */
 const NEXT_NODE = [24, 11] as const
@@ -47,6 +48,20 @@ export function warnLegacySignature(config: ResolvedConfig): void {
   warnDeprecated(
     'EASY_CMS_DEP009',
     `Webhooks to ${[...hosts].join(', ')} still get \`x-easy-cms-signature\`, which 2.0 stops sending. Check \`x-easy-cms-signature-v2\` in the receiver (\`verifyWebhook()\`), then set \`legacySignature: false\` on the webhook.`,
+  )
+}
+
+/** `EASY_CMS_DEP010`: publishing needs the default locale's `required` values (#587). */
+export function warnRequiredLocales(
+  kind: 'collection' | 'global',
+  slug: string,
+  fields: readonly string[],
+  defaultLocale: string,
+): void {
+  warnDeprecatedFor(
+    'EASY_CMS_DEP010',
+    `${kind} ${slug}`,
+    `The ${kind} "${slug}" published a document whose required ${fields.join(', ')} ${fields.length === 1 ? 'is' : 'are'} empty in the default locale (${defaultLocale}), which 2.0 refuses. Set \`localization.requiredLocales\`, or \`requiredLocales\` on the ${kind}: \`'default'\` to have that now, or \`'written'\` to keep checking only the locale being saved.`,
   )
 }
 

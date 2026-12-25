@@ -18,6 +18,7 @@ import type { FieldTypeDefinition } from './field-types.js'
 import type { AdminComponent, Field, Label } from './fields.js'
 import type { IntegrationConfig } from './integrations.js'
 import type { EasyCMS, EventMessage } from './local-api.js'
+import type { Localization } from './localization.js'
 import type { LogsConfig } from './logger.js'
 import type { CollectionSearch, SearchAdapter } from './search.js'
 import type { StateMachineConfig } from './state-machine.js'
@@ -77,6 +78,13 @@ export interface GlobalHooks {
   readonly afterRead?: readonly AfterReadHook[]
 }
 
+/**
+ * The locales in which a localized `required` field must have a value to be published:
+ * `'default'`, the default locale; `'all'`, every locale; `'written'`, the one the save writes,
+ * whatever the others hold.
+ */
+export type RequiredLocales = 'default' | 'all' | 'written'
+
 export interface LocalizationConfig {
   /** Content locales, e.g. `['th', 'en']`. */
   readonly locales: readonly string[]
@@ -84,6 +92,12 @@ export interface LocalizationConfig {
   readonly defaultLocale?: string
   /** Reads return the default locale's value when a locale's value is empty. Default true. */
   readonly fallback?: boolean
+  /**
+   * The locales in which a localized `required` field must have a value to be published. Drafts
+   * may be incomplete. A collection or global can choose for itself. Default `'written'`; 2.0
+   * makes it `'default'`.
+   */
+  readonly requiredLocales?: RequiredLocales
 }
 
 /**
@@ -343,6 +357,8 @@ export interface CollectionConfig {
   readonly versions?: boolean | VersionsConfig
   /** Allow scheduling publish/unpublish for a later time (needs `drafts`). */
   readonly schedule?: boolean
+  /** Overrides `localization.requiredLocales` for this one. */
+  readonly requiredLocales?: RequiredLocales
   /**
    * HTTP caching of public reads of this content (no login, published only), for a CDN in front.
    * Overrides the config's `httpCache` for this one; `false` keeps every read `no-store`.
@@ -525,6 +541,8 @@ export interface GlobalConfig {
   readonly versions?: boolean | VersionsConfig
   /** Allow scheduling publish/unpublish for a later time (needs `drafts`). */
   readonly schedule?: boolean
+  /** Overrides `localization.requiredLocales` for this one. */
+  readonly requiredLocales?: RequiredLocales
   /**
    * HTTP caching of public reads of this content (no login, published only), for a CDN in front.
    * Overrides the config's `httpCache` for this one; `false` keeps every read `no-store`.
@@ -1607,7 +1625,7 @@ export interface ResolvedConfig
   > {
   readonly cors: readonly string[] | '*'
   /** `null` without localization. */
-  readonly localization: Required<LocalizationConfig> | null
+  readonly localization: Localization | null
   readonly routes: Required<RoutesConfig>
   readonly admin: Required<AdminConfig>
   readonly upload: Required<Omit<UploadConfig, 'storage' | 'fromURL' | 'privateStorage'>> &

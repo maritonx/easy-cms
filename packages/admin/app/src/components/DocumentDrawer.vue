@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { Maximize2, Trash2, X } from '@lucide/vue'
-import { computed, onMounted, provide, ref, useId } from 'vue'
+import { computed, nextTick, onMounted, provide, ref, useId } from 'vue'
 import FieldList from '../fields/FieldList.vue'
 import { ApiError, api, type Doc } from '../lib/api'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
-import { focusError } from '../lib/error-target'
+import { focusError, splitErrorPath } from '../lib/error-target'
 import { initialValues, snapshot, titleOf, toFormValues } from '../lib/fields'
 import { label, singularize, t } from '../lib/i18n'
 import { useLiveDocument } from '../lib/live-document'
@@ -43,9 +43,27 @@ const isUsers = props.slug === 'users'
 const headingId = useId()
 const dialog = ref<HTMLDialogElement>()
 /** A link of the error summary: the input in this drawer (the page behind may have the same ids). */
-function goToError(path: string) {
+/** Goes to the field with the error; to its language first, when that is another one. */
+async function goToError(errorPath: string) {
+  const locales = session.schema?.localization?.locales ?? []
+  const { path, locale } = splitErrorPath(collection?.fields ?? [], errorPath, locales)
+  if (locale) {
+    await switchLocale(locale)
+    if (contentLocale() !== locale) return
+    await nextTick()
+  }
   if (dialog.value) focusError(dialog.value, path)
 }
+
+/** Errors in another language: the form shows none of them, as it has one language at a time. */
+const otherLanguageErrors = computed(() => {
+  const locales = session.schema?.localization?.locales ?? []
+  return Object.fromEntries(
+    Object.entries(errors.value).filter(
+      ([path]) => splitErrorPath(collection?.fields ?? [], path, locales).locale,
+    ),
+  )
+})
 
 const form = ref<Record<string, unknown>>({})
 /** Beside your own form (`admin.edit.component`): the fields of the side column. */
@@ -293,7 +311,10 @@ onMounted(() => {
             <PluginElement :component="collection.editComponent" :errors="errors" :read-only="!canSave" data-ecms="edit-component" />
             <FieldList v-model="form" :fields="sideFields" :errors="errors" :read-only="!canSave" />
           </template>
-          <FieldList v-else v-model="form" :fields="collection.fields" :errors="errors" :read-only="!canSave" />
+          <template v-else>
+            <ErrorSummary :errors="otherLanguageErrors" :fields="collection.fields" @go="goToError" />
+            <FieldList v-model="form" :fields="collection.fields" :errors="errors" :read-only="!canSave" />
+          </template>
           <PluginElement v-for="(panel, i) in collection.sidebar ?? []" :key="`${i}-${panel.tag}`" :component="panel" :read-only="!canSave" />
           <label v-if="isUsers && canSave && mayHavePassword(form.email)" class="field">
             <span class="field-label">

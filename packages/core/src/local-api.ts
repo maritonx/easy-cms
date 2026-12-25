@@ -145,7 +145,12 @@ import {
   withPrivacy,
 } from './media.js'
 import { MediaFolders, PUBLIC_FILES } from './media-folders.js'
-import { warnLegacySignature, warnOldNode, warnOutboxDefault } from './next-major.js'
+import {
+  warnLegacySignature,
+  warnOldNode,
+  warnOutboxDefault,
+  warnRequiredLocales,
+} from './next-major.js'
 import { Outbox, type OutboxEntry, type OutboxStep } from './outbox.js'
 import { Outgoing } from './outgoing.js'
 import { DEFAULT_DEPTH, type Loader, MAX_DEPTH, populate } from './populate.js'
@@ -5239,11 +5244,17 @@ export class EasyCMS<C extends Config = Config> {
   ): Promise<Data> {
     const isDraft = config.drafts === true && (data.status ?? 'draft') === 'draft'
     const locale = this.localeOf(options)
+    const { localization } = this.config
+    const requiredLocales = config.requiredLocales ?? localization?.requiredLocales
+    const defaultMissing: string[] = []
     const result = await validateFields(config.fields, data, {
       operation,
       root: data,
       skipRequired: isDraft,
-      localization: this.config.localization,
+      localization,
+      ...(requiredLocales
+        ? { requiredLocales }
+        : { onDefaultMissing: (path: string) => defaultMissing.push(path) }),
       ...(locale !== undefined && locale !== ALL_LOCALES ? { locale } : {}),
       ...(options.previous ? { previous: options.previous } : {}),
     })
@@ -5277,6 +5288,13 @@ export class EasyCMS<C extends Config = Config> {
       errors.push(...(await this.checkFilterOptions(result.references, selfId, guard)))
 
     if (errors.length > 0) throw new ValidationError(config.slug, errors)
+    if (localization && defaultMissing.length > 0)
+      warnRequiredLocales(
+        isCollection ? 'collection' : 'global',
+        config.slug,
+        defaultMissing,
+        localization.defaultLocale,
+      )
     return clean
   }
 

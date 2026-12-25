@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import type { AdminField } from '@easy-cms/core'
 import { computed, nextTick, ref } from 'vue'
-import { fieldInputId } from '../lib/error-target'
+import { localeName } from '../lib/content-locale'
+import { fieldInputId, fieldsInside, splitErrorPath } from '../lib/error-target'
 import { label, t } from '../lib/i18n'
+import { session } from '../lib/session'
 
 /**
  * After a save that failed: every field to fix, each a link to it. Takes focus, so screen readers
@@ -15,7 +17,13 @@ const props = defineProps<{
 const emit = defineEmits<{ go: [path: string] }>()
 const root = ref<HTMLElement>()
 
-function fieldLabel(path: string): string {
+/** "SEO › Title", with the language when the value of another one is meant: "Title (Thai)". */
+function fieldLabel(errorPath: string): string {
+  const { path, locale } = splitErrorPath(
+    props.fields,
+    errorPath,
+    session.schema?.localization?.locales ?? [],
+  )
   const parts = path.split('.')
   let fields = props.fields
   const names: string[] = []
@@ -26,9 +34,10 @@ function fieldLabel(path: string): string {
       continue
     }
     names.push(label(field.label, field.name))
-    fields = field.fields ?? []
+    fields = fieldsInside(field)
   }
-  return names.join(' › ') || path
+  const name = names.join(' › ') || path
+  return locale ? `${name} (${localeName(locale)})` : name
 }
 
 const items = computed(() =>

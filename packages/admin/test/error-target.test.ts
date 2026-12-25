@@ -1,5 +1,6 @@
+import type { AdminField } from '@easy-cms/core'
 import { describe, expect, it } from 'vitest'
-import { errorTarget, fieldInputId, focusError } from '../app/src/lib/error-target'
+import { errorTarget, fieldInputId, focusError, splitErrorPath } from '../app/src/lib/error-target'
 
 describe('where an error summary link goes (#390)', () => {
   it('names a field input by its path', () => {
@@ -29,5 +30,30 @@ describe('where an error summary link goes (#390)', () => {
       '<input id="field-name" data-page><dialog><input id="field-name" data-drawer></dialog>'
     const dialog = document.querySelector('dialog') as HTMLDialogElement
     expect(errorTarget(dialog, 'name')?.hasAttribute('data-drawer')).toBe(true)
+  })
+})
+
+describe('an error in another content language (#587)', () => {
+  const title = { name: 'title', type: 'text', localized: true } as AdminField
+  const fields = [
+    title,
+    { name: 'seo', type: 'group', fields: [title] },
+    { name: 'links', type: 'array', fields: [title] },
+    { name: 'body', type: 'blocks', blocks: [{ slug: 'hero', fields: [title] }] },
+    { name: 'list', type: 'array', localized: true, fields: [{ name: 'th', type: 'text' }] },
+    { name: 'map', type: 'group', fields: [{ name: 'th', type: 'text' }] },
+  ] as AdminField[]
+  it.each([
+    ['title.th', 'title', 'th'],
+    ['seo.title.th', 'seo.title', 'th'],
+    ['links.0.title.th', 'links.0.title', 'th'],
+    ['body.1.title.th', 'body.1.title', 'th'],
+    ['list.en.0.th', 'list.0.th', 'en'],
+    // The language being edited has no locale in its path; nor has a field named like one.
+    ['title', 'title', null],
+    ['list.0.th', 'list.0.th', null],
+    ['map.th', 'map.th', null],
+  ])('%s', (error, path, locale) => {
+    expect(splitErrorPath(fields, error, ['en', 'th'])).toEqual({ path, locale })
   })
 })
