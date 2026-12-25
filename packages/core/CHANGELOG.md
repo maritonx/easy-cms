@@ -1,5 +1,9 @@
 # @easy-cms/core
 
+## 1.70.0
+
+No changes in this release.
+
 ## 1.69.1
 
 ### Patch Changes
