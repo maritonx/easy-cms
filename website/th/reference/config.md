@@ -312,7 +312,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `search` | `{ fields: string[] }` | — | index เอกสารที่ publish แล้วให้ adapter `search` ของ config: field ที่จะ index เรียงจากสำคัญที่สุด [ค้นหา](/th/guide/search) |
 | `preview` | `({ doc, locale }) => string \| null` | — | หน้าที่แสดงเอกสาร สำหรับ[ตัวอย่างสด](/th/guide/live-preview) |
 | `realtime` | `boolean` | `false` | ให้แอป subscribe การเปลี่ยนแปลงของ collection นี้: `GET <api>/realtime`, `subscribe()` และ `useLive()` ของ client, `cms.subscribe()` ต้องมี migration ของตาราง `realtime-events` [Realtime](/th/guide/realtime) |
-| `access` | `{ read?, create?, update?, delete? }` | ต้อง login | [การควบคุมสิทธิ์](/th/guide/access-control) |
+| `access` | `{ read?, create?, update?, delete?, checkAfterUpdate? }` | ต้อง login | [การควบคุมสิทธิ์](/th/guide/access-control) `checkAfterUpdate`: `true`, `false` หรือฟังก์ชัน [เงื่อนไขที่เอกสารต้องตรงหลังแก้](/th/guide/access-control#check-after-update) |
 | `hooks` | `CollectionHooks` | — | ดู [hooks](#hooks) |
 | `admin` | `CollectionAdmin` | — | ดู [admin components](#admin-components) |
 | `actions` | `CollectionAction[]` | — | ปุ่มที่รันโค้ดของคุณกับเอกสาร: `{ name, label, on?, when?, access?, disabled?, default?, fields?, confirm?, primary?, run }` [Actions](/th/guide/actions) |

@@ -25,6 +25,8 @@ export type ErrorCode =
   | 'TOO_MANY_REQUESTS'
   /** Prove who you are again first (`POST <api>/auth/confirm`); comes with 403. */
   | 'CONFIRM_REQUIRED'
+  /** The change would take the document out of what the user may change; comes with 403. */
+  | 'OUTSIDE_ACCESS'
   | 'CONFIG_ERROR'
   | 'INTERNAL_SERVER_ERROR'
 
@@ -233,6 +235,23 @@ export class ForbiddenError extends EasyCMSError {
   constructor(message = 'You are not allowed to do this', code?: ErrorCode) {
     super(message, 403, code)
     this.name = 'ForbiddenError'
+  }
+}
+
+/**
+ * A change that would leave the document outside `access.checkAfterUpdate`. Says nothing about the
+ * rule. A database adapter throws it when a write doesn't match `after`.
+ */
+export class OutsideAccessError extends ForbiddenError {
+  /** @internal */
+  static override readonly [ERROR_KIND]: string = 'OutsideAccessError'
+
+  constructor() {
+    super(
+      'This change would take the document out of what you are allowed to change',
+      'OUTSIDE_ACCESS',
+    )
+    this.name = 'OutsideAccessError'
   }
 }
 

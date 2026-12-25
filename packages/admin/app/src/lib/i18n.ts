@@ -1291,6 +1291,8 @@ const en = {
   'apiKey.global': 'global',
   'common.error': 'Something went wrong: {message}',
   'common.forbidden': 'You are not allowed to do this.',
+  'common.outsideAccess':
+    'Not saved: this change would take the document out of what you are allowed to change.',
   'common.notFound': 'Page not found.',
   'common.back': 'Back',
   'roles.title': 'Roles',
@@ -2911,6 +2913,7 @@ const th: Record<MessageKey, string> = {
   'apiKey.global': 'global',
   'common.error': 'เกิดข้อผิดพลาด: {message}',
   'common.forbidden': 'คุณไม่มีสิทธิ์ทำรายการนี้',
+  'common.outsideAccess': 'ยังไม่ได้บันทึก: การแก้ไขนี้จะทำให้เอกสารออกนอกขอบเขตที่คุณมีสิทธิ์แก้',
   'common.notFound': 'ไม่พบหน้านี้',
   'common.back': 'ย้อนกลับ',
   'roles.title': 'บทบาท',

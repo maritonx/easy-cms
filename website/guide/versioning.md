@@ -92,9 +92,13 @@ would quietly do nothing.
 | `EASY_CMS_DEP008` | Node.js older than 24.11 | Node.js 24.11 or newer | 2.0 |
 | `EASY_CMS_DEP009` | a webhook with `secret` that still gets `x-easy-cms-signature` | `x-easy-cms-signature-v2`, then [`legacySignature: false`](./webhooks#the-old-signature) | 2.0 |
 | `EASY_CMS_DEP010` | publishing with a localized `required` field empty in the default locale, without `requiredLocales` in the config | [`requiredLocales`](./localization#required): `'default'` or `'written'` | 2.0 makes `'default'` the default |
+| `EASY_CMS_DEP011` | an update that takes a document out of the query `access.update` gave its user, without `checkAfterUpdate` on the collection | [`access.checkAfterUpdate`](./access-control#check-after-update): `true`, `false`, or a function for a rule about the status | 2.0 makes `true` the default, and answers `403` |
 
-`EASY_CMS_DEP007` to `EASY_CMS_DEP009` are said when the server starts, `EASY_CMS_DEP010` once for
-each collection and global, when it happens. `EASY_CMS_DEP007` also counts the after hooks of
+`EASY_CMS_DEP007` to `EASY_CMS_DEP009` are said when the server starts, `EASY_CMS_DEP010` and
+`EASY_CMS_DEP011` once for each collection or global, when it happens. `EASY_CMS_DEP011` can't see
+every case: a rule with `like`, or about list rows or a related document, is only answered by the
+database, so look through the collections whose `access.update` returns a query before you upgrade.
+`EASY_CMS_DEP007` also counts the after hooks of
 plugins, so you may see it without a hook of your own. On an older Node.js,
 `--throw-deprecation` stops at `EASY_CMS_DEP008`: use it on Node.js 24.11 or newer.
 

@@ -33,6 +33,13 @@ function errorText(e: ApiErrorItem): string {
   return key ? t(key, e.params ?? {}) : e.message
 }
 
+/** The change would take the document out of what the user may change (`checkAfterUpdate`). */
+const OUTSIDE = 'OUTSIDE_ACCESS'
+
+/** What a 403 says. */
+export const forbiddenText = (e: ApiError) =>
+  e.errors.some((item) => item.code === OUTSIDE) ? e.message : t('common.forbidden')
+
 export class ApiError extends Error {
   readonly status: number
   readonly errors: ApiErrorItem[]
@@ -40,7 +47,10 @@ export class ApiError extends Error {
   readonly totp: TotpChallenge | undefined
 
   constructor(status: number, errors: ApiErrorItem[], totp?: TotpChallenge) {
-    super(errors.map((e) => e.message).join('; ') || `Request failed (${status})`)
+    super(
+      errors.map((e) => (e.code === OUTSIDE ? t('common.outsideAccess') : e.message)).join('; ') ||
+        `Request failed (${status})`,
+    )
     this.status = status
     this.errors = errors
     this.totp = totp

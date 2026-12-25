@@ -13,7 +13,7 @@ import type {
   UncountedDocs,
   Where,
 } from '@easy-cms/core'
-import { QueryError } from '@easy-cms/core'
+import { OutsideAccessError, QueryError } from '@easy-cms/core'
 import {
   and,
   asc,
@@ -30,6 +30,7 @@ import {
   deleteDocument,
   hydrate,
   insertDocument,
+  matchesRow,
   replaceDocument,
   replaceRowIn,
   toDocument,
@@ -44,6 +45,9 @@ import {
   type SchemaModel,
 } from './schema.js'
 import { uniqueError } from './unique.js'
+
+/** Thrown to roll back a write that was only to be checked. */
+const DRY_RUN = Symbol('dry run')
 
 export const DEFAULT_TABLE_PREFIX = 'ecms_'
 export const DEFAULT_MIGRATION_DIR = 'easy-cms/migrations'
@@ -456,6 +460,7 @@ class DrizzleDatabase implements Database {
   }
 
   readonly outbox = true
+  readonly checksAfterUpdate = true
 
   /** Writes the `outbox` rows of a write (the outbox's, realtime's), in its transaction. */
   private async writeOutbox(
@@ -492,6 +497,8 @@ class DrizzleDatabase implements Database {
     id: ID
     data: Record<string, unknown>
     outbox?: OutboxRow | readonly OutboxRow[] | undefined
+    after?: Where | undefined
+    dryRun?: boolean | undefined
   }): Promise<RawDocument>
   update(args: {
     collection: string
@@ -499,6 +506,8 @@ class DrizzleDatabase implements Database {
     data: Record<string, unknown>
     where: Where
     outbox?: OutboxRow | readonly OutboxRow[] | undefined
+    after?: Where | undefined
+    dryRun?: boolean | undefined
   }): Promise<RawDocument | null>
   async update(args: {
     collection: string
@@ -506,9 +515,12 @@ class DrizzleDatabase implements Database {
     data: Record<string, unknown>
     where?: Where
     outbox?: OutboxRow | readonly OutboxRow[] | undefined
+    after?: Where | undefined
+    dryRun?: boolean | undefined
   }): Promise<RawDocument | null> {
     const model = this.model(args.collection)
     const condition = args.where ? this.where(args.collection, args.where) : undefined
+    const after = args.after ? this.where(args.collection, args.after) : undefined
     const written = await this.write(() =>
       this.db.transaction(async (tx: DrizzleDb) => {
         const written = await replaceDocument(
@@ -519,10 +531,15 @@ class DrizzleDatabase implements Database {
           model.config.drafts === true,
           condition,
         )
+        // Throwing rolls it all back: this transaction is a savepoint inside `cms.transaction`.
+        if (written && after && !(await matchesRow(tx, model.root, args.id, after)))
+          throw new OutsideAccessError()
+        if (args.dryRun) throw DRY_RUN
         if (written) await this.writeOutbox(tx, args.outbox, args.id)
         return written
       }),
     ).catch((error: unknown) => {
+      if (error === DRY_RUN) return true
       throw uniqueError(model, error) ?? error
     })
     if (!written) return null

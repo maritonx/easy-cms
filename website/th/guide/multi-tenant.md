@@ -162,6 +162,7 @@ plugin ใช้ส่วนของ core ที่คุณใช้เอง�
 - **`onRequest`** ใน config หา `context` ของแต่ละ request (ในที่นี้คือ tenant) และผู้ใช้ใน context นั้น (บทบาทใน tenant, `scoped`)
   กฎสิทธิ์ hook และ `filterOptions` ได้รับ `context` และ Local API รับเป็นตัวเลือกได้ `onRequest` เป็นรายการได้:
   plugin เพิ่มของตัวเองต่อจากของคุณ เห็นผู้ใช้ที่ของคุณคืนมา และรวม `context` เข้ากับของคุณ
+- **[`checkAfterUpdate`](./access-control#check-after-update)** ของ collection ทำงานภายใน tenant: ไม่ว่าตั้งค่าไหน มีเฉพาะผู้ใช้ที่เข้าถึงทุก tenant ที่ย้ายเอกสารไป tenant อื่นได้
 - **ผู้ใช้ที่ `scoped`** เป็น admin เฉพาะส่วนของตัวเอง ตั้งค่า สำรองข้อมูล บทบาท และ API key ของคนอื่นต้องเป็น admin ของทั้งระบบ
 - **global ที่มี `scope`** เก็บค่าแยกตาม scope
 - **`uniqueWithin`** ใช้ได้กับทุก field ที่ unique พร้อม unique index ต่อ scope ในฐานข้อมูล

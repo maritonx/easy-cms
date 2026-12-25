@@ -75,6 +75,14 @@ export interface CollectionAccess {
   readonly create?: Access
   readonly update?: Access
   readonly delete?: Access
+  /**
+   * Whether an update may take a document out of what `update` allows, when that returns a
+   * `Where`: `true`, the document must still match it after the change; `false`, it need not (it
+   * can be handed over); a function returns the `Where` it must match then, or `true` or `false`
+   * to allow or refuse, e.g. for a rule about the status. The database checks what it saved, and
+   * a change that doesn't match is rolled back. Default: not checked; 2.0 makes it `true`.
+   */
+  readonly checkAfterUpdate?: boolean | Access
 }
 
 export interface GlobalAccess {

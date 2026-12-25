@@ -2,7 +2,7 @@
 import type { AdminField, Version, VersionSummary } from '@easy-cms/core'
 import { ref, watch } from 'vue'
 import FieldList from '../fields/FieldList.vue'
-import { ApiError, api, type Paginated } from '../lib/api'
+import { ApiError, api, forbiddenText, type Paginated } from '../lib/api'
 import { toFormValues } from '../lib/fields'
 import { formatDate, t } from '../lib/i18n'
 import { useDelayedLoading } from '../lib/loading'
@@ -47,7 +47,7 @@ async function load(reset = true) {
     hasMore.value = result.hasNextPage
     error.value = ''
   } catch (e) {
-    error.value = e instanceof ApiError && e.status === 403 ? t('common.forbidden') : String(e)
+    error.value = e instanceof ApiError && e.status === 403 ? forbiddenText(e) : String(e)
   } finally {
     loaded.value = true
   }

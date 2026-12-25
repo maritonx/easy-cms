@@ -37,7 +37,7 @@ import FieldLayout from '../fields/FieldLayout.vue'
 import FieldList from '../fields/FieldList.vue'
 import { actionLabel, pageActions, useActions } from '../lib/actions'
 import { aiFeature, loadAiStatus } from '../lib/ai'
-import { ApiError, api, type Doc } from '../lib/api'
+import { ApiError, api, type Doc, forbiddenText } from '../lib/api'
 import { useComputedFields } from '../lib/computed'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
 import { focusError, splitErrorPath } from '../lib/error-target'
@@ -561,8 +561,7 @@ async function action(path: 'unpublish' | 'discard-draft') {
   } catch (e) {
     message.value = {
       kind: 'error',
-      text:
-        e instanceof ApiError && e.status === 403 ? t('common.forbidden') : (e as Error).message,
+      text: e instanceof ApiError && e.status === 403 ? forbiddenText(e) : (e as Error).message,
     }
   } finally {
     saving.value = false
@@ -645,7 +644,7 @@ async function save(status?: 'draft' | 'published', overwrite = false) {
         text: Object.keys(errors.value).length
           ? t('edit.fixErrors')
           : e.status === 403
-            ? t('common.forbidden')
+            ? forbiddenText(e)
             : e.message,
       }
     } else {
@@ -668,8 +667,7 @@ async function remove(query = '') {
     deleting.value = false
     message.value = {
       kind: 'error',
-      text:
-        e instanceof ApiError && e.status === 403 ? t('common.forbidden') : (e as Error).message,
+      text: e instanceof ApiError && e.status === 403 ? forbiddenText(e) : (e as Error).message,
     }
   }
 }

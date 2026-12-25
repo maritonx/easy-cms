@@ -151,6 +151,7 @@ origin เหล่านั้น ส่วน origin อื่นจะไม�
 | `BAD_USER_INPUT` | 400 | query หรือ argument ผิด เช่น field ที่ไม่มีใน `where` หรือ `limit=500` |
 | `UNAUTHORIZED` | 401 | ยังไม่เข้าสู่ระบบในที่ที่ต้องเข้า (พร้อม `WWW-Authenticate: Bearer`) |
 | `FORBIDDEN` | 403 | ไม่มีสิทธิ์ |
+| `OUTSIDE_ACCESS` | 403 | การแก้จะพาเอกสารออกนอกขอบเขตที่คุณแก้ได้ ([`checkAfterUpdate`](./access-control#check-after-update)) ไม่มีอะไรถูกบันทึก |
 | `CONFIRM_REQUIRED` | 403 | ต้อง[ยืนยันว่าเป็นคุณ](./auth#confirm)ก่อนด้วย `POST /auth/confirm` |
 | `NOT_FOUND` | 404 | ไม่มีเอกสาร collection หรือ route นั้น |
 | `METHOD_NOT_ALLOWED` | 405 | route นี้รับ method อื่น (ดูใน `Allow`) |

@@ -271,11 +271,18 @@ export function matchesWhere(where: Where, doc: Record<string, unknown>): boolea
       continue
     }
     let value: unknown = doc
-    for (const part of key.split('.'))
-      value =
-        value && typeof value === 'object' && !Array.isArray(value)
-          ? (value as Record<string, unknown>)[part]
-          : undefined
+    let known = true
+    for (const part of key.split('.')) {
+      if (value === null || value === undefined) break
+      // Into the rows of a list, or the document an id points to: the database's to answer.
+      known = typeof value === 'object' && !Array.isArray(value)
+      if (!known) break
+      value = (value as Record<string, unknown>)[part]
+    }
+    if (!known) {
+      all(undefined)
+      continue
+    }
     value = comparable(value)
     if (Array.isArray(value) || (value !== null && typeof value === 'object')) {
       all(undefined)

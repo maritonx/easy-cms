@@ -32,6 +32,7 @@ const config = defineConfig({
         read: ownBranch,
         update: ownBranch,
         delete: ownBranch,
+        checkAfterUpdate: true,
         create: ({ user }) => user?.role === 'admin' || Boolean(user?.branch),
       },
       hooks: {
