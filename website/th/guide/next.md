@@ -23,6 +23,13 @@ const nextConfig: NextConfig = {}
 export default withEasyCMS(nextConfig)
 ```
 
+`withEasyCMS(nextConfig, options)` รับตัวเลือกเหล่านี้:
+
+| ตัวเลือก | ค่าเริ่มต้น | |
+|---|---|---|
+| `configPath` | `easy-cms.config.ts` | path ไปยัง config ของ Easy CMS |
+| `generator` | `true` | ส่ง header `X-Generator: Easy CMS` โดยไม่บอกเวอร์ชัน เพื่อให้เครื่องมือที่ตรวจว่าเว็บใช้ซอฟต์แวร์อะไรรู้จัก ตั้งเป็น `false` เพื่อปิด เว็บแบบ static export (`output: 'export'`) ไม่ส่ง header นี้ |
+
 **2. เพิ่ม route handler** path ของ handler ต้องตรงกับ `routes.api` และ `admin.path`:
 
 ```ts

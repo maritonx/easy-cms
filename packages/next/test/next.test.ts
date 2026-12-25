@@ -183,6 +183,38 @@ describe('withEasyCMS', () => {
     }
   })
 
+  describe('X-Generator', () => {
+    type WithHeaders = { headers?: () => Promise<{ source: string; headers: unknown[] }[]> }
+    const ours = { source: '/:path*', headers: [{ key: 'X-Generator', value: 'Easy CMS' }] }
+    const run = async (
+      nextConfig: Parameters<typeof withEasyCMS>[0],
+      options?: Parameters<typeof withEasyCMS>[1],
+    ) =>
+      (await withEasyCMS(nextConfig, options)('phase-production-build', {
+        defaultConfig: {},
+      })) as WithHeaders
+
+    it('is sent with every page, without a version', async () => {
+      expect(await (await run({})).headers?.()).toEqual([ours])
+    })
+
+    it("keeps the project's own headers, after ours so they win", async () => {
+      const mine = { source: '/a', headers: [{ key: 'X-Generator', value: 'Mine' }] }
+      const nextConfig: NextConfig = { headers: async () => [mine] }
+      expect(await (await run(nextConfig as object)).headers?.()).toEqual([ours, mine])
+    })
+
+    it('is not sent with generator: false, and keeps the project headers as they are', async () => {
+      const headers = async () => []
+      expect((await run({}, { generator: false })).headers).toBeUndefined()
+      expect((await run({ headers } as object, { generator: false })).headers).toBe(headers)
+    })
+
+    it('is not added to a static export, which has no server to send it', async () => {
+      expect((await run({ output: 'export' } as object)).headers).toBeUndefined()
+    })
+  })
+
   it('accepts a config function', async () => {
     const make = withEasyCMS(async (phase) => ({ env: { PHASE: phase } }))
     const result = await make('phase-development-server', { defaultConfig: {} })

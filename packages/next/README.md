@@ -19,6 +19,8 @@ import { withEasyCMS } from '@easy-cms/next/config'
 export default withEasyCMS({ /* your Next config */ })
 ```
 
+It also sends `X-Generator: Easy CMS` (no version) with your pages; `withEasyCMS(config, { generator: false })` turns that off.
+
 **2. Add two route handlers** (paths match `routes.api` and `admin.path` in your Easy CMS config):
 
 ```ts

@@ -11,6 +11,7 @@ await setup({
   rootDir: fixture,
   dev: true,
   env: { EASY_CMS_TEST_NO_ADMIN: '1' },
+  nuxtConfig: { easyCms: { generator: false } } as object,
   setupTimeout: macOS ? 280_000 : 180_000,
   ...(macOS && { serverStartTimeout: 180_000 }),
 })
@@ -25,5 +26,11 @@ describe('@easy-cms/nuxt without the admin UI (#442)', () => {
     }
     expect((await fetch('/api/cms/posts')).status).toBe(200)
     expect((await fetch('/api/cms/admin/ui/schema')).status).toBe(404)
+  })
+
+  it('adds no generator tag with `generator: false`', async () => {
+    const html = await (await fetch('/')).text()
+    expect(html).toContain('id="titles"')
+    expect(html).not.toContain('name="generator"')
   })
 })

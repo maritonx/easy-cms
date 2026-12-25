@@ -15,6 +15,7 @@ export default defineNuxtConfig({
   easyCms: {
     // configPath: 'easy-cms.config.ts',
     // trustProxy: false,
+    // generator: true,
   },
 })
 ```
@@ -47,6 +48,7 @@ export default defineEventHandler(async (event) => {
 |---|---|---|
 | `configPath` | `easy-cms.config.ts` | path ไปยัง config ของ Easy CMS |
 | `trustProxy` | `false` | ใช้ที่อยู่ตัวสุดท้ายของ `X-Forwarded-For` (ตัวที่ proxy ของคุณเพิ่ม) เป็น IP ของ client สำหรับจำกัดอัตราการเข้าสู่ระบบ และการตรวจ origin ของ CSRF จะเชื่อ `X-Forwarded-Host` ด้วย ใช้เฉพาะหลัง proxy ที่คุณควบคุม บน Vercel และ Netlify ระบบรู้จักเองโดยไม่ต้องเปิด |
+| `generator` | `true` | เพิ่ม `<meta name="generator" content="Easy CMS">` ในหน้าเว็บของคุณ โดยไม่บอกเวอร์ชัน เพื่อให้เครื่องมือที่ตรวจว่าเว็บใช้ซอฟต์แวร์อะไรรู้จัก ตั้งเป็น `false` เพื่อปิด ถ้าคุณมี `generator` ใน `app.head.meta` อยู่แล้ว ระบบจะใช้ของคุณ |
 
 ## หมายเหตุ {#notes}
 

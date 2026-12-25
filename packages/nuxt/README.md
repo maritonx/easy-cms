@@ -19,6 +19,7 @@ export default defineNuxtConfig({
   easyCms: {
     // configPath: 'easy-cms.config.ts',
     // trustProxy: false, // use X-Forwarded-For for login rate limiting
+    // generator: false, // no <meta name="generator" content="Easy CMS"> on your pages
   },
 })
 ```

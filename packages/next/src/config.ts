@@ -26,6 +26,16 @@ export type NextConfigInput<T extends object = NextConfigLike> =
 export interface WithEasyCMSOptions {
   /** Path to the Easy CMS config, relative to the project root. Default: `easy-cms.config.ts` (or .mts/.js/.mjs). */
   readonly configPath?: string
+  /**
+   * Sends `X-Generator: Easy CMS` with every page, so tools that detect a site's software (Wappalyzer)
+   * recognize it. It never says the version. Default: `true`.
+   */
+  readonly generator?: boolean
+}
+
+interface HeaderRule {
+  source: string
+  headers: { key: string; value: string }[]
 }
 
 /**
@@ -48,6 +58,11 @@ export const SERVER_EXTERNAL_PACKAGES = [
   'jiti',
 ]
 
+const GENERATOR_HEADER: HeaderRule = {
+  source: '/:path*',
+  headers: [{ key: 'X-Generator', value: 'Easy CMS' }],
+}
+
 /**
  * Wraps `next.config.ts` so the server build includes what Easy CMS needs at runtime:
  *
@@ -68,6 +83,9 @@ export function withEasyCMS<T extends object = NextConfigLike>(
     const config = typeof nextConfig === 'function' ? await nextConfig(phase, ctx) : nextConfig
     const base = config as T & NextConfigLike
     const root = process.cwd()
+    const { headers, output } = base as { headers?: () => Promise<HeaderRule[]>; output?: string }
+    // A static export has no server to send headers, and Next warns about them.
+    const generator = options.generator !== false && output !== 'export'
     const include = [...(await tracedFiles(root, options.configPath))]
     return {
       ...base,
@@ -78,6 +96,10 @@ export function withEasyCMS<T extends object = NextConfigLike>(
         ...base.outputFileTracingIncludes,
         '/**': [...(base.outputFileTracingIncludes?.['/**'] ?? []), ...include],
       },
+      // First, so an X-Generator of the project's own wins: Next uses the last match.
+      ...(generator && {
+        headers: async () => [GENERATOR_HEADER, ...((await headers?.()) ?? [])],
+      }),
     }
   }
 }

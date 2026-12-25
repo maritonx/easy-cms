@@ -23,6 +23,13 @@ const nextConfig: NextConfig = {}
 export default withEasyCMS(nextConfig)
 ```
 
+`withEasyCMS(nextConfig, options)` takes these options:
+
+| Option | Default | |
+|---|---|---|
+| `configPath` | `easy-cms.config.ts` | Path to the Easy CMS config. |
+| `generator` | `true` | Sends `X-Generator: Easy CMS`, without a version, so tools that detect a site's software recognize it. `false` turns it off. A static export (`output: 'export'`) never sends it. |
+
 **2. Add the route handlers.** Their paths must match `routes.api` and `admin.path`:
 
 ```ts
