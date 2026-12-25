@@ -225,9 +225,7 @@ describe('notifyPlugin', () => {
         .sort(),
     ).toEqual(['1', '1', '2'])
     // The row is marked sent once Telegram has answered: a moment after the message arrives.
-    await waitFor(async () =>
-      expect((await rows(cms)).every((r) => r.state === 'sent')).toBe(true),
-    )
+    await waitFor(async () => expect((await rows(cms)).every((r) => r.state === 'sent')).toBe(true))
   })
 
   it('retries after 1, 5 and 30 minutes, then marks the connection broken', async () => {
