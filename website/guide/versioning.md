@@ -91,8 +91,10 @@ would quietly do nothing.
 | `EASY_CMS_DEP007` | after hooks, webhooks or `httpCache.purge` without `outbox` in the config | `outbox: true` or `outbox: false` | 2.0 turns the [outbox](./hooks#outbox) on |
 | `EASY_CMS_DEP008` | Node.js older than 24.11 | Node.js 24.11 or newer | 2.0 |
 | `EASY_CMS_DEP009` | a webhook with `secret` that still gets `x-easy-cms-signature` | `x-easy-cms-signature-v2`, then [`legacySignature: false`](./webhooks#the-old-signature) | 2.0 |
+| `EASY_CMS_DEP010` | publishing with a localized `required` field empty in the default locale, without `requiredLocales` in the config | [`requiredLocales`](./localization#required): `'default'` or `'written'` | 2.0 makes `'default'` the default |
 
-The last three are said when the server starts. `EASY_CMS_DEP007` also counts the after hooks of
+`EASY_CMS_DEP007` to `EASY_CMS_DEP009` are said when the server starts, `EASY_CMS_DEP010` once for
+each collection and global, when it happens. `EASY_CMS_DEP007` also counts the after hooks of
 plugins, so you may see it without a hook of your own. On an older Node.js,
 `--throw-deprecation` stops at `EASY_CMS_DEP008`: use it on Node.js 24.11 or newer.
 

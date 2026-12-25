@@ -10,7 +10,7 @@ import {
   Link2,
   Trash2,
 } from '@lucide/vue'
-import { computed, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import ActionDialog from '../components/ActionDialog.vue'
 import ActivityPanel from '../components/ActivityPanel.vue'
@@ -40,7 +40,7 @@ import { aiFeature, loadAiStatus } from '../lib/ai'
 import { ApiError, api, type Doc } from '../lib/api'
 import { useComputedFields } from '../lib/computed'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
-import { focusError } from '../lib/error-target'
+import { focusError, splitErrorPath } from '../lib/error-target'
 import { initialValues, snapshot, titleOf, toFormValues } from '../lib/fields'
 import { formatBytes, formatDate, label, singularize, t } from '../lib/i18n'
 import { listPath } from '../lib/list-memory'
@@ -300,7 +300,15 @@ const topPanels = computed(() => (collection?.sidebar ?? []).filter((p) => p.pos
 const otherPanels = computed(() => (collection?.sidebar ?? []).filter((p) => p.position !== 'top'))
 
 /** Opens the tab or section of a field with an error, and focuses it. */
-async function goToError(path: string) {
+/** Goes to the field with the error; to its language first, when that is another one. */
+async function goToError(errorPath: string) {
+  const locales = session.schema?.localization?.locales ?? []
+  const { path, locale } = splitErrorPath(collection?.fields ?? [], errorPath, locales)
+  if (locale) {
+    await switchLocale(locale)
+    if (contentLocale() !== locale) return
+    await nextTick()
+  }
   await layoutRef.value?.reveal(path)
   // The title is the heading input, unless your own form draws it (`field-<path>` then).
   focusError(document, path, collection?.editComponent ? undefined : titleField.value?.name)

@@ -162,6 +162,7 @@ export type {
   PluginTypes,
   PreviewURL,
   RealtimeConfig,
+  RequiredLocales,
   ResolvedConfig,
   RoutesConfig,
   SidebarPanel,

@@ -33,13 +33,14 @@ const AUDIT = keys('keepDays values failedLogins scope')
 const RATE_LIMIT = keys('window anonymous users apiKeys')
 const REALTIME = keys('retentionHours pollMs heartbeatMs maxPerUser maxConnections')
 const LOGS = keys('format requests')
-const COLLECTION = keys(`slug labels fields useAsTitle drafts versions schedule preview access hooks
+const COLLECTION =
+  keys(`slug labels fields useAsTitle drafts versions schedule requiredLocales preview access hooks
   admin httpCache search actions listActions realtime stateMachine`)
 const ACTION = keys('name label on when access disabled default fields confirm primary run')
 // `on` is checked by validate-config: a list action has no places.
 const LIST_ACTION = keys('name label on when access default fields confirm primary run')
 const GLOBAL = keys(
-  'slug label fields drafts versions schedule preview access hooks scope admin httpCache',
+  'slug label fields drafts versions schedule requiredLocales preview access hooks scope admin httpCache',
 )
 // Typed against the interfaces, so an option added there and forgotten here doesn't compile: the
 // admin's `permissions` was warned about as unknown in 1.37–1.39.

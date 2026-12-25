@@ -265,6 +265,7 @@ The other entries of `admin.dashboard`:
 | `locales` | `string[]` | — | Content locales, e.g. `['th', 'en']`. [Localization](/guide/localization) |
 | `defaultLocale` | `string` | the first locale | Used when no locale is given; its values fill empty ones. |
 | `fallback` | `boolean` | `true` | Reads return the default locale's value when a value is empty. |
+| `requiredLocales` | `'default' \| 'all' \| 'written'` | `'written'` | The locales a localized `required` field needs a value in to publish. 2.0 makes it `'default'`. [Required fields](/guide/localization#required) |
 
 <!-- api: WebhookConfig -->
 ## webhooks
@@ -309,6 +310,7 @@ Admins see, run and pause them on Settings → Jobs. [Jobs](/guide/jobs)
 | `drafts` | `boolean` | `false` | Adds `status` (`draft` \| `published`). [Drafts](/guide/drafts) |
 | `versions` | `boolean \| VersionsConfig` | `false` | Keep a version of every save. See [versions](#versions). |
 | `schedule` | `boolean` | `false` | Publish and unpublish at a set time (needs `drafts`). |
+| `requiredLocales` | `'default' \| 'all' \| 'written'` | the config's | Overrides `localization.requiredLocales`. [Required fields](/guide/localization#required) |
 | `httpCache` | `false \| { sMaxAge?, staleWhileRevalidate? }` | the config's | This collection's [httpCache](#httpcache) times, or `false` to keep its reads `no-store`. |
 | `search` | `{ fields: string[] }` | — | Indexes published documents for the config's `search` adapter: the fields to index, most important first. [Search](/guide/search) |
 | `preview` | `({ doc, locale }) => string \| null` | — | The page showing a document, for [live preview](/guide/live-preview). |
@@ -378,6 +380,7 @@ Every hook also gets `user`, `cms` and `slug`.
 | `drafts` | `boolean` | `false` | |
 | `versions` | `boolean \| VersionsConfig` | `false` | |
 | `schedule` | `boolean` | `false` | Needs `drafts`. |
+| `requiredLocales` | `'default' \| 'all' \| 'written'` | the config's | Overrides `localization.requiredLocales`. [Required fields](/guide/localization#required) |
 | `httpCache` | `false \| { sMaxAge?, staleWhileRevalidate? }` | the config's | As for collections. |
 | `preview` | `({ doc, locale }) => string \| null` | — | |
 | `access` | `{ read?, update? }` | logged in | |

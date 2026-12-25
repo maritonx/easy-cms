@@ -129,6 +129,10 @@ export async function resolveConfig(input: Config | ResolvedConfig): Promise<Res
           locales: config.localization.locales,
           defaultLocale: config.localization.defaultLocale ?? config.localization.locales[0] ?? '',
           fallback: config.localization.fallback ?? true,
+          // Unset stays unset: publishing without the default locale is then warned about.
+          ...(config.localization.requiredLocales
+            ? { requiredLocales: config.localization.requiredLocales }
+            : {}),
         }
       : null,
     routes: { api: `/${trimSlashes(config.routes?.api ?? DEFAULT_API_PATH)}` },

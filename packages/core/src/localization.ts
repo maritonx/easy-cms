@@ -3,7 +3,8 @@ import type { LocalizationConfig } from './config.js'
 import { type Field, hasRows, rowFields } from './fields.js'
 
 type Data = Record<string, unknown>
-export type Localization = Required<LocalizationConfig>
+export type Localization = Required<Omit<LocalizationConfig, 'requiredLocales'>> &
+  Pick<LocalizationConfig, 'requiredLocales'>
 
 /** Read every locale at once: localized fields come back as `{ [locale]: value }`. */
 export const ALL_LOCALES = 'all'

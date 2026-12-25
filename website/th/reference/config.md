@@ -263,6 +263,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `locales` | `string[]` | — | ภาษาของเนื้อหา เช่น `['th', 'en']` [หลายภาษา](/th/guide/localization) |
 | `defaultLocale` | `string` | ภาษาแรก | ใช้เมื่อไม่ระบุภาษา และใช้เติมค่าที่ว่าง |
 | `fallback` | `boolean` | `true` | ถ้าค่าว่าง จะอ่านค่าจากภาษาเริ่มต้นแทน |
+| `requiredLocales` | `'default' \| 'all' \| 'written'` | `'written'` | ภาษาที่ field ที่ localized และ `required` ต้องมีค่าก่อนเผยแพร่ 2.0 จะใช้ `'default'` [field ที่บังคับ](/th/guide/localization#required) |
 
 <!-- api: WebhookConfig -->
 ## webhooks {#webhooks}
@@ -306,6 +307,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `drafts` | `boolean` | `false` | เพิ่ม `status` (`draft` \| `published`) [ฉบับร่าง](/th/guide/drafts) |
 | `versions` | `boolean \| VersionsConfig` | `false` | เก็บเวอร์ชันทุกครั้งที่บันทึก ดู [versions](#versions) |
 | `schedule` | `boolean` | `false` | เผยแพร่และยกเลิกตามเวลา (ต้องมี `drafts`) |
+| `requiredLocales` | `'default' \| 'all' \| 'written'` | ตาม config | ใช้แทน `localization.requiredLocales` [field ที่บังคับ](/th/guide/localization#required) |
 | `httpCache` | `false \| { sMaxAge?, staleWhileRevalidate? }` | ตาม config | เวลา [httpCache](#httpcache) ของ collection นี้ หรือ `false` ให้การอ่านเป็น `no-store` |
 | `search` | `{ fields: string[] }` | — | index เอกสารที่ publish แล้วให้ adapter `search` ของ config: field ที่จะ index เรียงจากสำคัญที่สุด [ค้นหา](/th/guide/search) |
 | `preview` | `({ doc, locale }) => string \| null` | — | หน้าที่แสดงเอกสาร สำหรับ[ตัวอย่างสด](/th/guide/live-preview) |
@@ -375,6 +377,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `drafts` | `boolean` | `false` | |
 | `versions` | `boolean \| VersionsConfig` | `false` | |
 | `schedule` | `boolean` | `false` | ต้องมี `drafts` |
+| `requiredLocales` | `'default' \| 'all' \| 'written'` | ตาม config | ใช้แทน `localization.requiredLocales` [field ที่บังคับ](/th/guide/localization#required) |
 | `httpCache` | `false \| { sMaxAge?, staleWhileRevalidate? }` | ตาม config | เหมือน collection |
 | `preview` | `({ doc, locale }) => string \| null` | — | |
 | `access` | `{ read?, update? }` | ต้อง login | |

@@ -32,6 +32,7 @@ export default defineConfig({
 | `locales` | required | Locale codes, e.g. `['th', 'en']` or `['en', 'en-GB']` |
 | `defaultLocale` | the first | Used when no locale is given; its values fill empty ones |
 | `fallback` | `true` | Reads return the default locale's value when a locale's value is empty |
+| `requiredLocales` | `'written'` | The locales a `required` field needs a value in to publish: [Required fields](#required) |
 
 `localized: true` works on text, textarea, email, slug, rich text, number, boolean, date, JSON,
 select, upload, relationship (also `hasMany`), array and blocks fields. A localized array or blocks
@@ -53,7 +54,8 @@ await cms.update('posts', id, { title: 'Hello' }, { locale: 'en' }) // Thai titl
   locales. `locale: 'all'` writes `{ [locale]: value }` maps directly.
 - Reads with `locale: 'all'` are typed that way too: `title` is `{ th?: string | null; en?: …}`
   ([TypeScript](./typescript#every-locale-at-once)).
-- `required` and custom `validate` apply to the locale being written ([Limits](#limits)).
+- `required` applies to the locale being written, unless you [choose others](#required). Custom
+  `validate` always applies to the locale being written.
 - `where` and `sort` use the locale being read: `{ locale: 'en', where: { title: { like: 'x' } } }`
   matches English titles. Name a locale explicitly with `title.en`. They see stored values, not
   fallbacks ([Limits](#limits)).
@@ -61,6 +63,39 @@ await cms.update('posts', id, { title: 'Hello' }, { locale: 'en' }) // Thai titl
 - Versions keep every locale, and restoring brings them all back.
 
 Over REST add `?locale=en` (or `all`) and `?fallbackLocale=false`, on reads and writes.
+
+## Required fields {#required}
+
+`requiredLocales` says in which locales a localized `required` field must have a value to be
+published:
+
+```ts
+export default defineConfig({
+  localization: { locales: ['en', 'th'], requiredLocales: 'default' },
+  collections: [
+    { slug: 'posts', drafts: true, fields: [/* … */] },
+    // Written in one language only, whichever it is.
+    { slug: 'local-news', drafts: true, requiredLocales: 'written', fields: [/* … */] },
+  ],
+})
+```
+
+| Value | A document is published when its required fields have a value in |
+|---|---|
+| `'default'` | the default locale, whichever locale is saved |
+| `'all'` | every locale |
+| `'written'` | the locale the save writes: the one given, else the default one. The others may be empty, the default included |
+
+- A collection or global can set its own, which overrides the one in `localization`.
+- Only publishing asks for them: a draft may be incomplete. Without `drafts`, every save publishes.
+- An error in another locale than the one saved names it, `title.th`. The admin shows it as
+  "Title (Thai)", and its link switches to that language.
+
+Without the option, 1.x works as `'written'`, and logs
+[`EASY_CMS_DEP010`](./versioning#current-deprecations) when it publishes a document without the
+default locale. **2.0 makes `'default'` the default**: set it now, or set `'written'` to keep
+publishing in one language. Documents published before stay published, and are asked for the missing
+values the next time they are saved as published.
 
 ## Admin
 
@@ -120,28 +155,6 @@ Each localized field gets one column per locale. The default locale keeps the pl
   which are empty: an English `slug` lookup doesn't find it, and sorting English by `title` treats
   it as untitled. Query the locale that has the value (`locale: 'th'`, or the path `slug.th`), or
   give every locale a slug.
-- **`required` checks only the locale being written**
-  ([#587](https://github.com/maritonx/easy-cms/issues/587)). A localized `required` field must
-  have a value in the locale the save writes: the one given, else the default locale (also with
-  `locale: 'all'`). Other locales, the default included, may stay empty: a post saved with
-  `locale: 'th'` passes with `title.en` empty, and can be published. The list's **Translations**
-  column shows the missing locale. To require one before publishing, check it in a `beforeChange`
-  hook, where localized fields are `{ th, en }` maps:
-
-  ```ts
-  import { ValidationError } from '@easy-cms/core'
-
-  hooks: {
-    beforeChange: [
-      ({ data }) => {
-        const title = data.title as { en?: string | null } | undefined
-        if (data.status === 'published' && !title?.en)
-          throw new ValidationError('posts', [{ field: 'title', message: 'needs English to publish' }])
-      },
-    ],
-  },
-  ```
-
 - **No publishing per locale** ([#588](https://github.com/maritonx/easy-cms/issues/588)). `status`,
   scheduled publishing and versions belong to the whole document: publishing it publishes every
   locale, an unfinished translation included. Finish translations in a [draft](./drafts) and

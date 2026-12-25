@@ -994,6 +994,8 @@ function validateMembers(members: unknown, roles: readonly string[], add: Add) {
       add(`auth.members.pages.${key}`, 'must be a path or URL', "e.g. '/account/verify'")
 }
 
+const REQUIRED_LOCALES = new Set<unknown>(['default', 'all', 'written'])
+
 function validateLocalization(config: Config, add: Add) {
   const localization = config.localization
   if (localization !== undefined && localization !== false) {
@@ -1019,6 +1021,14 @@ function validateLocalization(config: Config, add: Add) {
       }
     }
   }
+  const required = (value: unknown, path: string) => {
+    if (value === undefined) return
+    if (!REQUIRED_LOCALES.has(value))
+      add(path, `must be 'default', 'all' or 'written' (got ${JSON.stringify(value)})`)
+    else if (!localization)
+      add(path, 'needs `localization` in the config', "localization: { locales: ['th', 'en'] }")
+  }
+  if (localization) required(localization.requiredLocales, 'localization.requiredLocales')
 
   const walk = (fields: readonly Field[] | undefined, path: string, insideLocalized = false) => {
     if (!Array.isArray(fields)) return
@@ -1053,6 +1063,10 @@ function validateLocalization(config: Config, add: Add) {
           walk(block?.fields, `${fieldPath}.blocks.${block?.slug}`, inside)
     }
   }
+  for (const [i, c] of (config.collections ?? []).entries())
+    required(c?.requiredLocales, `collections[${i}].requiredLocales`)
+  for (const [i, g] of (config.globals ?? []).entries())
+    required(g?.requiredLocales, `globals[${i}].requiredLocales`)
   for (const [i, c] of (config.collections ?? []).entries())
     walk(c?.fields, `collections[${i}].fields`)
   for (const [i, g] of (config.globals ?? []).entries()) walk(g?.fields, `globals[${i}].fields`)
