@@ -58,7 +58,11 @@ beforeAll(async () => {
 })
 afterAll(async () => {
   await cms.destroy()
-  rmSync(dir, { recursive: true, force: true })
+  try {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
+  } catch {
+    // Windows may still hold the SQLite file; the OS cleans temp.
+  }
 })
 
 const options = (user: Partial<AuthUser>) => ({
