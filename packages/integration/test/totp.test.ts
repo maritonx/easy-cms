@@ -11,7 +11,7 @@ import {
 } from '@easy-cms/core'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { type MockProvider, startMockProvider } from '../../auth-oauth/test/mock-provider.js'
-import { db, open, rawQuery, SECRET, table, tempProject } from './helpers.js'
+import { clockHeld, db, open, rawQuery, SECRET, table, tempProject } from './helpers.js'
 
 /**
  * Authenticator apps (#165, ADR-0084): every way of signing in with a password asks for the code,
@@ -40,6 +40,10 @@ function app(secret: string, step = 0): string {
   const at = (mac[19] as number) & 15
   return String((mac.readUInt32BE(at) & 0x7fffffff) % 1_000_000).padStart(6, '0')
 }
+
+/** Sends the code of one step ago, which leaves the current one for later in the test. */
+const withLastCode = <T>(secret: string, send: (code: string) => Promise<T>) =>
+  clockHeld(() => send(app(secret, -1)))
 
 type Jar = Map<string, string>
 async function call(path: string, jar: Jar = new Map(), json?: unknown, method = 'POST') {
@@ -95,7 +99,9 @@ async function enrol(email: string) {
   const { jar } = await login(email)
   const setup = await post('/auth/totp/setup', { password: PASSWORD }, jar)
   const { secret, token } = setup.body as unknown as { secret: string; token: string }
-  const done = await post('/auth/totp/confirm', { token, code: app(secret, -1) }, jar)
+  const done = await withLastCode(secret, (code) =>
+    post('/auth/totp/confirm', { token, code }, jar),
+  )
   expect(done.status).toBe(200)
   return { jar, secret, codes: done.body.recoveryCodes as string[] }
 }
@@ -173,10 +179,8 @@ describe('an authenticator app (#165)', () => {
     const refused = await post('/auth/totp/confirm', { token: setup.token, code: wrong }, first.jar)
     expect(refused.status).toBe(400)
     expect(await status(first.jar)).toMatchObject({ enabled: false, required: false })
-    const done = await post(
-      '/auth/totp/confirm',
-      { token: setup.token, code: app(setup.secret, -1) },
-      first.jar,
+    const done = await withLastCode(setup.secret, (code) =>
+      post('/auth/totp/confirm', { token: setup.token, code }, first.jar),
     )
     expect(done.body.recoveryCodes).toHaveLength(10)
     expect(await status(first.jar)).toMatchObject({ enabled: true, recoveryCodesLeft: 10 })
@@ -271,10 +275,8 @@ describe('an authenticator app (#165)', () => {
       .body as unknown as { secret: string; token: string }
     expect(
       (
-        await post(
-          '/auth/totp/confirm',
-          { token: setup.token, code: app(setup.secret, -1) },
-          again.jar,
+        await withLastCode(setup.secret, (code) =>
+          post('/auth/totp/confirm', { token: setup.token, code }, again.jar),
         )
       ).status,
     ).toBe(200)
@@ -300,7 +302,9 @@ describe('an authenticator app (#165)', () => {
       ),
     )
     const confirm = (s: typeof stale) =>
-      post('/auth/totp/confirm', { token: s?.token, code: app(String(s?.secret), -1) }, jar)
+      withLastCode(String(s?.secret), (code) =>
+        post('/auth/totp/confirm', { token: s?.token, code }, jar),
+      )
     expect((await confirm(used)).status).toBe(200)
     expect((await confirm(stale)).body.errors?.[0]?.field).toBe('token')
   })
@@ -432,7 +436,9 @@ describe('roles that must use one', () => {
     expect(asked.status).toBe(401)
     expect(asked.jar.size).toBe(0)
     const totp = asked.body.totp as Required<TotpChallenge>
-    const done = await post('/auth/totp', { token: totp.token, code: app(totp.secret, -1) })
+    const done = await withLastCode(totp.secret, (code) =>
+      post('/auth/totp', { token: totp.token, code }),
+    )
     expect(done.status).toBe(200)
     // It can't be turned off, and the setup token is spent.
     const off = { password: PASSWORD, code: app(totp.secret) }
@@ -569,10 +575,9 @@ describe('across restarts', () => {
     expect(first).toBeInstanceOf(TotpRequiredError)
     const { totp } = first as TotpRequiredError
     expect(await site.db.count({ collection: 'sessions' })).toBe(0)
-    const { recoveryCodes } = await site.auth.confirmTotp({
-      token: totp.token,
-      code: app(String(totp.secret), -1),
-    })
+    const { recoveryCodes } = await withLastCode(String(totp.secret), (code) =>
+      site.auth.confirmTotp({ token: totp.token, code }),
+    )
     // An editor signs in before the config asks it of editors.
     await site.create('users', {
       email: 'e@acme.test',

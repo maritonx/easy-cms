@@ -14,7 +14,7 @@ import {
 import { multiTenantPlugin } from '@easy-cms/plugin-multi-tenant'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { type MockProvider, startMockProvider } from '../../auth-oauth/test/mock-provider.js'
-import { db, open, SECRET, tempProject } from './helpers.js'
+import { clockHeld, db, open, SECRET, tempProject } from './helpers.js'
 
 /** Sessions that idle, confirming who you are, breached passwords and the setup code (#170). */
 const ORIGIN = 'http://cms.test'
@@ -105,7 +105,9 @@ function app(secret: string, step = 0): string {
 async function enrol(jar: Jar): Promise<string> {
   const setup = await call('POST', '/auth/totp/setup', jar, { password: PASSWORD })
   const { secret, token } = setup.body
-  const done = await call('POST', '/auth/totp/confirm', jar, { token, code: app(secret, -1) })
+  const done = await clockHeld(() =>
+    call('POST', '/auth/totp/confirm', jar, { token, code: app(secret, -1) }),
+  )
   expect(done.status).toBe(200)
   return secret
 }

@@ -193,14 +193,21 @@ describe('views', () => {
   })
 
   it('limits views per IP address', async () => {
+    // The count starts again every minute, on the clock.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-12-10T08:00:59Z'))
     const { beacon, post, totals } = await setup({
       collections: ['posts'],
       rateLimit: { max: 3, window: 60 },
     })
     const docs = await Promise.all(['a', 'b', 'c', 'd', 'e'].map((t) => post(t)))
     for (const doc of docs) await beacon({ c: 'posts', id: doc.id })
-    const counted = Object.values(await totals(docs.map((d) => d.id)))
-    expect(counted.reduce((a, b) => (a ?? 0) + (b ?? 0), 0)).toBe(3)
+    const counted = async () =>
+      Object.values(await totals(docs.map((d) => d.id))).reduce((a, b) => (a ?? 0) + (b ?? 0), 0)
+    expect(await counted()).toBe(3)
+    vi.setSystemTime(new Date('2026-12-10T08:01:00Z'))
+    await beacon({ c: 'posts', id: docs[4]?.id })
+    expect(await counted()).toBe(4)
   })
 
   it('answers the public numbers: at most 100, readable ones, and hides small ones', async () => {
