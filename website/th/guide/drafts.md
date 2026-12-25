@@ -99,6 +99,17 @@ await cms.findSchedule('posts', id) // pending jobs, soonest first
 await cms.cancelSchedule('posts', id, jobId)
 ```
 
+เอกสารที่ field `required` ยังว่างก็ตั้งเวลาได้ หน้า admin จะบอกทันทีว่าต้องกรอกอะไรก่อนถึงเวลา และปรับรายการทุกครั้งที่บันทึก
+ในโค้ดคือ `missing` ของงาน จาก `schedule` และ `findSchedule`:
+
+```ts
+const job = await cms.schedule('posts', id, { action: 'publish', at })
+job.missing // [{ field: 'summary', message: 'is required', rule: 'required' }] หรือไม่มีค่านี้
+```
+
+ถ้าถึงเวลาแล้วยังว่าง เอกสารจะไม่ถูกเผยแพร่ และงานถูกเก็บไว้เป็นงานที่ล้มเหลว `missing` ไม่ได้รัน hook ของคุณ
+field ที่ hook `beforeValidate` เติมให้ตอนเผยแพร่จึงอยู่ในรายการด้วย
+
 การตั้งเวลาคำสั่งเดิมซ้ำจะแทนที่งานที่รออยู่ ส่วน global มี `scheduleGlobal`,
 `findGlobalSchedule` และ `cancelGlobalSchedule`
 

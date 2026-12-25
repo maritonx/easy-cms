@@ -109,7 +109,7 @@ to apply them, as the REST API does.
 | Method | Returns | |
 |---|---|---|
 | `schedule(collection, id, { action, at }, options?)` | job | Publish or unpublish at `at`. |
-| `findSchedule(collection, id, options?)` | jobs | Pending jobs of a document, soonest first. |
+| `findSchedule(collection, id, options?)` | jobs | Pending jobs of a document, soonest first. `missing` on a `publish` job: the required fields still empty ([Scheduling](/guide/drafts#scheduled-publishing)). |
 | `cancelSchedule(collection, id, jobId, options?)` | — | Cancel a pending job. |
 | `scheduleGlobal(slug, { action, at }, options?)` | job | The same for a global. |
 | `findGlobalSchedule(slug, options?)` | jobs | |

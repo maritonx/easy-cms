@@ -24,6 +24,31 @@ export function splitErrorPath(
   return { path, locale: null }
 }
 
+/**
+ * The path of an error found in the locale `from`, as seen while `to` is edited: a localized
+ * field's plain path means `from`, so `title` becomes `title.en`, and `title.th` just `title`.
+ */
+export function inEditedLocale(
+  fields: readonly AdminField[],
+  path: string,
+  locales: readonly string[],
+  from: string,
+  to: string,
+): string {
+  if (from === to) return path
+  const own = splitErrorPath(fields, path, locales)
+  if (own.locale) return own.locale === to ? own.path : path
+  const parts = path.split('.')
+  let list = fields
+  for (const [i, part] of parts.entries()) {
+    const field = list.find((f) => f.name === part)
+    if (!field) continue
+    if (field.localized) return [...parts.slice(0, i + 1), from, ...parts.slice(i + 1)].join('.')
+    list = fieldsInside(field)
+  }
+  return path
+}
+
 /** The fields of a group or a list's rows; of blocks, those of every block. */
 export const fieldsInside = (field: AdminField): readonly AdminField[] =>
   field.fields ?? field.blocks?.flatMap((block) => block.fields) ?? []

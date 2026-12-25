@@ -1,6 +1,12 @@
 import type { AdminField } from '@easy-cms/core'
 import { describe, expect, it } from 'vitest'
-import { errorTarget, fieldInputId, focusError, splitErrorPath } from '../app/src/lib/error-target'
+import {
+  errorTarget,
+  fieldInputId,
+  focusError,
+  inEditedLocale,
+  splitErrorPath,
+} from '../app/src/lib/error-target'
 
 describe('where an error summary link goes (#390)', () => {
   it('names a field input by its path', () => {
@@ -55,5 +61,24 @@ describe('an error in another content language (#587)', () => {
     ['map.th', 'map.th', null],
   ])('%s', (error, path, locale) => {
     expect(splitErrorPath(fields, error, ['en', 'th'])).toEqual({ path, locale })
+  })
+})
+
+describe('what a scheduled document lacks, while another language is edited', () => {
+  const title = { name: 'title', type: 'text', localized: true } as AdminField
+  const fields = [
+    title,
+    { name: 'sku', type: 'text' },
+    { name: 'links', type: 'array', fields: [title] },
+  ] as AdminField[]
+  const seen = (path: string, to: string) => inEditedLocale(fields, path, ['en', 'th'], 'en', to)
+  it.each([
+    ['title', 'title.en'],
+    ['title.th', 'title'],
+    ['links.0.title', 'links.0.title.en'],
+    ['sku', 'sku'],
+  ])('%s is %s in Thai, and itself in English', (path, thai) => {
+    expect(seen(path, 'th')).toBe(thai)
+    expect(seen(path, 'en')).toBe(path)
   })
 })

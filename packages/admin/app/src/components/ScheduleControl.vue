@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import type { ScheduledPublish } from '@easy-cms/core'
-import { ref, watch } from 'vue'
+import type { AdminField, ScheduledPublish } from '@easy-cms/core'
+import { computed, ref, watch } from 'vue'
 import { api } from '../lib/api'
+import { contentLocale } from '../lib/content-locale'
+import { errorLabel } from '../lib/error-label'
+import { fieldInputId, inEditedLocale } from '../lib/error-target'
 import { fromLocalInput } from '../lib/fields'
 import { formatDate, t } from '../lib/i18n'
+import { session } from '../lib/session'
 import { adminTimeZone, today } from '../lib/time-zone'
 import ZoneNote from './ZoneNote.vue'
 
@@ -12,9 +16,15 @@ const props = defineProps<{
   path: string
   /** Changes after every save, so the list reloads. */
   reloadKey: number
+  /** The document's fields, to name those it still lacks. */
+  fields: readonly AdminField[]
 }>()
 /** The pending jobs, after each load: the page's status shows them (#303). */
-const emit = defineEmits<{ change: [jobs: ScheduledPublish[]] }>()
+const emit = defineEmits<{
+  change: [jobs: ScheduledPublish[]]
+  /** A field to fill in was clicked: go to it. */
+  go: [path: string]
+}>()
 
 const jobs = ref<ScheduledPublish[]>([])
 const action = ref<'publish' | 'unpublish'>('publish')
@@ -22,6 +32,24 @@ const at = ref('')
 const error = ref('')
 const saving = ref(false)
 const dialog = ref<HTMLDialogElement>()
+
+/** What the document still lacks to be published, as the server sees the saved one. */
+const missing = computed(() => {
+  const localization = session.schema?.localization
+  const errors = jobs.value.find((job) => job.missing)?.missing ?? []
+  return errors.map(({ field }) => {
+    const path = localization
+      ? inEditedLocale(
+          props.fields,
+          field,
+          localization.locales,
+          localization.defaultLocale,
+          contentLocale() ?? localization.defaultLocale,
+        )
+      : field
+    return { path, label: errorLabel(props.fields, path) }
+  })
+})
 
 async function load() {
   try {
@@ -72,6 +100,17 @@ defineExpose({ open })
       <button type="button" class="link" @click="cancel(job)">{{ t('schedule.cancel') }}</button>
     </li>
   </ul>
+  <!-- Always there, so screen readers hear it when it fills. -->
+  <div role="status">
+    <div v-if="missing.length" class="notice notice-warning missing">
+      {{ t('schedule.missing') }}
+      <ul>
+        <li v-for="item in missing" :key="item.path">
+          <a :href="`#${fieldInputId(item.path)}`" @click.prevent="emit('go', item.path)">{{ item.label }}</a>
+        </li>
+      </ul>
+    </div>
+  </div>
 
   <dialog ref="dialog" class="dialog card" :aria-label="t('schedule.title')" @cancel.prevent="dialog?.close()">
     <form method="dialog" @submit.prevent="submit">
@@ -112,6 +151,18 @@ defineExpose({ open })
   align-items: center;
   gap: 0.5rem;
   color: var(--accent);
+}
+.missing {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+}
+.missing ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
+.missing a {
+  color: inherit;
+  font-weight: 600;
 }
 .link {
   padding: 0;
