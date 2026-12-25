@@ -269,7 +269,9 @@ export interface UpdateOptions extends DepthOptions {
   /**
    * Upkeep of the live document, e.g. values a plugin keeps up to date (a page's path): with
    * drafts and versions a pending draft stays as it is (edits go to it by default), the status
-   * stays, and no version is added to the history.
+   * stays, and no version is added to the history. A required field that is empty already may stay
+   * empty (e.g. added to the config later, or in the default locale only); a value it has can't be
+   * removed.
    */
   readonly live?: boolean
   /**
@@ -2407,7 +2409,8 @@ export class EasyCMS<C extends Config = Config> {
       ),
       'update',
       parsed,
-      options,
+      // Upkeep isn't publishing: what is empty already may stay so, whoever has to fill it in.
+      live ? { ...options, previous: current } : options,
       guard,
     )
     prepared = await this.transform(
@@ -5231,7 +5234,7 @@ export class EasyCMS<C extends Config = Config> {
     data: Data,
     operation: 'create' | 'update',
     selfId: ID | undefined,
-    options: { locale?: string } = {},
+    options: { locale?: string; previous?: Data } = {},
     guard: Pick<Guard, 'user' | 'context'> = { user: null, context: NO_CONTEXT },
   ): Promise<Data> {
     const isDraft = config.drafts === true && (data.status ?? 'draft') === 'draft'
@@ -5242,6 +5245,7 @@ export class EasyCMS<C extends Config = Config> {
       skipRequired: isDraft,
       localization: this.config.localization,
       ...(locale !== undefined && locale !== ALL_LOCALES ? { locale } : {}),
+      ...(options.previous ? { previous: options.previous } : {}),
     })
     const errors: FieldError[] = [...result.errors]
     const clean: Data = { ...result.data }

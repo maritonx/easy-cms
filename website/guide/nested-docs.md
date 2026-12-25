@@ -208,7 +208,8 @@ The plugin uses parts of Easy CMS that your own collections can use too:
 - `filterOptions` on a relationship: which documents it may point to. See [Fields](./fields).
 - `uniqueWithin` on a slug: unique only among documents with the same value of another field.
 - `update(…, { live: true })` in the [Local API](./local-api): upkeep of the live version that
-  leaves a pending draft pending and adds no version.
+  leaves a pending draft pending and adds no version. A required field that is empty already may
+  stay empty; one with a value can't be emptied.
 - `cliCommands` in the config: `easy-cms <name>` commands from plugins. See [CLI](./cli).
 
 ## In several tenants
