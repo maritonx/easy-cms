@@ -211,6 +211,12 @@ export interface ValidateOptions {
    * errors use the plain field path. Default: the default locale.
    */
   readonly locale?: string
+  /**
+   * The stored value of what is validated (the document, then a group's, a list's, a row's).
+   * What is empty in it already may stay empty, `required` or not; emptying a value is refused.
+   * Default: everything required must have a value.
+   */
+  readonly previous?: unknown
 }
 
 export interface ValidateResult {
@@ -219,6 +225,34 @@ export interface ValidateResult {
   readonly errors: FieldError[]
   readonly references: Reference[]
 }
+
+const isBlank = (value: unknown) => isEmpty(value) || (Array.isArray(value) && value.length === 0)
+
+/** The options for a value inside the validated one, with its own `previous`. */
+const inside = (options: ValidateOptions, previous: unknown): ValidateOptions =>
+  options.previous === undefined ? options : { ...options, previous: previous ?? null }
+
+/** The options for a row of a list: found by its id, as rows move. A new row has no `previous`. */
+function insideRow(
+  options: ValidateOptions,
+  id: unknown,
+  rowsOf: (previous: unknown) => readonly { id: unknown; data: unknown }[] = listRows,
+): ValidateOptions {
+  if (options.previous === undefined) return options
+  const row = isEmpty(id) ? undefined : rowsOf(options.previous).find((r) => r.id === id)
+  const { previous: _previous, ...rest } = options
+  return row ? { ...rest, previous: row.data } : rest
+}
+
+const listRows = (previous: unknown) =>
+  Array.isArray(previous)
+    ? previous.filter(isPlainObject).map((row) => ({ id: row.id, data: row }))
+    : []
+
+const richTextRows = (previous: unknown) =>
+  isPlainObject(previous)
+    ? blockNodes(previous).map((node) => ({ id: node.attrs.id, data: blockFields(node) }))
+    : []
 
 /** Checks and normalizes data against fields. Unknown keys are dropped. */
 export async function validateFields(
@@ -230,9 +264,13 @@ export async function validateFields(
   const data: Data = {}
   const errors: FieldError[] = []
   const references: Reference[] = []
+  const stored = isPlainObject(options.previous) ? options.previous : {}
+  /** Empty in the stored document already. */
+  const wasBlank = (value: unknown) => options.previous !== undefined && isBlank(value)
 
   for (const field of fields) {
     const path = prefix + field.name
+    const before = stored[field.name]
     const raw = input[field.name]
     const fail: Fail = (message, rule, params) =>
       errors.push(fieldError(path, message, rule, params))
@@ -253,7 +291,7 @@ export async function validateFields(
       const sub = await validateFields(
         field.fields,
         isPlainObject(raw) ? raw : {},
-        fieldOptions,
+        inside(fieldOptions, before),
         `${path}.`,
       )
       data[field.name] = sub.data
@@ -277,8 +315,10 @@ export async function validateFields(
         const failLocale: Fail = (message, rule, params) =>
           errors.push(fieldError(localePath, message, rule, params))
         const value = map[locale]
-        if (isEmpty(value) || (Array.isArray(value) && value.length === 0)) {
-          if (own && field.required && !skipRequired) failLocale('is required', 'required')
+        const valueBefore = isPlainObject(before) ? before[locale] : undefined
+        if (isBlank(value)) {
+          if (own && field.required && !skipRequired && !wasBlank(valueBefore))
+            failLocale('is required', 'required')
           out[locale] = hasRows(field) || isHasMany(field) ? [] : null
           if (own && !field.required) await runCustom(field, null, options, failLocale)
           continue
@@ -287,7 +327,7 @@ export async function validateFields(
           field,
           value,
           localePath,
-          fieldOptions,
+          inside(fieldOptions, valueBefore),
           failLocale,
           errors,
           references,
@@ -300,10 +340,11 @@ export async function validateFields(
       continue
     }
 
-    if (isEmpty(raw) || (Array.isArray(raw) && raw.length === 0)) {
-      if (field.required && !skipRequired) fail('is required', 'required')
+    if (isBlank(raw)) {
+      const mayBeBlank = skipRequired || wasBlank(before)
+      if (field.required && !mayBeBlank) fail('is required', 'required')
       // An empty list is short of `minRows` too (drafts may be incomplete).
-      else if (!skipRequired && 'minRows' in field && field.minRows)
+      else if (!mayBeBlank && 'minRows' in field && field.minRows)
         fail(`must have at least ${itemsOf(field, field.minRows)}`, 'minItems', {
           min: field.minRows,
         })
@@ -312,7 +353,15 @@ export async function validateFields(
       continue
     }
 
-    const value = await normalizeValue(field, raw, path, fieldOptions, fail, errors, references)
+    const value = await normalizeValue(
+      field,
+      raw,
+      path,
+      inside(fieldOptions, before),
+      fail,
+      errors,
+      references,
+    )
     if (value === undefined) continue
     data[field.name] = value
     await runCustom(field, value, options, fail)
@@ -438,7 +487,12 @@ async function normalizeValue(
           continue
         }
         const input = applyDefaults(block.fields, generateSlugs(block.fields, blockFields(node)))
-        const sub = await validateFields(block.fields, input, options, `${path}.${id}.`)
+        const sub = await validateFields(
+          block.fields,
+          input,
+          insideRow(options, rawId, richTextRows),
+          `${path}.${id}.`,
+        )
         errors.push(...sub.errors)
         references.push(...sub.references)
         node.attrs = { ...node.attrs, blockType: block.slug, id, fields: sub.data }
@@ -506,7 +560,12 @@ async function normalizeValue(
           errors.push({ field: `${path}.${i}`, message: 'must be an object' })
           continue
         }
-        const sub = await validateFields(field.fields, row, options, `${path}.${i}.`)
+        const sub = await validateFields(
+          field.fields,
+          row,
+          insideRow(options, row.id),
+          `${path}.${i}.`,
+        )
         errors.push(...sub.errors)
         references.push(...sub.references)
         const id = typeof row.id === 'string' && row.id !== '' ? row.id : randomUUID()
@@ -545,7 +604,7 @@ async function normalizeBlocks(
       })
       continue
     }
-    const sub = await validateFields(fields, row, options, `${path}.${i}.`)
+    const sub = await validateFields(fields, row, insideRow(options, row.id), `${path}.${i}.`)
     errors.push(...sub.errors)
     references.push(...sub.references)
     const id = typeof row.id === 'string' && row.id !== '' ? row.id : randomUUID()

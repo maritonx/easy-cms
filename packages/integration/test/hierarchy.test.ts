@@ -195,4 +195,54 @@ describe('update({ live: true })', () => {
       await other.destroy()
     }
   })
+
+  it('goes on when a required field is empty already, and never empties one', async () => {
+    const other = await open(
+      defineConfig({
+        secret: SECRET,
+        db: db(),
+        localization: { locales: ['en', 'th'], defaultLocale: 'en' },
+        collections: [
+          {
+            slug: 'docs',
+            drafts: true,
+            versions: true,
+            fields: [
+              { name: 'title', type: 'text', required: true, localized: true },
+              { name: 'code', type: 'text', required: true },
+              { name: 'path', type: 'text' },
+            ],
+            stateMachine: {
+              initial: 'open',
+              states: { open: {}, closed: {} },
+              transitions: { close: { from: 'open', to: 'closed' } },
+            },
+          },
+        ],
+      }),
+    )
+    try {
+      // Published in Thai only: the default locale's title is empty.
+      const { id } = await other.create(
+        'docs',
+        { title: 'ไทย', code: 'a', status: 'published' },
+        { locale: 'th' },
+      )
+      await other.update('docs', id, { path: '/a' }, { live: true })
+      await other.transition('docs', id, 'close')
+      expect(await other.findById('docs', id, { locale: 'th' })).toMatchObject({
+        title: 'ไทย',
+        path: '/a',
+        state: 'closed',
+        status: 'published',
+      })
+      await expect(other.update('docs', id, { code: '' }, { live: true })).rejects.toThrow(
+        /code: is required/,
+      )
+      // A save that isn't upkeep still asks for it.
+      await expect(other.update('docs', id, { path: '/b' })).rejects.toThrow(/title: is required/)
+    } finally {
+      await other.destroy()
+    }
+  })
 })
