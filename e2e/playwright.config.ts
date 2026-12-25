@@ -81,8 +81,16 @@ export default defineConfig({
   // Tests build on each other's data within an app.
   fullyParallel: false,
   workers: 1,
-  retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? 'github' : 'list',
+  // On CI, `run.ts` runs an app with a failed test again instead, on a new database.
+  retries: 0,
+  reporter: [
+    [process.env.CI ? 'github' : 'list'],
+    ...(process.env.E2E_REPORT
+      ? [['json', { outputFile: process.env.E2E_REPORT }] as ['json', { outputFile: string }]]
+      : []),
+  ],
+  // Each attempt keeps its traces: Playwright empties the directory when it starts.
+  outputDir: `test-results/attempt-${process.env.E2E_ATTEMPT ?? 1}`,
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
     ...apps.map((app) => ({

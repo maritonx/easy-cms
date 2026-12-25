@@ -174,8 +174,8 @@ describe('an authenticator app (#165)', () => {
       .body as unknown as { secret: string; token: string; uri: string }
     expect(setup.uri).toContain('otpauth://totp/Acme%20News:')
     // Nothing is on until a code is right.
-    const code = app(setup.secret)
-    const wrong = code === '000000' ? '000001' : '000000'
+    const guess = app(setup.secret)
+    const wrong = guess === '000000' ? '000001' : '000000'
     const refused = await post('/auth/totp/confirm', { token: setup.token, code: wrong }, first.jar)
     expect(refused.status).toBe(400)
     expect(await status(first.jar)).toMatchObject({ enabled: false, required: false })
@@ -197,6 +197,8 @@ describe('an authenticator app (#165)', () => {
     expect(asked.jar.size).toBe(0)
     const token = asked.body.totp?.token
     expect((await post('/auth/totp', { token, code: wrong })).status).toBe(400)
+    // Made now, not at the start: by then it could be the code that turned the app on.
+    const code = app(setup.secret)
     const entered = await post('/auth/totp', { token, code })
     expect(entered.status).toBe(200)
     expect(await signedIn(entered.jar)).toBe(true)
