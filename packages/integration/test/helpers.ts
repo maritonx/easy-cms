@@ -16,7 +16,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { pg_trgm } from '@electric-sql/pglite/contrib/pg_trgm'
 import { createClient } from '@libsql/client'
 import postgresJs from 'postgres'
-import { afterAll, afterEach, expect } from 'vitest'
+import { afterAll, afterEach, expect, vi } from 'vitest'
 
 /** Temp cleanup: Windows may still hold SQLite files for a moment after close; retry, then give up quietly. */
 function removeTemp(path: string) {
@@ -175,4 +175,18 @@ export async function open<const C extends Config>(
 ) {
   const cms = await createEasyCMS(config, { cwd, schema, logger: silentLogger })
   return Object.assign(cms, { cwd })
+}
+
+/**
+ * Runs `fn` with `Date.now()` standing still. For a code of an authenticator app from one step ago,
+ * the oldest the server takes: a new step starting between making it and checking it (seconds, on
+ * a busy CI runner) would make it too old.
+ */
+export async function clockHeld<T>(fn: () => Promise<T>): Promise<T> {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now())
+  try {
+    return await fn()
+  } finally {
+    clock.mockRestore()
+  }
 }
