@@ -142,7 +142,8 @@ describe.skipIf(DIALECT !== 'sqlite')('writes on Cloudflare Workers', () => {
     expect(await left.text()).toBe('left')
     delay = () => 0
     expect(await create('after the stopped write', 20_000)).toBe(201)
-    // And the ones after it don't wait again.
-    expect(await create('the next one', 3000)).toBe(201)
+    // And the ones after it don't wait for their turn (10 seconds). The stopped write's lock (5
+    // seconds) may fall on this one instead, when the write before got to the database first.
+    expect(await create('the next one', 8000)).toBe(201)
   })
 })

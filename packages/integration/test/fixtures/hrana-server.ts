@@ -125,6 +125,9 @@ export async function serveHrana(file: string, delay: (statements: string[]) => 
   let batons = 0
   const open = (): Stream => {
     const db = new DatabaseSync(file)
+    // Not waiting for the disk: on a busy Windows runner a commit took up to a second instead of
+    // 17 ms, and it stops this process, with the test's own timers.
+    db.exec('PRAGMA synchronous = OFF')
     all.add(db)
     return { db, sqls: new Map() }
   }
