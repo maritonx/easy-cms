@@ -41,6 +41,10 @@ describe('@easy-cms/nuxt production build', () => {
     expect(await $fetch('/api/titles')).toEqual(['Built'])
   })
 
+  it('says which CMS the site runs, without a version', async () => {
+    expect(await $fetch<string>('/')).toContain('<meta name="generator" content="Easy CMS">')
+  })
+
   it('serves the REST API', async () => {
     const rest = await fetch('/api/cms/posts')
     expect(rest.status).toBe(200)

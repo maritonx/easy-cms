@@ -36,6 +36,11 @@ export interface ModuleOptions {
   configPath?: string
   /** Use `X-Forwarded-For` for the client IP (login rate limiting). Only enable behind a proxy you control. */
   trustProxy?: boolean
+  /**
+   * Adds `<meta name="generator" content="Easy CMS">` to every page, so tools that detect a site's
+   * software (Wappalyzer) recognize it. It never says the version. Default: `true`.
+   */
+  generator?: boolean
 }
 
 /** Nitro options this module touches. Nitro's own type augmentation is not loaded here. */
@@ -58,6 +63,7 @@ const module: NuxtModule<ModuleOptions> = defineNuxtModule<ModuleOptions>({
   },
   defaults: {
     trustProxy: false,
+    generator: true,
   },
   async setup(options, nuxt) {
     const logger = useLogger('easy-cms')
@@ -147,6 +153,11 @@ declare module '${SERVER}' {
     addServerHandler({ route: apiPath, handler: HANDLER })
     addServerHandler({ route: `${apiPath}/**`, handler: HANDLER })
     addServerPlugin(resolveRuntime('./runtime/plugin.js'))
+
+    // Which software the site runs, for tools that detect it. A generator of the app's own wins.
+    const { head: appHead } = nuxt.options.app
+    if (options.generator !== false && !appHead.meta?.some((tag) => tag.name === 'generator'))
+      appHead.meta = [...(appHead.meta ?? []), { name: 'generator', content: 'Easy CMS' }]
 
     // Analytics and consent (ADR-0073): its script on every page when the plugin is installed.
     // The admin is its own app, so it never loads it.
