@@ -274,6 +274,7 @@ export default defineConfig({ secret, db, collections, /* … */ })
 | `collections` | `string[]` | ทั้งหมดยกเว้น `users` | collection ที่ส่ง event ใช้ `[]` เพื่อไม่ส่งเลย ระบุ `users` ถ้าต้องการ event ของบัญชีผู้ใช้ |
 | `globals` | `string[]` | ทั้งหมด | global ที่ส่ง event ใช้ `[]` เพื่อไม่ส่งเลย |
 | `secret` | `string` | — | เซ็นการส่งแต่ละครั้ง: `x-easy-cms-timestamp` และ `x-easy-cms-signature-v2` ([วิธีตรวจ](/th/guide/webhooks#checking-the-signature)) |
+| `legacySignature` | `false` | — | `false` เลิกส่ง `x-easy-cms-signature` ที่ deprecated แล้ว ([วิธีย้าย](/th/guide/webhooks#the-old-signature)) |
 | `headers` | `Record<string, string>` | — | header เพิ่มเติม |
 
 `events` รับ `events` ของ config ด้วย (เช่น `order.paid`) event เหล่านี้ส่งไปเฉพาะ webhook ที่ระบุไว้

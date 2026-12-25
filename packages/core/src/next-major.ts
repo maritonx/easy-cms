@@ -35,6 +35,21 @@ export function warnOutboxDefault(config: ResolvedConfig): void {
   )
 }
 
+/** `EASY_CMS_DEP009`: the signature of the body alone goes (ADR-0060). */
+export function warnLegacySignature(config: ResolvedConfig): void {
+  // Hosts only: a webhook's path often holds a token.
+  const hosts = new Set(
+    (config.webhooks ?? [])
+      .filter((hook) => hook.secret && hook.legacySignature !== false)
+      .map((hook) => new URL(hook.url).host),
+  )
+  if (hosts.size === 0) return
+  warnDeprecated(
+    'EASY_CMS_DEP009',
+    `Webhooks to ${[...hosts].join(', ')} still get \`x-easy-cms-signature\`, which 2.0 stops sending. Check \`x-easy-cms-signature-v2\` in the receiver (\`verifyWebhook()\`), then set \`legacySignature: false\` on the webhook.`,
+  )
+}
+
 /** The Node.js version, or `undefined` on another runtime that says it is one. */
 function nodeVersion(): string | undefined {
   if (globalThis.navigator?.userAgent === 'Cloudflare-Workers') return undefined

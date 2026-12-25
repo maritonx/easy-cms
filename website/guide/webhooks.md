@@ -27,6 +27,7 @@ export default defineConfig({
 | `collections` | all but `users` | Collection slugs; `[]` for none. User accounts are sent only when `users` is listed. |
 | `globals` | all | Global slugs; `[]` for none |
 | `secret` | — | Signs each request (below) |
+| `legacySignature` | — | `false` stops the deprecated `x-easy-cms-signature` ([below](#the-old-signature)) |
 | `headers` | — | Extra headers, e.g. a token the receiver checks |
 
 ## Events
@@ -158,8 +159,25 @@ const valid =
 // and |now − x-easy-cms-timestamp| ≤ 300 seconds
 ```
 
+### The old signature
+
 `x-easy-cms-signature` (an HMAC of the body alone) is still sent until 2.0, but a captured request
-replays with it: move to `x-easy-cms-signature-v2`.
+replays with it. The server says so when it starts (`EASY_CMS_DEP009`), with the webhook's host. To
+move:
+
+1. Change the receiver to check `x-easy-cms-signature-v2`, as above. Both are sent, so it can be
+   deployed at any time.
+2. Set `legacySignature: false` on the webhook. The old header is no longer sent, and the warning
+   ends.
+
+```ts
+webhooks: [
+  { url: 'https://example.com/cms-hook', secret: process.env.WEBHOOK_SECRET, legacySignature: false },
+]
+```
+
+If the receiver isn't yours, ask its owner before you set it. 2.0 stops sending the old header
+to every webhook; `legacySignature: false` can stay in the config.
 
 ## Delivery
 

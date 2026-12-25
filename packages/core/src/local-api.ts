@@ -145,7 +145,7 @@ import {
   withPrivacy,
 } from './media.js'
 import { MediaFolders, PUBLIC_FILES } from './media-folders.js'
-import { warnOldNode, warnOutboxDefault } from './next-major.js'
+import { warnLegacySignature, warnOldNode, warnOutboxDefault } from './next-major.js'
 import { Outbox, type OutboxEntry, type OutboxStep } from './outbox.js'
 import { Outgoing } from './outgoing.js'
 import { DEFAULT_DEPTH, type Loader, MAX_DEPTH, populate } from './populate.js'
@@ -419,6 +419,7 @@ export async function createEasyCMS<const C extends Config>(
   }
   // Not for an adapter that can't have an outbox: there is nothing to turn on.
   if (db.outbox === true) warnOutboxDefault(resolved)
+  warnLegacySignature(resolved)
   warnOldNode()
   const cms = new EasyCMS<C>(resolved, db, logger, storage, cwd)
   cms.telemetry = telemetry

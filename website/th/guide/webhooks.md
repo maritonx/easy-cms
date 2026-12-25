@@ -27,6 +27,7 @@ export default defineConfig({
 | `collections` | ทั้งหมดยกเว้น `users` | slug ของ collection ใช้ `[]` เพื่อไม่เลือกเลย บัญชีผู้ใช้จะถูกส่งเฉพาะเมื่อระบุ `users` ไว้ |
 | `globals` | ทั้งหมด | slug ของ global ใช้ `[]` เพื่อไม่เลือกเลย |
 | `secret` | — | ลงลายเซ็นทุก request (ดูด้านล่าง) |
+| `legacySignature` | — | `false` เลิกส่ง `x-easy-cms-signature` ที่ deprecated แล้ว ([ด้านล่าง](#the-old-signature)) |
 | `headers` | — | header เพิ่มเติม เช่น token ที่ฝั่งรับใช้ตรวจสอบ |
 
 ## Events {#events}
@@ -153,8 +154,22 @@ const valid =
 // และ |ตอนนี้ − x-easy-cms-timestamp| ≤ 300 วินาที
 ```
 
+### ลายเซ็นแบบเก่า {#the-old-signature}
+
 `x-easy-cms-signature` (HMAC ของ body อย่างเดียว) ยังส่งอยู่จนถึง 2.0 แต่ request ที่ถูกดักจับเอาไปส่งซ้ำได้
-ให้เปลี่ยนไปใช้ `x-easy-cms-signature-v2`
+เซิร์ฟเวอร์จะเตือนตอนเริ่ม (`EASY_CMS_DEP009`) พร้อมบอก host ของ webhook วิธีย้าย
+
+1. แก้ปลายทางให้ตรวจ `x-easy-cms-signature-v2` ตามด้านบน ระหว่างนี้ส่งทั้งสองแบบ จึง deploy ปลายทางเมื่อไรก็ได้
+2. ตั้ง `legacySignature: false` ที่ webhook นั้น header เก่าจะไม่ถูกส่งอีก และคำเตือนหายไป
+
+```ts
+webhooks: [
+  { url: 'https://example.com/cms-hook', secret: process.env.WEBHOOK_SECRET, legacySignature: false },
+]
+```
+
+ถ้าปลายทางไม่ใช่ของคุณ ให้ถามเจ้าของก่อนตั้งค่านี้ ส่วน 2.0 จะเลิกส่ง header เก่าให้ทุก webhook
+และ `legacySignature: false` ยังอยู่ใน config ต่อได้
 
 ## Delivery {#delivery}
 

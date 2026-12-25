@@ -46,9 +46,15 @@ export interface WebhookConfig {
    * Signs each attempt: `x-easy-cms-timestamp` and `x-easy-cms-signature-v2` (`v1=<hex HMAC-SHA256
    * of "<delivery>.<timestamp>.<body>">`, checked by `verifyWebhook()`). Also, until 2.0, the
    * deprecated `x-easy-cms-signature: sha256=<hex HMAC-SHA256 of the body>`, which a captured
-   * request can be replayed with.
+   * request can be replayed with (`legacySignature: false` stops it).
    */
   readonly secret?: string
+  /**
+   * `false`: stops sending the deprecated `x-easy-cms-signature`, once the receiver checks
+   * `x-easy-cms-signature-v2`, and ends its warning (`EASY_CMS_DEP009`). 2.0 never sends it;
+   * `false` keeps working there.
+   */
+  readonly legacySignature?: false
   /** Extra request headers, e.g. a token the receiver checks. */
   readonly headers?: Readonly<Record<string, string>>
 }
@@ -308,7 +314,8 @@ export class Webhooks {
       const timestamp = Math.floor(Date.now() / 1000)
       headers['x-easy-cms-timestamp'] = String(timestamp)
       headers['x-easy-cms-signature-v2'] = signWebhook(hook.secret, delivery, timestamp, body)
-      headers['x-easy-cms-signature'] = `sha256=${hmac(hook.secret, body, 'hex')}`
+      if (hook.legacySignature !== false)
+        headers['x-easy-cms-signature'] = `sha256=${hmac(hook.secret, body, 'hex')}`
     }
     try {
       const response = await this.fetcher(hook.url, {

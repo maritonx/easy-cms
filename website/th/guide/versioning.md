@@ -83,8 +83,9 @@ option ของ config เป็นข้อยกเว้นก่อน 1.0:
 | `EASY_CMS_DEP006` | field ชื่อ `constructor` หรือ `prototype` | ชื่ออื่น | 2.0 |
 | `EASY_CMS_DEP007` | มี after hook, webhook หรือ `httpCache.purge` แต่ไม่ได้ตั้ง `outbox` ใน config | `outbox: true` หรือ `outbox: false` | 2.0 เปิด [outbox](./hooks#outbox) เป็นค่าปริยาย |
 | `EASY_CMS_DEP008` | Node.js เก่ากว่า 24.11 | Node.js 24.11 ขึ้นไป | 2.0 |
+| `EASY_CMS_DEP009` | webhook ที่มี `secret` และยังได้รับ `x-easy-cms-signature` | `x-easy-cms-signature-v2` แล้วตั้ง [`legacySignature: false`](./webhooks#the-old-signature) | 2.0 |
 
-สองรายการสุดท้ายเตือนตอนเซิร์ฟเวอร์เริ่ม `EASY_CMS_DEP007` นับ after hook ของ plugin ด้วย จึงอาจเห็นทั้งที่ไม่ได้เขียน hook เอง
+สามรายการสุดท้ายเตือนตอนเซิร์ฟเวอร์เริ่ม `EASY_CMS_DEP007` นับ after hook ของ plugin ด้วย จึงอาจเห็นทั้งที่ไม่ได้เขียน hook เอง
 บน Node.js ที่เก่ากว่า `--throw-deprecation` จะหยุดที่ `EASY_CMS_DEP008` จึงให้ใช้บน Node.js 24.11 ขึ้นไป
 
 ### ใน plugin ของคุณ
