@@ -1,5 +1,18 @@
 # @easy-cms/next
 
+## 1.70.0
+
+### Minor Changes
+
+- 8fbb6d4: Your pages now say they run Easy CMS, so tools that detect a site's software can recognize it. Next.js sites wrapped in `withEasyCMS()` send `X-Generator: Easy CMS`, and Nuxt sites have `<meta name="generator" content="Easy CMS">`. Neither says the version.
+  
+  It is on by default, for existing sites too. To turn it off: `withEasyCMS(nextConfig, { generator: false })` in Next.js, or `easyCms: { generator: false }` in `nuxt.config.ts`.
+
+### Patch Changes
+
+- @easy-cms/admin@1.70.0
+  - @easy-cms/core@1.70.0
+
 ## 1.69.1
 
 ### Patch Changes

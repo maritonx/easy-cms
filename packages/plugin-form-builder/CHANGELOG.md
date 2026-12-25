@@ -1,5 +1,12 @@
 # @easy-cms/plugin-form-builder
 
+## 1.70.0
+
+### Patch Changes
+
+- @easy-cms/core@1.70.0
+  - @easy-cms/richtext@1.70.0
+
 ## 1.69.1
 
 ### Patch Changes
