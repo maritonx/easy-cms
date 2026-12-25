@@ -100,8 +100,8 @@ defineExpose({ open })
       <button type="button" class="link" @click="cancel(job)">{{ t('schedule.cancel') }}</button>
     </li>
   </ul>
-  <!-- Always there, so screen readers hear it when it fills. -->
-  <div role="status">
+  <!-- Always there, so screen readers hear it when it fills. Not a `status`: that is the toast. -->
+  <div aria-live="polite">
     <div v-if="missing.length" class="notice notice-warning missing">
       {{ t('schedule.missing') }}
       <ul>
