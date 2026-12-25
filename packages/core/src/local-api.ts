@@ -98,6 +98,7 @@ import {
   ForbiddenError,
   isPassingError,
   NotFoundError,
+  OutsideAccessError,
   PayloadTooLargeError,
   QueryError,
   UnauthorizedError,
@@ -146,6 +147,7 @@ import {
 } from './media.js'
 import { MediaFolders, PUBLIC_FILES } from './media-folders.js'
 import {
+  warnCheckAfterUpdate,
   warnLegacySignature,
   warnOldNode,
   warnOutboxDefault,
@@ -421,6 +423,17 @@ export async function createEasyCMS<const C extends Config>(
         path: 'outbox',
         message: `needs a database adapter that writes outbox rows; "${resolved.db.name}" doesn't`,
         hint: 'use @easy-cms/db-sqlite or @easy-cms/db-postgres 1.12 or later',
+      },
+    ])
+  }
+  const checked = resolved.collections.find((c) => c.access?.checkAfterUpdate)
+  if (checked && db.checksAfterUpdate !== true) {
+    await db.destroy()
+    throw new ConfigError([
+      {
+        path: `collections.${checked.slug}.access.checkAfterUpdate`,
+        message: `needs a database adapter that checks a document after writing it; "${resolved.db.name}" doesn't`,
+        hint: 'use @easy-cms/db-sqlite or @easy-cms/db-postgres 1.71 or later',
       },
     ])
   }
@@ -1501,8 +1514,8 @@ export class EasyCMS<C extends Config = Config> {
 
   /**
    * Copies a file and its resized copies to the other storage under their new names (`.private`
-   * added or removed). Returns the fields to save, and `cleanUp` to delete the old copies once
-   * the document points to the new ones.
+   * added or removed). Returns the fields to save, `cleanUp` to delete the old copies once the
+   * document points to the new ones, and `undo` to delete the new ones when it isn't saved.
    */
   private async relocate(doc: RawDocument, toPrivate: boolean) {
     const from = this.storageFor(doc.private === true)
@@ -1510,10 +1523,13 @@ export class EasyCMS<C extends Config = Config> {
     const contentType = String(doc.mimeType ?? 'application/octet-stream')
     const filename = withPrivacy(String(doc.filename), toPrivate)
     const old = [String(doc.filename)]
+    const copies: string[] = []
     const copy = async (source: string, target: string) => {
       const file = await from.get(source)
       // A copy that is gone already has nothing to move.
-      if (file) await to.put(target, file.body, { contentType: withCharset(contentType) })
+      if (!file) return
+      await to.put(target, file.body, { contentType: withCharset(contentType) })
+      copies.push(target)
     }
     await copy(String(doc.filename), filename)
     const sizes: Record<string, Record<string, unknown>> = {}
@@ -1529,6 +1545,9 @@ export class EasyCMS<C extends Config = Config> {
       patch: { filename, sizes, private: toPrivate },
       cleanUp: async () => {
         for (const key of old) await from.delete(key).catch(() => {})
+      },
+      undo: async () => {
+        for (const key of copies) await to.delete(key).catch(() => {})
       },
     }
   }
@@ -2365,7 +2384,8 @@ export class EasyCMS<C extends Config = Config> {
     const existing =
       parsed === undefined ? null : await this.db.findById({ collection, id: parsed })
     if (!existing || parsed === undefined) throw new NotFoundError(collection, id)
-    await this.checkDocumentAccess(config, 'update', guard, parsed, raw)
+    const asked = raw
+    const rule = await this.checkDocumentAccess(config, 'update', guard, parsed, raw)
     if (guard.enforce && inFolders(this.config, collection)) {
       const key = collection === MEDIA ? 'folder' : 'parent'
       if (Object.hasOwn(raw, key) && String(raw[key] ?? null) !== String(existing[key] ?? null))
@@ -2445,6 +2465,12 @@ export class EasyCMS<C extends Config = Config> {
         ])
       }
       const draft = { ...prepared, id: parsed, createdAt: existing.createdAt, updatedAt: now }
+      // The site doesn't show it yet: it is checked when it is published, or now with a schedule.
+      if (config.schedule && guard.enforce && (rule || config.access?.checkAfterUpdate)) {
+        const actions = (await this.pendingJobs(collection, parsed)).map((job) => job.action)
+        if (actions.length > 0)
+          await this.checkScheduledDraft(config, guard, draft, actions, asked, rule)
+      }
       const outbox = this.outboxRow(config, 'draft', guard, draft, {
         docId: parsed,
         previousDoc: current,
@@ -2503,6 +2529,7 @@ export class EasyCMS<C extends Config = Config> {
           }),
         )
     }
+    const after = await this.ruleAfterUpdate(config, guard, parsed, asked, rule)
     // A file moved between a public and a private folder moves to the other storage, renamed.
     let moved: Awaited<ReturnType<typeof this.relocate>> | undefined
     if (collection === MEDIA && this.folders.enabled) {
@@ -2531,10 +2558,18 @@ export class EasyCMS<C extends Config = Config> {
       previous: existing,
     })
     const rows = this.savedRows(outbox, realtime)
-    const doc = options.where
-      ? await this.db.update({ collection, id: parsed, data, where: options.where, outbox: rows })
-      : await this.db.update({ collection, id: parsed, data, outbox: rows })
+    const write = { collection, id: parsed, data, outbox: rows, ...(after ? { after } : {}) }
+    let doc: RawDocument | null = null
+    try {
+      doc = options.where
+        ? await this.db.update({ ...write, where: options.where })
+        : await this.db.update(write)
+    } finally {
+      // Not saved: nothing points to the copies made for the move.
+      if (!doc) await moved?.undo()
+    }
     if (!doc) return null
+    this.warnOutside(config, rule, doc)
     await this.realtimeSaved(realtime, parsed)
     if (moved) await moved.cleanUp()
     if (collection === MEDIA_FOLDERS) {
@@ -3927,7 +3962,9 @@ export class EasyCMS<C extends Config = Config> {
     job: { action: 'publish' | 'unpublish'; at: Date | string },
     options: AccessOptions = {},
   ): Promise<ScheduledPublish> {
-    const { parsed } = await this.scheduleTarget(collection, id, options)
+    const { config, parsed, existing, rule } = await this.scheduleTarget(collection, id, options)
+    const [draft] = (await this.withDrafts(config, [existing])) as [RawDocument]
+    await this.checkScheduledDraft(config, guardOf(options), draft, [job.action], undefined, rule)
     return this.addJob(collection, parsed, job, options)
   }
 
@@ -3981,9 +4018,10 @@ export class EasyCMS<C extends Config = Config> {
     const existing =
       parsed === undefined ? null : await this.db.findById({ collection, id: parsed })
     if (!existing || parsed === undefined) throw new NotFoundError(collection, id)
-    await this.checkDocumentAccess(config, 'update', guardOf(options), parsed, undefined)
-    await this.checkDocumentGrant(guardOf(options), collection, 'publish', parsed)
-    return { config, parsed }
+    const guard = guardOf(options)
+    const rule = await this.checkDocumentAccess(config, 'update', guard, parsed, undefined)
+    await this.checkDocumentGrant(guard, collection, 'publish', parsed)
+    return { config, parsed, existing, rule }
   }
 
   private async globalScheduleTarget(slug: string, options: AccessOptions) {
@@ -4354,6 +4392,7 @@ export class EasyCMS<C extends Config = Config> {
   /**
    * Throws unless the caller may update or delete this document. A user who may not even read
    * it gets `NotFoundError`, as for an id that doesn't exist: a 403 would tell it does.
+   * Returns the query the collection's own rule gave, if it did.
    */
   private async checkDocumentAccess(
     config: CollectionConfig,
@@ -4361,16 +4400,21 @@ export class EasyCMS<C extends Config = Config> {
     guard: Guard,
     id: ID,
     data: Data | undefined,
-  ) {
-    await this.hidingDenied(config.slug, guard, id, () =>
+  ): Promise<Where | undefined> {
+    return this.hidingDenied(config.slug, guard, id, () =>
       this.documentAccess(config, operation, guard, id, data),
     )
   }
 
   /** Runs a check; a `ForbiddenError` for a document the user can't read becomes a 404. */
-  private async hidingDenied(collection: string, guard: Guard, id: ID, check: () => Promise<void>) {
+  private async hidingDenied<T>(
+    collection: string,
+    guard: Guard,
+    id: ID,
+    check: () => Promise<T>,
+  ): Promise<T> {
     try {
-      await check()
+      return await check()
     } catch (error) {
       if (error instanceof ForbiddenError && !(await this.mayRead(collection, guard, id)))
         throw new NotFoundError(collection, String(id))
@@ -4394,8 +4438,8 @@ export class EasyCMS<C extends Config = Config> {
     guard: Guard,
     id: ID,
     data: Data | undefined,
-  ) {
-    if (!guard.enforce) return
+  ): Promise<Where | undefined> {
+    if (!guard.enforce) return undefined
     const own = await this.checkGrant(guard, { collection: config.slug }, operation)
     const allowed = await evaluateAccess(config.access?.[operation], {
       user: guard.user,
@@ -4405,15 +4449,70 @@ export class EasyCMS<C extends Config = Config> {
     })
     const access =
       allowed === false ? false : (andWhere(own === true ? undefined : own, allowed) ?? true)
-    if (access === true) return
+    const rule = typeof allowed === 'object' ? allowed : undefined
+    if (access === true) return rule
     if (access !== false) {
       const matches = await this.db.count({
         collection: config.slug,
         where: andWhere(access, { id: { equals: id } }),
       })
-      if (matches > 0) return
+      if (matches > 0) return rule
     }
     throw deny(guard.user)
+  }
+
+  /**
+   * What a document must match after this update (`access.checkAfterUpdate`, ADR-0089), given
+   * `rule`, the query of `access.update`; `undefined` when nothing is checked. Throws when the
+   * collection's function refuses the update.
+   */
+  private async ruleAfterUpdate(
+    config: CollectionConfig,
+    guard: Guard,
+    id: ID,
+    data: Data | undefined,
+    rule: Where | undefined,
+  ): Promise<Where | undefined> {
+    const check = config.access?.checkAfterUpdate
+    if (!guard.enforce || !check) return undefined
+    if (check === true) return rule
+    const allowed = await evaluateAccess(check, {
+      user: guard.user,
+      context: guard.context,
+      id,
+      ...(data ? { data } : {}),
+    })
+    if (allowed === false) throw new OutsideAccessError()
+    return allowed === true ? undefined : allowed
+  }
+
+  /** `EASY_CMS_DEP011`, when `doc` surely doesn't match `rule` and the collection hasn't chosen. */
+  private warnOutside(config: CollectionConfig, rule: Where | undefined, doc: Data) {
+    if (rule && config.access?.checkAfterUpdate === undefined && matchesWhere(rule, doc) === false)
+      warnCheckAfterUpdate(config.slug)
+  }
+
+  /**
+   * Checks the draft that scheduled jobs will put in place (ADR-0089): they run without a user,
+   * so by the rule of who schedules them, or changes the draft after. Nothing is written.
+   */
+  private async checkScheduledDraft(
+    config: CollectionConfig,
+    guard: Guard,
+    draft: RawDocument,
+    actions: Iterable<ScheduledPublish['action']>,
+    data: Data | undefined,
+    rule: Where | undefined,
+  ) {
+    if (!guard.enforce) return
+    const after = await this.ruleAfterUpdate(config, guard, draft.id, data, rule)
+    const { id, ...rest } = draft
+    for (const action of new Set(actions)) {
+      const doc = { ...rest, status: action === 'publish' ? 'published' : 'draft' }
+      this.warnOutside(config, rule, doc)
+      if (after)
+        await this.db.update({ collection: config.slug, id, data: doc, after, dryRun: true })
+    }
   }
 
   private async checkGlobalAccess(

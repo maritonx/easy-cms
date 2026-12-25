@@ -255,6 +255,21 @@ export async function replaceDocument(
   return true
 }
 
+/** Whether the document matches `condition` now, as `db` sees it. */
+export async function matchesRow(
+  db: Executor,
+  model: TableModel,
+  id: ID,
+  condition: SQL,
+): Promise<boolean> {
+  const rows = (await db
+    .select({ id: col(model, 'id') })
+    .from(model.table)
+    .where(and(eq(col(model, 'id'), id), condition))
+    .limit(1)) as Row[]
+  return rows.length > 0
+}
+
 /**
  * The statement that replaces a document's own row in `schema`, an attached copy of the database
  * (a backup), as `replaceDocument` does in the database itself. Its child rows stay as they are.

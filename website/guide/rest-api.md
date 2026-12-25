@@ -153,6 +153,7 @@ those origins; other origins get no CORS headers, so the browser blocks the resp
 | `BAD_USER_INPUT` | 400 | A wrong query or argument, e.g. an unknown field in `where` or `limit=500`. |
 | `UNAUTHORIZED` | 401 | Not signed in where that is needed (with `WWW-Authenticate: Bearer`). |
 | `FORBIDDEN` | 403 | Not allowed. |
+| `OUTSIDE_ACCESS` | 403 | The change would take the document out of what you may change ([`checkAfterUpdate`](./access-control#check-after-update)). Nothing was saved. |
 | `CONFIRM_REQUIRED` | 403 | [Confirm it's you](./auth#confirm) first, with `POST /auth/confirm`. |
 | `NOT_FOUND` | 404 | No such document, collection or route. |
 | `METHOD_NOT_ALLOWED` | 405 | The route takes other methods (listed in `Allow`). |

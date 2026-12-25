@@ -2,7 +2,7 @@
 import { Maximize2, Trash2, X } from '@lucide/vue'
 import { computed, nextTick, onMounted, provide, ref, useId } from 'vue'
 import FieldList from '../fields/FieldList.vue'
-import { ApiError, api, type Doc } from '../lib/api'
+import { ApiError, api, type Doc, forbiddenText } from '../lib/api'
 import { contentLocale, localeQuery, setContentLocale } from '../lib/content-locale'
 import { focusError, splitErrorPath } from '../lib/error-target'
 import { initialValues, snapshot, titleOf, toFormValues } from '../lib/fields'
@@ -237,7 +237,7 @@ async function save(overwrite = false) {
         Object.keys(errors.value).length
           ? t('edit.fixErrors')
           : e.status === 403
-            ? t('common.forbidden')
+            ? forbiddenText(e)
             : e.message,
       )
     } else {
@@ -260,7 +260,7 @@ async function remove() {
     deleting.value = false
     notify(
       'error',
-      e instanceof ApiError && e.status === 403 ? t('common.forbidden') : (e as Error).message,
+      e instanceof ApiError && e.status === 403 ? forbiddenText(e) : (e as Error).message,
     )
   }
 }

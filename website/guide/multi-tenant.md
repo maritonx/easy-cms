@@ -177,6 +177,8 @@ The plugin uses parts of the core you can use yourself:
   user within it (their role there, `scoped`). Access rules, hooks and `filterOptions` receive
   the `context`; the Local API takes one as an option. `onRequest` can be a list: the plugin
   adds its own after yours, sees the user yours returned, and merges its `context` into yours.
+- **[`checkAfterUpdate`](./access-control#check-after-update)** of your collections works within
+  the tenant: whatever you set, only users with access to all tenants move a document to another.
 - **`scoped` users** are admins of their part only: Settings, backups, roles and other people's
   API keys need an admin of the whole system.
 - **Globals with `scope`** keep a value per scope.

@@ -1,6 +1,6 @@
 import { ADMIN_ICONS, type AdminField } from '@easy-cms/core'
 import { describe, expect, it } from 'vitest'
-import { ApiError, toQuery } from '../app/src/lib/api'
+import { ApiError, forbiddenText, toQuery } from '../app/src/lib/api'
 import { countText } from '../app/src/lib/counts'
 import {
   errorsUnder,
@@ -311,6 +311,15 @@ describe('file types and text previews', () => {
     // "สวัสดี" in Windows-874.
     expect(decodeText(new Uint8Array([0xca, 0xc7, 0xd1, 0xca, 0xb4, 0xd5]))).toBe('สวัสดี')
   })
+})
+
+it('says in the admin language why a change was refused by checkAfterUpdate', () => {
+  setLocale('en')
+  const outside = new ApiError(403, [{ message: 'This change…', code: 'OUTSIDE_ACCESS' }])
+  expect(outside.message).toBe(t('common.outsideAccess'))
+  expect(forbiddenText(outside)).toBe(t('common.outsideAccess'))
+  const forbidden = new ApiError(403, [{ message: 'No', code: 'FORBIDDEN' }])
+  expect(forbiddenText(forbidden)).toBe(t('common.forbidden'))
 })
 
 describe('ApiError.fieldErrors', () => {

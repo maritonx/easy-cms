@@ -71,7 +71,15 @@ import TransferDialog from '../components/TransferDialog.vue'
 import UploadDropzone from '../components/UploadDropzone.vue'
 import ViewTabs from '../components/ViewTabs.vue'
 import { actionLabel, useActions } from '../lib/actions'
-import { ApiError, api, type Doc, type Id, type Paginated, toQuery } from '../lib/api'
+import {
+  ApiError,
+  api,
+  type Doc,
+  forbiddenText,
+  type Id,
+  type Paginated,
+  toQuery,
+} from '../lib/api'
 import { loadBoard } from '../lib/board'
 import {
   BULK_DONE,
@@ -535,7 +543,7 @@ const namingError = ref('')
 const errorText = (e: unknown) =>
   e instanceof ApiError
     ? e.status === 403
-      ? t('common.forbidden')
+      ? forbiddenText(e)
       : (e.errors[0]?.message ?? e.message)
     : String(e)
 
@@ -1017,9 +1025,7 @@ async function load(options: { keepSelection?: boolean } = {}) {
   } catch (e) {
     if (current !== loads) return
     error.value =
-      e instanceof ApiError && e.status === 403
-        ? t('common.forbidden')
-        : String((e as Error).message)
+      e instanceof ApiError && e.status === 403 ? forbiddenText(e) : String((e as Error).message)
   } finally {
     if (current === loads) {
       loading.value = false
@@ -1667,7 +1673,7 @@ async function bulk(
   } catch (e) {
     notify(
       'error',
-      e instanceof ApiError && e.status === 403 ? t('common.forbidden') : (e as Error).message,
+      e instanceof ApiError && e.status === 403 ? forbiddenText(e) : (e as Error).message,
     )
   } finally {
     busy.value = false
@@ -1697,7 +1703,7 @@ async function deleteOne(query = '') {
   } catch (e) {
     notify(
       'error',
-      e instanceof ApiError && e.status === 403 ? t('common.forbidden') : (e as Error).message,
+      e instanceof ApiError && e.status === 403 ? forbiddenText(e) : (e as Error).message,
     )
   }
   await reload()

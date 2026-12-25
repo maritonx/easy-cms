@@ -212,6 +212,7 @@ export {
   type FieldError,
   ForbiddenError,
   NotFoundError,
+  OutsideAccessError,
   PayloadTooLargeError,
   QueryError,
   SchemaError,

@@ -162,6 +162,7 @@ Errors come in `errors` with a code in `extensions.code`, the same codes as
 |---|---|
 | `UNAUTHORIZED` | Not logged in where that is needed. |
 | `FORBIDDEN` | Not allowed. |
+| `OUTSIDE_ACCESS` | The change would take the document out of what you may change ([`checkAfterUpdate`](./access-control#check-after-update)). |
 | `NOT_FOUND` | No such document (updating or deleting). |
 | `VALIDATION_ERROR` | Invalid data; `extensions.fields` lists each field's problem, with `rule` and `params` [as over REST](./rest-api#errors). |
 | `BAD_USER_INPUT` | A wrong argument or a malformed request, e.g. `limit: 500`. |

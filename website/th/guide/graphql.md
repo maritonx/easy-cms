@@ -149,6 +149,7 @@ error อยู่ใน `errors` พร้อมรหัสใน `extensions.
 |---|---|
 | `UNAUTHORIZED` | ยังไม่ล็อกอินในที่ที่ต้องล็อกอิน |
 | `FORBIDDEN` | ไม่มีสิทธิ์ |
+| `OUTSIDE_ACCESS` | การแก้จะพาเอกสารออกนอกขอบเขตที่คุณแก้ได้ ([`checkAfterUpdate`](./access-control#check-after-update)) |
 | `NOT_FOUND` | ไม่มีเอกสารนั้น (ตอนแก้หรือลบ) |
 | `VALIDATION_ERROR` | ข้อมูลไม่ถูกต้อง `extensions.fields` บอกปัญหาของแต่ละ field พร้อม `rule` และ `params` [เหมือน REST](./rest-api#errors) |
 | `BAD_USER_INPUT` | argument ผิดหรือ request ผิดรูป เช่น `limit: 500` |

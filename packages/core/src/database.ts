@@ -173,12 +173,19 @@ export interface Database {
    * `data` holds the whole document after merging. Runs in one transaction. With `where`, only
    * when the stored document matches it at the moment of writing (compare and set): `null` when
    * it doesn't, and nothing is written.
+   *
+   * With `after`, the document must match that once it and its rows are written, in the same
+   * transaction (a savepoint inside another): if it doesn't, everything is rolled back, `outbox`
+   * included, and it throws `OutsideAccessError`. `dryRun` checks `after` and always rolls back.
+   * Given only to an adapter with `checksAfterUpdate`.
    */
   update(args: {
     collection: string
     id: ID
     data: Record<string, unknown>
     outbox?: OutboxRow | readonly OutboxRow[] | undefined
+    after?: Where | undefined
+    dryRun?: boolean | undefined
   }): Promise<RawDocument>
   update(args: {
     collection: string
@@ -186,6 +193,8 @@ export interface Database {
     data: Record<string, unknown>
     where: Where
     outbox?: OutboxRow | readonly OutboxRow[] | undefined
+    after?: Where | undefined
+    dryRun?: boolean | undefined
   }): Promise<RawDocument | null>
   /**
    * Adds `by` to a top-level number field in one statement, safe against concurrent calls; an
@@ -218,6 +227,8 @@ export interface Database {
    * a config has both `outbox: true` and a collection with `realtime: true`.
    */
   readonly outbox?: boolean | undefined
+  /** True when `update` takes `after` and `dryRun`. Required by `access.checkAfterUpdate`. */
+  readonly checksAfterUpdate?: boolean | undefined
   /**
    * Runs `fn`, a create, update or delete with every read it makes, on connections kept for
    * writes, when the adapter has some (`writeConnections` of `postgres()`): saves then don't wait

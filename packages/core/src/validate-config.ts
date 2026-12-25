@@ -1734,6 +1734,18 @@ function validateContainer(
       add(`${path}.versions.keep`, 'must be a positive integer')
     }
   }
+  const check: unknown = (container.access as { checkAfterUpdate?: unknown } | undefined)
+    ?.checkAfterUpdate
+  if (check !== undefined) {
+    if (!collection)
+      add(`${path}.access.checkAfterUpdate`, 'has no effect on a global, whose rules give no query')
+    else if (typeof check !== 'boolean' && typeof check !== 'function')
+      add(
+        `${path}.access.checkAfterUpdate`,
+        'must be true, false or a function returning a where query',
+        'checkAfterUpdate: true',
+      )
+  }
   if (container.schedule && !container.drafts) {
     add(`${path}.schedule`, 'needs `drafts: true`', 'scheduling publishes and unpublishes drafts')
   }

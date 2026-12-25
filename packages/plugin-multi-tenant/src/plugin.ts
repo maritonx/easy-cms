@@ -248,6 +248,20 @@ export function multiTenantPlugin<const S extends string, const T extends string
         return base === true ? filter : { and: [base, filter] }
       }
 
+    /**
+     * `checkAfterUpdate` within the tenant: the project's own choice decides on the rest, never
+     * on leaving the tenant. Who has access to all tenants may move documents between them.
+     */
+    const narrowAfter =
+      (own: boolean | Access, update: Access | undefined): Access =>
+      async (args) => {
+        const base = own === false ? true : await (own === true ? (update ?? isStaff) : own)(args)
+        if (base === false || superUser(args.user, args.context)) return base
+        const filter = tenantFilter(args, 'update')
+        if (typeof filter === 'boolean') return filter && base
+        return base === true ? filter : { and: [base, filter] }
+      }
+
     /** Relationships to tenant documents offer (and accept) the current tenant's only. */
     const withTenantFilters = (fields: readonly Field[]): Field[] =>
       fields.map((field) => {
@@ -370,6 +384,9 @@ export function multiTenantPlugin<const S extends string, const T extends string
           create: narrow(access.create, 'create'),
           update: narrow(access.update, 'update'),
           delete: narrow(access.delete, 'delete'),
+          ...(access.checkAfterUpdate === undefined
+            ? {}
+            : { checkAfterUpdate: narrowAfter(access.checkAfterUpdate, access.update) }),
         },
         hooks: {
           ...c.hooks,

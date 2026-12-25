@@ -315,7 +315,7 @@ Admins see, run and pause them on Settings → Jobs. [Jobs](/guide/jobs)
 | `search` | `{ fields: string[] }` | — | Indexes published documents for the config's `search` adapter: the fields to index, most important first. [Search](/guide/search) |
 | `preview` | `({ doc, locale }) => string \| null` | — | The page showing a document, for [live preview](/guide/live-preview). |
 | `realtime` | `boolean` | `false` | Apps may subscribe to this collection's changes: `GET <api>/realtime`, the client's `subscribe()` and `useLive()`, `cms.subscribe()`. Needs a migration for the `realtime-events` table. [Realtime](/guide/realtime) |
-| `access` | `{ read?, create?, update?, delete? }` | logged in | [Access control](/guide/access-control) |
+| `access` | `{ read?, create?, update?, delete?, checkAfterUpdate? }` | logged in | [Access control](/guide/access-control). `checkAfterUpdate`: `true`, `false` or a function, [what a document must match after an update](/guide/access-control#check-after-update) |
 | `hooks` | `CollectionHooks` | — | See [hooks](#hooks). |
 | `admin` | `CollectionAdmin` | — | See [admin components](#admin-components). |
 | `actions` | `CollectionAction[]` | — | Buttons that run your code on a document: `{ name, label, on?, when?, access?, disabled?, default?, fields?, confirm?, primary?, run }`. [Actions](/guide/actions) |
