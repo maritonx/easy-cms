@@ -24,6 +24,8 @@ function pageURL(collection: string, doc: Record<string, unknown>, locale: strin
 export default defineConfig({
   secret: process.env.EASY_CMS_SECRET ?? '',
   db: sqlite({ url: process.env.DATABASE_URL ?? 'file:./cms.db' }),
+  // Plugins' hooks run in the request, as in 1.x; 2.0 turns the outbox on by default.
+  outbox: false,
   // The admin menu: posts first; users are listed under Settings.
   admin: {
     locale: 'th',

@@ -1532,7 +1532,8 @@ export interface Config {
    * after it commits, retrying what fails. A save that succeeds always gets its side effects (at
    * least once; hooks must be safe to run again), and the response doesn't wait for them. Hooks
    * then get the user who saved but no `context`. Needs a migration for the `outbox` table.
-   * Default `false`: hooks run in the request, after the save.
+   * Default `false`: hooks run in the request, after the save. 2.0 turns it on by default; `false`
+   * keeps working there.
    */
   readonly outbox?: boolean
   /**
