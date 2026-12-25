@@ -5,6 +5,7 @@
 - **เวอร์ชันปัจจุบัน:** 1.2.0
 - **เป้าหมาย 1.0:** 1.0.0 วันที่ 2026-12-15 — **ออกแล้ว 2026-10-17** (RC 1.0.0-rc.0 วันเดียวกัน)
 - **เป้าหมาย 1.x:** open source ที่องค์กร self-host ได้อย่างมั่นใจ ดู [1.x](#one-x)
+- **เป้าหมาย 2.0:** 2027-05-04 รุ่นเก็บกวาด ไม่ใช่รุ่นฟีเจอร์ ดู [2.0](#two-zero)
 - **ตำแหน่งและ roadmap หกระดับ:** TypeScript backend ครบในตัวพร้อม admin ดู [ADR-0069](adr/0069-typescript-backend-six-levels.md) และ roadmap บนเว็บ [easycms.dev/roadmap](https://easycms.dev/roadmap)
 - **Escape hatches:** ทุกอย่างที่ Easy CMS ทำให้ dev เขียนเองได้ ทางที่ข้ามกฎสิทธิ์ต้องเห็นในโค้ด ดู [ADR-0072](adr/0072-escape-hatches.md) และ [M15](#m15)
 - **Studio:** `studio.easycms.dev` เขียน config แล้วเห็นหน้า admin ในเบราว์เซอร์ ไม่ต้องติดตั้ง ดู [ADR-0074](adr/0074-studio.md) และ [M16](#m16)
@@ -363,7 +364,29 @@ v0.1 (งาน 6–10) อยู่ใน [#480](https://github.com/maritonx/ea
 
 ---
 
-## 4. หลัง 1.0 (ยังไม่ได้ตัดสินใจ, ไม่สร้างเป็น issue) {#later}
+## 4. 2.0: ค่าเริ่มต้นที่ดีกว่า และลบของเก่า {#two-zero}
+
+ตกลงเมื่อ 2026-12-25 ([ADR-0088](adr/0088-what-2-0-changes.md)) กำหนดออก 2027-05-04 หลัง Node.js 22 หมดอายุ
+งานอยู่ใน [milestone 2.0](https://github.com/maritonx/easy-cms/milestone/18)
+
+- **ไม่ใช่รุ่นฟีเจอร์:** ฟีเจอร์ยังออกใน 1.x และไม่รับ breaking change เพิ่มนอกจากใน ADR
+- **เปลี่ยนค่าเริ่มต้น:** outbox เปิด, กฎ `update` ตรวจเอกสารหลังแก้ด้วย, `required` ของ field หลายภาษาตรวจภาษาหลักตอนเผยแพร่,
+  log เป็น JSON ใน production
+- **ลบหรือเลิกรองรับ:** ชื่อเก่าของ `EASY_CMS_DEP001`–`006`, header `x-easy-cms-signature`, กฎ sign-in ที่หน้าแอดมินห้าม, Node.js ต่ำกว่า 24.11
+- **ไม่เปลี่ยน:** `apiVersion` ของ plugin, adapter และ admin (ยังเป็น 1) และ API ที่ sync
+
+| ช่วง | งาน |
+| --- | --- |
+| ม.ค. 2027 | คำเตือนใน 1.x อย่างน้อยสามเดือนก่อน 2.0.0 ([#675](https://github.com/maritonx/easy-cms/issues/675)) พร้อมตัวเลือกของ [#620](https://github.com/maritonx/easy-cms/issues/620) และ [#587](https://github.com/maritonx/easy-cms/issues/587) |
+| ม.ค.–มี.ค. | outbox พร้อมเป็นค่าเริ่มต้น ([#674](https://github.com/maritonx/easy-cms/issues/674)), ออก 1.x จาก branch ของตัวเอง ([#676](https://github.com/maritonx/easy-cms/issues/676)) |
+| ต้น เม.ย. | แยก branch 1.x, รวม breaking change ([#677](https://github.com/maritonx/easy-cms/issues/677)–[#680](https://github.com/maritonx/easy-cms/issues/680)) แล้วออก RC ([#682](https://github.com/maritonx/easy-cms/issues/682)) |
+| 4 พ.ค. | 2.0.0 ([#683](https://github.com/maritonx/easy-cms/issues/683)) พร้อมคู่มืออัปเกรด ([#681](https://github.com/maritonx/easy-cms/issues/681)) |
+
+ถ้าคำเตือนออกช้ากว่ากำหนด ให้เลื่อน 2.0.0 ตาม ไม่ลดเวลาเตือน
+
+---
+
+## 5. หลัง 1.0 (ยังไม่ได้ตัดสินใจ, ไม่สร้างเป็น issue) {#later}
 
 - **ร้านค้า:** Stripe Checkout, ตะกร้าแบบ web component, กันสต็อกระหว่างชำระเงิน, ค่าส่ง/VAT/คูปองสำเร็จรูป,
   สมาชิกรายเดือน, บัญชี Stripe แยกต่อ tenant
@@ -380,4 +403,4 @@ v0.1 (งาน 6–10) อยู่ใน [#480](https://github.com/maritonx/ea
 - **Deploy คลิกเดียว:** template สำหรับ Nuxt, ปุ่มบน[เว็บไซต์](https://easycms.dev)
 - **บทบาท:** สิทธิ์ของ field ย่อยใน group/array/blocks, กำหนดเจ้าของทีละหลายเอกสาร, ผู้ใช้หลายบทบาท
 - **ความปลอดภัย:** pentest โดยภายนอก
-- **Scale:** outbox เป็นค่าปริยายใน 2.0, cache ใน Redis แบบเลือกใช้ถ้า load test บอกว่าจำเป็น, read replica, multi-region
+- **Scale:** cache ใน Redis แบบเลือกใช้ถ้า load test บอกว่าจำเป็น, read replica, multi-region
