@@ -1,5 +1,11 @@
 # @easy-cms/plugin-multi-tenant
 
+## 1.72.0
+
+### Patch Changes
+
+- @easy-cms/core@1.72.0
+
 ## 1.71.0
 
 ### Minor Changes

@@ -1,5 +1,9 @@
 # @easy-cms/admin
 
+## 1.72.0
+
+No changes in this release.
+
 ## 1.71.0
 
 ### Minor Changes
