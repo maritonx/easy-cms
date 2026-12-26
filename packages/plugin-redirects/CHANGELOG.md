@@ -1,5 +1,11 @@
 # @easy-cms/plugin-redirects
 
+## 1.72.0
+
+### Patch Changes
+
+- @easy-cms/core@1.72.0
+
 ## 1.71.0
 
 ### Patch Changes

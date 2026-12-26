@@ -1,5 +1,9 @@
 # create-easy-cms
 
+## 1.72.0
+
+No changes in this release.
+
 ## 1.71.0
 
 ### Patch Changes
