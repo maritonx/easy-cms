@@ -9,6 +9,8 @@ export default defineConfig({
     // The first test of a file starts PGlite and loads drizzle-kit.
     testTimeout: 90_000,
     hookTimeout: 90_000,
+    // 1 s by default: too short for a page to load on a busy CI runner.
+    expect: { poll: { timeout: 10_000 } },
     // Run on its own: multi-instance/vitest.config.ts.
     exclude: [...configDefaults.exclude, 'multi-instance/**'],
     projects: dialects.map((dialect) => ({

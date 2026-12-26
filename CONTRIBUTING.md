@@ -45,6 +45,8 @@ pnpm lint         # Biome
 - **End to end:** `pnpm test:e2e` runs the same admin suite against the three examples (Nuxt in
   development, Next.js as a production build, the standalone server and its frontend).
   Locally it uses your installed Chrome.
+  The tests of an app build on each other's data, so on CI an app with a failed test runs once more
+  from the start, on a new database (`e2e/run.ts`), with a warning that names the test.
 - **Package managers:** CI creates a standalone project with npm, pnpm, Yarn and Bun from a local
   registry and runs it. To do the same locally:
 

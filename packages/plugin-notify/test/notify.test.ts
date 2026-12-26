@@ -15,6 +15,9 @@ import { sqlite } from '@easy-cms/db-sqlite'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { notifyPlugin } from '../src/index.js'
 
+/** Sending runs in the background: the usual second is too short on a busy CI runner. */
+const waitFor = <T>(fn: () => T | Promise<T>) => vi.waitFor(fn, { timeout: 10_000 })
+
 // A stand-in for Telegram's Bot API: records each call; `answer` decides the reply.
 type Call = { token: string; method: string; body: Record<string, unknown> }
 const calls: Call[] = []
@@ -205,7 +208,7 @@ describe('notifyPlugin', () => {
       { form: { id: 3, title: 'Q&A <beta>' }, email: 'a@x.co', submission: { secret: 'no' } },
       { collection: 'form-submissions', id: 9 },
     )
-    await vi.waitFor(() => expect(sent()).toHaveLength(1))
+    await waitFor(() => expect(sent()).toHaveLength(1))
     const text = String(sent()[0]?.body.text)
     expect(sent()[0]?.body.chat_id).toBe('1')
     expect(text).toContain('<b>A form was sent</b>')
@@ -215,16 +218,14 @@ describe('notifyPlugin', () => {
     expect(text).toContain('href="https://site.test/admin/collections/form-submissions/9"')
 
     systemEvent(cms, 'backup.failed', { backup: 1, error: 'disk full' })
-    await vi.waitFor(() => expect(sent()).toHaveLength(3))
+    await waitFor(() => expect(sent()).toHaveLength(3))
     expect(
       sent()
         .map((c) => c.body.chat_id)
         .sort(),
     ).toEqual(['1', '1', '2'])
     // The row is marked sent once Telegram has answered: a moment after the message arrives.
-    await vi.waitFor(async () =>
-      expect((await rows(cms)).every((r) => r.state === 'sent')).toBe(true),
-    )
+    await waitFor(async () => expect((await rows(cms)).every((r) => r.state === 'sent')).toBe(true))
   })
 
   it('retries after 1, 5 and 30 minutes, then marks the connection broken', async () => {
@@ -232,7 +233,7 @@ describe('notifyPlugin', () => {
     await connect({ chatId: '1' })
     answer = () => ({ status: 502, body: { ok: false, description: 'Bad Gateway' } })
     systemEvent(cms, 'backup.failed', { backup: 1, error: 'disk full' })
-    await vi.waitFor(async () => expect((await rows(cms))[0]?.attempts).toBe(1))
+    await waitFor(async () => expect((await rows(cms))[0]?.attempts).toBe(1))
     const start = Date.now()
     for (const [minutes, attempts] of [
       [2, 2],
@@ -260,7 +261,7 @@ describe('notifyPlugin', () => {
       { id: 5, orderNumber: '1005', total: 123450, currency: 'THB', email: 'b@x.co' },
       { collection: 'orders', id: 5 },
     )
-    await vi.waitFor(async () => expect((await rows(cms))[0]?.attempts).toBe(1))
+    await waitFor(async () => expect((await rows(cms))[0]?.attempts).toBe(1))
     answer = () => ({ status: 200, body: { ok: true, result: {} } })
     await cms.runJobs(new Date(Date.now() + 2 * 60_000))
     const [row] = await rows(cms)
@@ -274,7 +275,7 @@ describe('notifyPlugin', () => {
     calls.length = 0
     for (let i = 0; i < 4; i++) {
       systemEvent(cms, 'backup.failed', { backup: i, error: 'x' })
-      await vi.waitFor(async () => expect(await rows(cms)).toHaveLength(i + 1))
+      await waitFor(async () => expect(await rows(cms)).toHaveLength(i + 1))
     }
     expect(sent()).toHaveLength(2)
     expect((await rows(cms)).map((r) => r.state)).toEqual(['sent', 'sent', 'dropped', 'dropped'])

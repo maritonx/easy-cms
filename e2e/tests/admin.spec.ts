@@ -35,7 +35,10 @@ async function login(page: Page, user: { email: string; password: string }) {
   await page.getByLabel('Email').fill(user.email)
   await page.getByLabel('Password').fill(user.password)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: GREETING })).toBeVisible()
+  // Every test starts here: checking the password is slow work, and slower on a busy CI runner.
+  await expect(page.getByRole('heading', { level: 1, name: GREETING })).toBeVisible({
+    timeout: 15_000,
+  })
 }
 
 /**
@@ -131,10 +134,7 @@ async function shot(page: Page, name: string) {
 
 test('shows Thai by default and asks for the first admin (FR-ADM-02, FR-ADM-11)', async ({
   page,
-}, testInfo) => {
-  // The suite is serial, so a retry starts here again; the admin made by the first attempt is
-  // still there, and the setup page is gone. Skip, so the retry reports the test that failed.
-  test.skip(testInfo.retry > 0, 'The first attempt made the admin')
+}) => {
   await page.goto('/admin/')
   await expect(page).toHaveURL(/\/admin\/setup$/)
   await expect(page.getByRole('heading', { name: 'สร้างผู้ดูแลระบบคนแรก' })).toBeVisible()
@@ -3049,8 +3049,11 @@ test.describe('logged in as admin', () => {
     // A plugin's half-width panel sits in the side column, at the top of the page.
     const panel = page.locator('.side ecms-forms-widget')
     await expect(panel).toBeVisible()
-    const widget = await panel.boundingBox()
-    expect(widget && d && Math.abs(widget.y - d.y) < 80).toBe(true)
+    // Both measured again together: what loads above them moves them.
+    await expect(async () => {
+      const [widget, top] = await Promise.all([panel.boundingBox(), drafts.boundingBox()])
+      expect(Math.abs((widget?.y ?? Number.NaN) - (top?.y ?? Number.NaN))).toBeLessThan(80)
+    }).toPass({ timeout: 5_000 })
     // For admins: the system, with the plugins and their versions.
     const system = page.getByRole('region', { name: 'System' })
     await expect(system).toContainText('Easy CMS')

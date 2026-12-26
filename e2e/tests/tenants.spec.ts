@@ -22,7 +22,9 @@ async function login(page: Page, user: { email: string; password: string }) {
   await page.getByLabel('Email').fill(user.email)
   await page.getByLabel('Password').fill(user.password)
   await page.getByRole('button', { name: 'Log in' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: /^Good / })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: /^Good / })).toBeVisible({
+    timeout: 15_000,
+  })
 }
 
 /** A write to the API with the page's session (its CSRF token). */
