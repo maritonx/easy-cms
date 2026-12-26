@@ -322,7 +322,7 @@ export function seoPlugin<const C extends string = never, const G extends string
       if (!indexNow) return
       if (globals.includes(slug)) {
         if (live(doc) || live(previousDoc))
-          indexNow.submit(await urlsOf(doc, { global: slug }, cms), cms.logger)
+          indexNow.submit(await urlsOf(doc, { global: slug }, cms), cms)
         return
       }
       const key = `${slug}:${doc.id}`
@@ -333,13 +333,12 @@ export function seoPlugin<const C extends string = never, const G extends string
         // published document (the live page stays) nor a draft that never was published.
         if (!before || (await liveNow(cms, slug, doc.id))) return
       }
-      indexNow.submit(await urlsOf(doc, { collection: slug }, cms), cms.logger)
+      indexNow.submit(await urlsOf(doc, { collection: slug }, cms), cms)
     }
     // The sitemap and llms.txt, read again after a change.
     const cache = new PageCache()
     const indexNowDelete: AfterDeleteHook = async ({ doc, cms, slug }) => {
-      if (indexNow && live(doc))
-        indexNow.submit(await urlsOf(doc, { collection: slug }, cms), cms.logger)
+      if (indexNow && live(doc)) indexNow.submit(await urlsOf(doc, { collection: slug }, cms), cms)
     }
 
     const tabLabel: Label =
@@ -622,6 +621,9 @@ export function seoPlugin<const C extends string = never, const G extends string
           },
         },
       ],
+      ...(indexNow && options.indexNow?.retry
+        ? { tasks: [...(config.tasks ?? []), indexNow.task] }
+        : {}),
       // Used only with an AI plugin (`ai` in the config): "Write with AI" on the SEO fields.
       aiFeatures: [
         ...(config.aiFeatures ?? []),
