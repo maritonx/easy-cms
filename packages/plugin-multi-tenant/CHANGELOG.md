@@ -1,5 +1,25 @@
 # @easy-cms/plugin-multi-tenant
 
+## 1.71.0
+
+### Minor Changes
+
+- bab7ffa: `access.checkAfterUpdate` on a collection: what a document must match after an update. `access.update` returning a query says which documents a user may change, not what they may change them to, so someone could move their own branch's order to another branch. With `true` the document must still match that query, `false` allows anything, and a function returns the query to match then. The database checks it after the hooks, in the transaction of the write: a change that doesn't match is rolled back and answers `403` with the new code `OUTSIDE_ACCESS`. Drafts of a published document are checked when they are published or scheduled.
+  
+  `EASY_CMS_DEP011`, once for each collection: without the option, an update took a document out of the query. 2.0 refuses that. Set `checkAfterUpdate` to end the warning.
+  
+  The admin says why such a change was refused and keeps what was typed. The multi-tenant plugin keeps your `checkAfterUpdate` within the tenant. A custom database adapter needs `checksAfterUpdate` to be used with the option.
+
+### Patch Changes
+
+- Updated dependencies [bab7ffa]
+- Updated dependencies [07409fa]
+- Updated dependencies [3b885c1]
+- Updated dependencies [bac129f]
+- Updated dependencies [7aef463]
+- Updated dependencies [b64e465]
+  - @easy-cms/core@1.71.0
+
 ## 1.70.0
 
 ### Patch Changes

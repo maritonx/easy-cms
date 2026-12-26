@@ -1,5 +1,21 @@
 # @easy-cms/admin
 
+## 1.71.0
+
+### Minor Changes
+
+- bab7ffa: `access.checkAfterUpdate` on a collection: what a document must match after an update. `access.update` returning a query says which documents a user may change, not what they may change them to, so someone could move their own branch's order to another branch. With `true` the document must still match that query, `false` allows anything, and a function returns the query to match then. The database checks it after the hooks, in the transaction of the write: a change that doesn't match is rolled back and answers `403` with the new code `OUTSIDE_ACCESS`. Drafts of a published document are checked when they are published or scheduled.
+  
+  `EASY_CMS_DEP011`, once for each collection: without the option, an update took a document out of the query. 2.0 refuses that. Set `checkAfterUpdate` to end the warning.
+  
+  The admin says why such a change was refused and keeps what was typed. The multi-tenant plugin keeps your `checkAfterUpdate` within the tenant. A custom database adapter needs `checksAfterUpdate` to be used with the option.
+- 3b885c1: `localization.requiredLocales`: the locales in which a localized `required` field must have a value before a document is published. `'default'` asks for the default locale, `'all'` for every locale, `'written'` for the locale the save writes (how 1.x works). `requiredLocales` on a collection or global overrides it. Drafts may still be incomplete.
+  
+  `EASY_CMS_DEP010`, once for each collection and global: without the option, a document was published with a required field empty in the default locale. 2.0 refuses that. Set `requiredLocales: 'default'` to have it now, or `'written'` to keep the 1.x behaviour; either ends the warning.
+  
+  The admin names the language of an error in another one ("Title (Thai)"), and its link switches to that language.
+- bac129f: Scheduling a document that can't be published yet says so at once. The admin lists the required fields still empty under the schedule, each a link to it, and updates the list with every save. In code, `cms.schedule()`, `cms.findSchedule()` and those of globals (and the REST API's `/schedule`) return them as `missing` on a `publish` job. It can still be scheduled, and filled in before the time comes.
+
 ## 1.70.0
 
 No changes in this release.
