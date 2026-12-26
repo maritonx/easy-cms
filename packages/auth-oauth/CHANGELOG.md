@@ -1,5 +1,17 @@
 # @easy-cms/auth-oauth
 
+## 1.71.0
+
+### Patch Changes
+
+- Updated dependencies [bab7ffa]
+- Updated dependencies [07409fa]
+- Updated dependencies [3b885c1]
+- Updated dependencies [bac129f]
+- Updated dependencies [7aef463]
+- Updated dependencies [b64e465]
+  - @easy-cms/core@1.71.0
+
 ## 1.70.0
 
 ### Patch Changes
