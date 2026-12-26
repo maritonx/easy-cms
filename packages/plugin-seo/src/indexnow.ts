@@ -1,3 +1,5 @@
+import type { EasyCMS, TaskConfig } from '@easy-cms/core'
+
 export interface IndexNowOptions {
   /**
    * Your IndexNow key: 8–128 letters, digits or dashes, e.g. a UUID. The site must serve it at
@@ -8,6 +10,13 @@ export interface IndexNowOptions {
   readonly endpoint?: string
   /** How long to gather changes before sending them together, in ms. Default 5000. */
   readonly delay?: number
+  /**
+   * Send again what IndexNow didn't take (unreachable, too many requests, a server error): after 1
+   * and 5 minutes, half an hour, 2 and 12 hours. It is kept as a task, listed in Settings → Jobs →
+   * Tasks. In a project without `tasks` or `workflows` this adds their table: create a migration.
+   * Default `false`: a failure is only logged.
+   */
+  readonly retry?: boolean
   /** For tests: the `fetch` to send with. */
   readonly fetch?: typeof fetch
 }
@@ -41,39 +50,80 @@ export function isPublicUrl(url: string): boolean {
   )
 }
 
+/** The task that sends again what failed, with `retry: true`. */
+export const INDEXNOW_TASK = 'seo:indexnow'
+/** URLs of one task, in characters: a task's payload is at most 256 KB. */
+const TASK_CHARS = 60_000
+
+/** An answer that may be different later: too many requests, or a server in trouble. */
+const isTemporary = (status: number) => status === 408 || status === 429 || status >= 500
+
 /** Gathers changed URLs and sends them to IndexNow in batches, one request per host. */
 export function createIndexNow(options: IndexNowOptions) {
   const pending = new Set<string>()
   let timer: ReturnType<typeof setTimeout> | undefined
-  let logger: Logger = console
+  let cms: EasyCMS | undefined
   let sending: Promise<void> = Promise.resolve()
 
-  async function send(urls: string[]) {
+  /** One request: why it failed when sending again later may help, else `undefined`. */
+  async function post(host: string, urlList: string[], logger: Logger) {
+    try {
+      const response = await (options.fetch ?? fetch)(options.endpoint ?? DEFAULT_ENDPOINT, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json; charset=utf-8' },
+        body: JSON.stringify({
+          host,
+          key: options.key,
+          keyLocation: `https://${host}/${options.key}.txt`,
+          urlList,
+        }),
+        signal: AbortSignal.timeout(10_000),
+      })
+      // 200 and 202 mean received.
+      if (response.ok) return undefined
+      const problem = `IndexNow: ${host} answered ${response.status}`
+      if (isTemporary(response.status)) return problem
+      logger.warn(problem)
+      return undefined
+    } catch (error) {
+      return `IndexNow: could not send ${host}: ${(error as Error).message}`
+    }
+  }
+
+  /** Sends the URLs; returns those to send again later, with why. */
+  async function send(urls: readonly string[], logger: Logger) {
     const byHost = new Map<string, string[]>()
     for (const url of urls) {
       const host = new URL(url).host
-      byHost.set(host, [...(byHost.get(host) ?? []), url])
+      const list = byHost.get(host)
+      if (list) list.push(url)
+      else byHost.set(host, [url])
     }
-    const post = options.fetch ?? fetch
+    const failed: { urls: string[]; problem: string }[] = []
     for (const [host, list] of byHost) {
       for (let i = 0; i < list.length; i += MAX_URLS) {
-        try {
-          const response = await post(options.endpoint ?? DEFAULT_ENDPOINT, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json; charset=utf-8' },
-            body: JSON.stringify({
-              host,
-              key: options.key,
-              keyLocation: `https://${host}/${options.key}.txt`,
-              urlList: list.slice(i, i + MAX_URLS),
-            }),
-            signal: AbortSignal.timeout(10_000),
-          })
-          // 200 and 202 mean received. Search engines crawl anyway, so failures are not retried.
-          if (!response.ok) logger.warn(`IndexNow: ${host} answered ${response.status}`)
-        } catch (error) {
-          logger.warn(`IndexNow: could not send ${host}: ${(error as Error).message}`)
-        }
+        const batch = list.slice(i, i + MAX_URLS)
+        const problem = await post(host, batch, logger)
+        if (problem) failed.push({ urls: batch, problem })
+      }
+    }
+    return failed
+  }
+
+  async function sendOrQueue(urls: readonly string[], cms: EasyCMS | undefined) {
+    const logger = cms?.logger ?? console
+    for (const { urls: batch, problem } of await send(urls, logger)) {
+      if (!options.retry || !cms) {
+        // Search engines crawl anyway.
+        logger.warn(problem)
+        continue
+      }
+      try {
+        for (const part of parts(batch))
+          await cms.jobs.enqueue(INDEXNOW_TASK, { urls: part }, { delay: '1m' })
+        logger.warn(`${problem}; will retry`)
+      } catch (error) {
+        logger.warn(`${problem}; could not keep it to retry: ${(error as Error).message}`)
       }
     }
   }
@@ -82,22 +132,52 @@ export function createIndexNow(options: IndexNowOptions) {
     if (timer) clearTimeout(timer)
     timer = undefined
     const urls = [...pending]
+    const from = cms
     pending.clear()
-    if (urls.length > 0) sending = sending.then(() => send(urls))
+    if (urls.length > 0) sending = sending.then(() => sendOrQueue(urls, from))
     return sending
+  }
+
+  /** Sends again what failed: the queue waits longer after each failure, then gives up. */
+  const task: TaskConfig<{ urls: string[] }> = {
+    name: INDEXNOW_TASK,
+    // The first attempt was the send that queued this.
+    backoff: [5 * 60_000, 30 * 60_000, 2 * 3_600_000, 12 * 3_600_000],
+    retries: 4,
+    concurrency: 1,
+    run: async ({ payload, cms }) => {
+      const [failed] = await send(payload.urls, cms.logger)
+      if (failed) throw new Error(failed.problem)
+    },
   }
 
   return {
     /** Queues URLs of a page that changed for visitors; sends them after `delay`. */
-    submit(urls: readonly string[], log?: Logger) {
-      if (log) logger = log
+    submit(urls: readonly string[], from: EasyCMS) {
+      cms = from
       for (const url of urls) if (isPublicUrl(url)) pending.add(url)
       if (pending.size === 0 || timer) return
       timer = setTimeout(() => void flush(), options.delay ?? 5000)
       ;(timer as { unref?: () => void }).unref?.()
     },
     flush,
+    task,
   }
+}
+
+/** URLs of one host, split so that each part fits a task. */
+function parts(urls: readonly string[]): string[][] {
+  const out: string[][] = []
+  let size = Number.POSITIVE_INFINITY
+  for (const url of urls) {
+    if (size + url.length > TASK_CHARS) {
+      out.push([])
+      size = 0
+    }
+    out.at(-1)?.push(url)
+    size += url.length
+  }
+  return out
 }
 
 export type IndexNow = ReturnType<typeof createIndexNow>

@@ -209,7 +209,7 @@ seoPlugin({
 - When a page is published, changed while published, unpublished or deleted, its addresses (in
   every locale) are sent. Drafts don't send anything.
 - Changes are gathered for 5 seconds (`delay`) and sent together. A failed send is logged and
-  not retried: search engines still crawl as usual.
+  not retried, unless you set [`retry`](#indexnow-retry): search engines still crawl as usual.
 - Only public `https` addresses are sent, so development and staging on `localhost` or a
   `.test` domain stay quiet.
 
@@ -226,6 +226,24 @@ export default defineEventHandler(async (event) => {
   if (key) return key
 })
 ```
+
+### Send again what failed {#indexnow-retry}
+
+```ts
+indexNow: { key: process.env.INDEXNOW_KEY, retry: true }
+```
+
+With `retry: true`, addresses IndexNow didn't take (it is unreachable, gets too many requests or
+answers with a server error) are kept as a [task](./jobs#tasks), and sent again after 1 and
+5 minutes, half an hour, 2 and 12 hours. **Settings → Jobs → Tasks** lists them, and those given up
+on. What IndexNow refuses, e.g. a wrong key, is only logged.
+
+Tasks need a table: in a project without `tasks` or `workflows`, create a migration
+(`easy-cms migrate:create`).
+
+The [outbox](./hooks#outbox) alone doesn't do this. It makes sure the plugin hears of every save;
+sending comes after, so that changes go out together and a search engine that is down doesn't hold
+up your webhooks or run your other hooks again.
 
 ## Next steps
 

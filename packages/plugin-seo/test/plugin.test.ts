@@ -62,10 +62,10 @@ const generators = seoPlugin({
     collection ? `https://blog.test/posts/${doc.slug}` : 'https://blog.test/',
 })
 
-async function open(config: Config) {
+async function open(config: Config, logger = silentLogger) {
   const cwd = mkdtempSync(join(tmpdir(), 'easy-cms-seo-'))
   dirs.push(cwd)
-  return createEasyCMS(config, { cwd, schema: 'push', logger: silentLogger })
+  return createEasyCMS(config, { cwd, schema: 'push', logger })
 }
 
 describe('seoPlugin config', () => {
@@ -723,6 +723,122 @@ describe('IndexNow', () => {
     await expect(
       resolveConfig(base([seoPlugin({ collections: ['posts'], indexNow: { key: 'short' } })])),
     ).rejects.toThrow('indexNow.key')
+  })
+
+  describe('when IndexNow does not take them', () => {
+    const later = (minutes: number) => new Date(Date.now() + minutes * 60_000)
+    /** A site whose IndexNow answers with `answers` in turn, then 202. */
+    async function site(
+      answers: (number | 'down')[],
+      retry?: boolean,
+      extra: Partial<Config> = {},
+    ) {
+      const sent: string[][] = []
+      const warnings: string[] = []
+      const fake = (async (_url: string, init: RequestInit) => {
+        sent.push(JSON.parse(String(init.body)).urlList)
+        const answer = answers.shift() ?? 202
+        if (answer === 'down') throw new Error('connect ECONNREFUSED')
+        return new Response(null, { status: answer })
+      }) as typeof fetch
+      const cms = await open(
+        base(
+          [
+            seoPlugin({
+              collections: ['posts'],
+              generateURL: ({ doc }) => `/posts/${doc.slug}`,
+              indexNow: {
+                key: 'a1b2c3d4-key',
+                delay: 10,
+                fetch: fake,
+                ...(retry === undefined ? {} : { retry }),
+              },
+            }),
+          ],
+          {
+            admin: { siteURL: 'https://blog.example.org' },
+            ...extra,
+          },
+        ),
+        { ...silentLogger, warn: (message: string) => void warnings.push(message) },
+      )
+      return { cms, sent, warnings }
+    }
+
+    it.each([
+      ['a server error', 503 as const],
+      ['too many requests', 429 as const],
+      ['no connection', 'down' as const],
+    ])('keeps them as a task with `retry`, after %s', async (_, answer) => {
+      const { cms, sent, warnings } = await site([answer, answer], true, { outbox: true })
+      try {
+        await cms.create('posts', { title: 'Hello' })
+        await vi.waitFor(async () => expect(await cms.jobs.list()).toHaveLength(1))
+        expect(warnings.join()).toContain('will retry')
+        const url = 'https://blog.example.org/posts/hello'
+        expect((await cms.jobs.list())[0]).toMatchObject({
+          name: 'seo:indexnow',
+          payload: { urls: [url] },
+          status: 'pending',
+        })
+        await cms.runJobs()
+        expect(sent).toHaveLength(1)
+
+        // Still down after a minute, then it answers.
+        await cms.runJobs(later(2))
+        expect(sent).toHaveLength(2)
+        expect((await cms.jobs.list())[0]).toMatchObject({ status: 'pending', attempts: 1 })
+        await cms.runJobs(later(10))
+        expect(sent).toEqual([[url], [url], [url]])
+        expect((await cms.jobs.list())[0]?.status).toBe('done')
+      } finally {
+        await cms.destroy()
+      }
+    })
+
+    it('does not send again what IndexNow refuses', async () => {
+      const { cms, sent, warnings } = await site([403], true)
+      try {
+        await cms.create('posts', { title: 'Hello' })
+        await vi.waitFor(() => expect(warnings.join()).toContain('answered 403'))
+        expect(await cms.jobs.list()).toEqual([])
+        expect(sent).toHaveLength(1)
+      } finally {
+        await cms.destroy()
+      }
+    })
+
+    it('splits many addresses over tasks', async () => {
+      const { cms, sent } = await site([503], true)
+      try {
+        const long = 'x'.repeat(900)
+        await cms.transaction(async (tx) => {
+          for (let i = 0; i < 100; i++) await tx.create('posts', { title: `${long} ${i}` })
+        })
+        await vi.waitFor(async () => {
+          const tasks = await cms.jobs.list()
+          const urls = tasks.flatMap((t) => (t.payload as { urls: string[] }).urls)
+          expect(new Set(urls)).toEqual(new Set(sent.flat()))
+          expect(tasks.length).toBeGreaterThan(1)
+        })
+      } finally {
+        await cms.destroy()
+      }
+    })
+
+    it('only logs it, without a table for tasks, by default', async () => {
+      const { cms, warnings } = await site([503])
+      try {
+        expect(cms.config.tasks).toEqual([])
+        expect(cms.config.collections.some((c) => c.slug === 'task-queue')).toBe(false)
+        await cms.create('posts', { title: 'Hello' })
+        await vi.waitFor(() =>
+          expect(warnings).toContain('IndexNow: blog.example.org answered 503'),
+        )
+      } finally {
+        await cms.destroy()
+      }
+    })
   })
 })
 
