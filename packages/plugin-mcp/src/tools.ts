@@ -7,6 +7,7 @@ import type {
   RequestContext,
   Where,
 } from '@easy-cms/core'
+import { EasyCMSError } from '@easy-cms/core'
 import { INTERNAL_COLLECTIONS, keyAllows } from '@easy-cms/core/internal'
 import { type JsonSchema, objectSchema, prepareInput } from './schema.js'
 
@@ -121,7 +122,7 @@ export function buildTools(
             depth: 1,
             ...pickLocale(args),
           })
-          if (!doc) throw new Error(`No ${slug} document with id ${String(args.id)}`)
+          if (!doc) throw new EasyCMSError(`No ${slug} document with id ${String(args.id)}`, 404)
           return doc
         },
       })
