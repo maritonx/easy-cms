@@ -41,7 +41,8 @@ other way; the changelog says so.
 ## Experimental packages {#experimental}
 
 [`@easy-cms/plugin-ecommerce`](./ecommerce), [`@easy-cms/plugin-analytics`](./analytics),
-[`@easy-cms/plugin-graphql`](./graphql) and [`@easy-cms/plugin-mcp`](./mcp) share the version number but not the promise: their options,
+[`@easy-cms/plugin-graphql`](./graphql), [`@easy-cms/plugin-mcp`](./mcp) and
+[`@easy-cms/plugin-social`](./social) share the version number but not the promise: their options,
 endpoints and data may change in a minor release, after 1.0 too. Their pages and READMEs say so
 at the top.
 
@@ -49,12 +50,27 @@ A package leaves this list, in a minor release, once all of these hold:
 
 1. **Tested against the real thing:** a real service or client (Stripe, a GraphQL client and
    codegen, an MCP client such as Claude Desktop), with the result written down in an issue.
-2. **Settled:** no breaking change in 3 minor releases in a row.
-3. **Covered:** CI tests every option the docs list.
+2. **Settled:** no breaking change in 3 minor releases in a row, over at least 4 weeks. Both count
+   from the end of a review of its options, endpoints and data, and start again after a breaking
+   change.
+3. **Covered:** each option the docs list has a test in CI that fails when the option does nothing.
 
 The changelog and the [upgrade guide](./upgrading) say when a package leaves; from then on the
-promise above covers it. The [roadmap](https://github.com/maritonx/easy-cms/blob/main/docs/ROADMAP.md)
-lists the work still open for each.
+promise above covers it.
+
+Two of these plugins make names from your config. Once they leave the list, the promise covers
+those names too:
+
+| Plugin | Covered | Not covered |
+| --- | --- | --- |
+| MCP | Names of tools and their arguments | Descriptions and other text written for the assistant |
+| GraphQL | Names of types, fields, queries, mutations and arguments; error codes | Error messages |
+
+New tools, types, fields and optional arguments aren't breaking changes.
+
+The work still open is in the
+[Stable plugins milestone](https://github.com/maritonx/easy-cms/milestone/19), except for the social
+plugin, which stays on the list for now.
 
 ## Deprecations {#deprecations}
 

@@ -7,7 +7,14 @@ see how each one went.
 **Before this page:** [Integrations](./integrations).
 :::
 
-`@easy-cms/plugin-social` (experimental) adds **Social posts** to Content. A post has a text, a link,
+::: warning Experimental
+This plugin is experimental. It has the same version number as the rest of Easy CMS, but its
+options, endpoints and data may still change in a minor release, after 1.0 too: it is not covered
+by the [stability promise](./versioning#experimental). The changelog and the
+[upgrade guide](./upgrading) say what changed.
+:::
+
+`@easy-cms/plugin-social` adds **Social posts** to Content. A post has a text, a link,
 an image and the channels it goes to; each channel can have its own text. Channels are accounts
 connected in **Settings → Integrations**: the first is a **webhook**, a URL that gets each post as
 signed JSON, such as a Make, n8n or Zapier scenario that posts to LinkedIn, Threads, Discord or anywhere else. A

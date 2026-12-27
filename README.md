@@ -88,7 +88,7 @@ Easy CMS still manages content, but **CMS** now says what it is for:
 > **Stable since 1.0.** Breaking changes come only in a major release, with an upgrade guide;
 > renamed APIs keep working until the next major, with a warning.
 > [Versions and deprecations](https://easycms.dev/docs/versioning) says what is covered (the shop,
-> analytics, GraphQL and MCP plugins are still experimental), and the
+> analytics, GraphQL, MCP and social plugins are still experimental), and the
 > [changelog](https://easycms.dev/changelog) what each release added.
 
 ## When to use it

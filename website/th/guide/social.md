@@ -6,7 +6,13 @@
 **ก่อนหน้านี้:** [การเชื่อมต่อ](./integrations)
 :::
 
-`@easy-cms/plugin-social` (ทดลอง) เพิ่ม **โพสต์โซเชียล** ในเมนู Content โพสต์หนึ่งมีข้อความ ลิงก์ รูป และช่องทางที่จะส่ง
+::: warning ทดลอง (experimental)
+plugin นี้อยู่ในขั้นทดลอง ใช้เลขเวอร์ชันเดียวกับ Easy CMS ส่วนอื่น แต่ option, endpoint และข้อมูลยังอาจเปลี่ยนใน
+minor release ได้ แม้หลัง 1.0 เพราะไม่อยู่ใต้[สัญญาความเสถียร](./versioning#experimental) changelog และ
+[คู่มืออัปเกรด](./upgrading) จะบอกว่าเปลี่ยนอะไร
+:::
+
+`@easy-cms/plugin-social` เพิ่ม **โพสต์โซเชียล** ในเมนู Content โพสต์หนึ่งมีข้อความ ลิงก์ รูป และช่องทางที่จะส่ง
 แต่ละช่องทางมีข้อความของตัวเองได้ ช่องทางคือบัญชีที่เชื่อมไว้ใน **Settings → การเชื่อมต่อ** ช่องทางแรกคือ **webhook**
 คือ URL ที่รับแต่ละโพสต์เป็น JSON ที่ลงลายเซ็น เช่น scenario ของ Make, n8n หรือ Zapier ที่โพสต์ต่อไปยัง LinkedIn, Threads, Discord
 หรือที่อื่น ส่วน [Facebook Page](#facebook-page), [LINE Official Account](#line-oa) และ[บัญชี X](#x) เป็นช่องทางในตัว
