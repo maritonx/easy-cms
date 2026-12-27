@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { createEasyCMS, defineConfig, silentLogger } from '@easy-cms/core'
 import { sqlite } from '@easy-cms/db-sqlite'
 import { expect, it } from 'vitest'
-import { buildTools, mcpPlugin } from '../src/index.js'
+import { mcpPlugin } from '../src/index.js'
+import { buildTools } from '../src/tools.js'
 
 it('offers a transition tool for a state machine, with its rules (ADR-0076)', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'easy-cms-mcp-sm-'))

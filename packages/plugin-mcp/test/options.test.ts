@@ -176,10 +176,10 @@ describe('upload_media', () => {
 
   it('takes a file of `upload.maxFileSize`, and says when one is larger', async () => {
     const { call } = await start()
-    const uploaded = await call('upload_media', { filename: 'a.txt', data: file(5_000_000) })
+    const uploaded = await call('upload_media', { filename: 'a.txt', base64: file(5_000_000) })
     expect(uploaded.error).toBe(false)
     expect(JSON.parse(uploaded.text).filesize).toBe(5_000_000)
-    expect(await call('upload_media', { filename: 'b.txt', data: file(5_000_001) })).toEqual({
+    expect(await call('upload_media', { filename: 'b.txt', base64: file(5_000_001) })).toEqual({
       error: true,
       text: 'File is larger than 5000000 bytes',
     })
@@ -189,7 +189,7 @@ describe('upload_media', () => {
     const { request } = await start()
     const response = await request('tools/call', {
       name: 'upload_media',
-      arguments: { filename: 'c.txt', data: file(10_000_000) },
+      arguments: { filename: 'c.txt', base64: file(10_000_000) },
     })
     expect(response.status).toBe(413)
   })

@@ -6,12 +6,12 @@ import {
   type Plugin,
   ValidationError,
 } from '@easy-cms/core'
-import { errorText } from '@easy-cms/core/internal'
+import { errorText, MEDIA_FOLDERS } from '@easy-cms/core/internal'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { INFO } from './info.js'
-import { buildTools, type ToolOptions } from './tools.js'
+import { buildTools, NEVER, type ToolOptions } from './tools.js'
 
 export interface McpPluginOptions extends ToolOptions {
   /** Path under the REST API. Default `/mcp`, so the server is at `/api/cms/mcp`. */
@@ -37,6 +37,7 @@ export function mcpPlugin(options: McpPluginOptions = {}): Plugin {
   const plugin: Plugin = (config: Config): Config => {
     if (!config.apiKeys)
       throw new Error('mcpPlugin: set `apiKeys: true`; assistants connect with an API key')
+    checkNames(config, options)
     const endpoint: Endpoint = {
       path: options.path ?? '/mcp',
       method: 'post',
@@ -58,9 +59,10 @@ export function mcpPlugin(options: McpPluginOptions = {}): Plugin {
           },
         )
         server.setRequestHandler(ListToolsRequestSchema, async () => ({
-          tools: tools.map(({ name, description, inputSchema }) => ({
+          tools: tools.map(({ name, description, inputSchema, annotations }) => ({
             name,
             description,
+            annotations: { ...annotations },
             inputSchema: inputSchema as { type: 'object' },
           })),
         }))
@@ -94,6 +96,34 @@ export function mcpPlugin(options: McpPluginOptions = {}): Plugin {
     return { ...config, endpoints: [...(config.endpoints ?? []), endpoint] }
   }
   return Object.assign(plugin, { info: INFO })
+}
+
+/** Slugs that don't exist, and tools that would share a name, stop the app from starting. */
+function checkNames(config: Config, { collections, globals }: ToolOptions): void {
+  // Every app has a media library, also when the config doesn't list it.
+  const slugs = new Set([
+    'media',
+    ...(config.upload?.folders ? [MEDIA_FOLDERS] : []),
+    ...(config.collections ?? []).map((c) => c.slug),
+  ])
+  const globalSlugs = new Set((config.globals ?? []).map((g) => g.slug))
+  for (const slug of collections ?? []) {
+    if (NEVER.has(slug)) throw new Error(`mcpPlugin: collections: "${slug}" is never offered`)
+    if (!slugs.has(slug))
+      throw new Error(
+        `mcpPlugin: collections: no collection "${slug}"; when a plugin adds it, list mcpPlugin after that plugin`,
+      )
+  }
+  for (const slug of globals ?? [])
+    if (!globalSlugs.has(slug))
+      throw new Error(
+        `mcpPlugin: globals: no global "${slug}"; when a plugin adds it, list mcpPlugin after that plugin`,
+      )
+  for (const slug of globals ?? globalSlugs)
+    if ((collections ?? [...slugs]).includes(`global_${slug}`))
+      throw new Error(
+        `mcpPlugin: the collection "global_${slug}" and the global "${slug}" would both have a tool "get_global_${slug}"; rename one, or leave one out with \`collections\` or \`globals\``,
+      )
 }
 
 function failure(text: string) {

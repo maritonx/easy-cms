@@ -13,7 +13,8 @@ import { sqlite } from '@easy-cms/db-sqlite'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { buildTools, mcpPlugin } from '../src/index.js'
+import { mcpPlugin } from '../src/index.js'
+import { buildTools } from '../src/tools.js'
 
 const config = defineConfig({
   secret: 'x'.repeat(32),
@@ -164,6 +165,12 @@ describe('mcpPlugin', () => {
     ])
     const create = tools.find((t) => t.name === 'create_posts')
     expect(create?.description).toContain('saved as a draft')
+    expect(create?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      openWorldHint: false,
+    })
+    expect(tools.find((t) => t.name === 'find_posts')?.annotations?.readOnlyHint).toBe(true)
     const properties = create?.inputSchema.properties as Record<
       string,
       { properties: Record<string, unknown> }
@@ -184,13 +191,21 @@ describe('mcpPlugin', () => {
     const news = await call(client, 'find_categories', { where: { name: { equals: 'News' } } })
     const categoryId = news.json.docs[0].id
 
-    // Even when asked for "published", create saves a draft.
+    // Asked for "published", create says which tool does that, and saves nothing.
+    const refused = await call(client, 'create_posts', {
+      data: { title: 'Now', status: 'published' },
+    })
+    expect(refused).toMatchObject({
+      error: true,
+      text: "Invalid arguments: data.status: can't be set here; publish_posts does it",
+    })
+    expect(await cms.count('posts')).toBe(0)
+
     const created = await call(client, 'create_posts', {
       data: {
         title: 'สวัสดี',
         body: 'First paragraph.\n\nSecond one.',
         category: categoryId,
-        status: 'published',
       },
       locale: 'th',
     })
@@ -248,8 +263,8 @@ describe('mcpPlugin', () => {
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
     const uploaded = await call(client, 'upload_media', {
       filename: 'dot.png',
-      data: png,
-      alt: 'A dot',
+      base64: png,
+      data: { alt: 'A dot' },
     })
     expect(uploaded.error).toBe(false)
     expect(uploaded.json).toMatchObject({
@@ -358,7 +373,7 @@ describe('mcpPlugin', () => {
     // A global with drafts: changes after the first publish stay a draft until published again.
     await call(client, 'update_global_banner', { data: { text: 'Sale' } })
     expect((await call(client, 'publish_global_banner')).json.status).toBe('published')
-    await call(client, 'update_global_banner', { data: { text: 'Later', status: 'published' } })
+    await call(client, 'update_global_banner', { data: { text: 'Later' } })
     expect((await cms.findGlobal('banner')).text).toBe('Sale')
     await call(client, 'publish_global_banner')
     expect((await cms.findGlobal('banner')).text).toBe('Later')

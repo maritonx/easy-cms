@@ -9,15 +9,29 @@ import type {
 } from '@easy-cms/core'
 import { EasyCMSError } from '@easy-cms/core'
 import { INTERNAL_COLLECTIONS, keyAllows } from '@easy-cms/core/internal'
+import { checkArguments } from './arguments.js'
 import { type JsonSchema, objectSchema, prepareInput } from './schema.js'
 
 type Data = Record<string, unknown>
 type Operation = 'read' | 'create' | 'update' | 'delete' | 'publish'
 
+/** What a client may tell the person, or ask them first, before it runs a tool. */
+interface ToolAnnotations {
+  /** Changes nothing. */
+  readonly readOnlyHint: boolean
+  /** May change what visitors see, or lose something. */
+  readonly destructiveHint: boolean
+  /** Talks to other systems. */
+  readonly openWorldHint: boolean
+}
+
 export interface Tool {
   readonly name: string
   readonly description: string
   readonly inputSchema: JsonSchema
+  readonly annotations: ToolAnnotations
+  /** What it doesn't take, by path, and the tool that does it. */
+  readonly elsewhere?: Readonly<Record<string, string>>
   run(args: Data): Promise<unknown>
 }
 
@@ -29,8 +43,22 @@ export interface ToolOptions {
 }
 
 /** Collections an assistant never gets, whatever a key says. */
-const NEVER = new Set(['users', 'api-keys'])
+export const NEVER: ReadonlySet<string> = new Set(['users', 'api-keys'])
 const MAX_LIMIT = 100
+/** Set by Easy CMS from the file, never given. */
+const FILE_FIELDS = new Set(
+  'filename originalName mimeType filesize width height sizes private'.split(' '),
+)
+
+const hints = (readOnlyHint: boolean, destructiveHint: boolean): ToolAnnotations => ({
+  readOnlyHint,
+  destructiveHint,
+  openWorldHint: false,
+})
+const READS = hints(true, false)
+/** Adds something, or changes only a draft. */
+const ADDS = hints(false, false)
+const CHANGES = hints(false, true)
 
 const id = { type: ['integer', 'string'], description: 'Document id' }
 const localeProp = (cms: EasyCMS): JsonSchema =>
@@ -83,12 +111,22 @@ export function buildTools(
     const drafts = c.drafts === true
     // The state of a state machine changes only through `transition_<slug>` (ADR-0076).
     const stateField = c.stateMachine ? (c.stateMachine.field ?? 'state') : undefined
-    const writable = stateField ? c.fields.filter((f) => f.name !== stateField) : c.fields
+    const writable = c.fields.filter(
+      (f) => f.name !== stateField && !(slug === 'media' && FILE_FIELDS.has(f.name)),
+    )
+
+    const elsewhere = {
+      ...(drafts ? { 'data.status': `can't be set here; publish_${slug} does it` } : {}),
+      ...(stateField
+        ? { [`data.${stateField}`]: `can't be set here; transition_${slug} does it` }
+        : {}),
+    }
 
     if (may(target, 'read')) {
       tools.push({
         name: `find_${slug}`,
         description: `List ${name}. Filter with where, e.g. { "title": { "like": "news" } } (operators: equals, not_equals, in, not_in, gt, gte, lt, lte, like, exists; combine with and/or).${drafts ? ' Includes drafts.' : ''}`,
+        annotations: READS,
         inputSchema: obj({
           where: { type: 'object', description: 'Filter' },
           sort: {
@@ -114,6 +152,7 @@ export function buildTools(
       tools.push({
         name: `get_${slug}`,
         description: `Read one ${name} document by id, with its relationships.`,
+        annotations: READS,
         inputSchema: obj({ id, ...locale }, ['id']),
         run: async (args) => {
           const doc = await cms.findById(slug, args.id as ID, {
@@ -132,7 +171,9 @@ export function buildTools(
       tools.push({
         name: `create_${slug}`,
         description: `Create a ${name} document.${drafts ? ` It is saved as a draft; call publish_${slug} to put it live.` : ''}`,
+        annotations: ADDS,
         inputSchema: obj({ data: objectSchema(writable, !drafts), ...locale }, ['data']),
+        elsewhere,
         run: async (args) =>
           cms.create(slug, asDraft(c, prepareInput(c.fields, (args.data ?? {}) as Data)), {
             ...access,
@@ -146,7 +187,9 @@ export function buildTools(
       tools.push({
         name: `update_${slug}`,
         description: `Change fields of a ${name} document; fields left out stay as they are.${drafts ? (c.versions ? ` Changes are saved as a draft and the live version stays; call publish_${slug} to put them live.` : ` Changes are saved as a draft: a published document goes off the site until you call publish_${slug}.`) : ''}`,
+        annotations: drafts && c.versions ? ADDS : CHANGES,
         inputSchema: obj({ id, data: objectSchema(writable, false), ...locale }, ['id', 'data']),
+        elsewhere,
         run: async (args) =>
           cms.update(
             slug,
@@ -174,6 +217,7 @@ export function buildTools(
             return `${t}: ${from} → ${def.to}${asks}`
           })
           .join('; ')}.`,
+        annotations: CHANGES,
         inputSchema: obj(
           {
             id,
@@ -185,13 +229,19 @@ export function buildTools(
           },
           ['id', 'transition'],
         ),
-        run: async (args) =>
-          cms.transition(slug, args.id as ID, String(args.transition), {
+        run: async (args) => {
+          const name = String(args.transition)
+          const fields = Object.hasOwn(transitions, name) ? transitions[name]?.fields : undefined
+          const input = (args.input ?? {}) as Data
+          if (Object.hasOwn(transitions, name))
+            checkArguments(obj({ input: objectSchema(fields ?? [], false) }), { input })
+          return cms.transition(slug, args.id as ID, name, {
             user,
             context,
             overrideAccess: false,
-            ...(args.input && typeof args.input === 'object' ? { input: args.input as Data } : {}),
-          }),
+            ...(args.input ? { input: prepareInput(fields ?? [], input) } : {}),
+          })
+        },
       })
     }
 
@@ -199,6 +249,7 @@ export function buildTools(
       tools.push({
         name: `delete_${slug}`,
         description: `Delete a ${name} document. This cannot be undone.`,
+        annotations: CHANGES,
         inputSchema: obj({ id }, ['id']),
         run: async (args) => cms.delete(slug, args.id as ID, access),
       })
@@ -208,6 +259,7 @@ export function buildTools(
       tools.push({
         name: `publish_${slug}`,
         description: `Publish a ${name} document (with its latest draft), so the site shows it.`,
+        annotations: CHANGES,
         inputSchema: obj({ id }, ['id']),
         run: async (args) =>
           cms.update(slug, args.id as ID, { status: 'published' }, { ...access, depth: 0 }),
@@ -215,6 +267,7 @@ export function buildTools(
       tools.push({
         name: `unpublish_${slug}`,
         description: `Take a ${name} document off the site.`,
+        annotations: CHANGES,
         inputSchema: obj({ id }, ['id']),
         run: async (args) => cms.unpublish(slug, args.id as ID, { ...access, depth: 0 }),
       })
@@ -222,6 +275,7 @@ export function buildTools(
         tools.push({
           name: `schedule_${slug}`,
           description: `Publish or unpublish a ${name} document at a later time.`,
+          annotations: CHANGES,
           inputSchema: obj(
             {
               id,
@@ -243,6 +297,9 @@ export function buildTools(
   }
 
   // Uploads: the file as base64 (URLs are not fetched, so the server never calls addresses it is given).
+  const mediaFields = (cms.config.collections.find((c) => c.slug === 'media')?.fields ?? []).filter(
+    (f) => !FILE_FIELDS.has(f.name),
+  )
   if (
     cms.config.collections.some((c) => c.slug === 'media') &&
     (!options.collections || options.collections.includes('media')) &&
@@ -251,20 +308,21 @@ export function buildTools(
     tools.push({
       name: 'upload_media',
       description: `Upload a file to the media library (at most ${cms.config.upload.maxFileSize} bytes). Returns the media document; use its id in upload fields.`,
+      annotations: ADDS,
       inputSchema: obj(
         {
           filename: { type: 'string', description: 'e.g. cover.jpg' },
-          data: { type: 'string', description: 'The file, base64-encoded' },
-          alt: { type: 'string', description: 'Alternative text for images' },
+          base64: { type: 'string', description: 'The file, base64-encoded' },
+          data: objectSchema(mediaFields, true),
+          ...locale,
         },
-        ['filename', 'data'],
+        ['filename', 'base64'],
       ),
       run: async (args) => {
-        const bytes = Buffer.from(String(args.data), 'base64')
         return cms.upload(
-          { data: new Uint8Array(bytes), name: String(args.filename) },
-          typeof args.alt === 'string' ? { alt: args.alt } : {},
-          { ...access, depth: 0 },
+          { data: fromBase64(args.base64), name: String(args.filename) },
+          prepareInput(mediaFields, (args.data ?? {}) as Data),
+          { ...access, depth: 0, ...pickLocale(args) },
         )
       },
     })
@@ -280,6 +338,7 @@ export function buildTools(
       tools.push({
         name: `get_global_${slug}`,
         description: `Read the ${name} settings.`,
+        annotations: READS,
         inputSchema: obj({ ...locale }),
         run: async (args) =>
           cms.findGlobal(slug, { ...access, draft: true, depth: 1, ...pickLocale(args) }),
@@ -289,7 +348,11 @@ export function buildTools(
       tools.push({
         name: `update_global_${slug}`,
         description: `Change the ${name} settings; fields left out stay as they are.${drafts ? (g.versions ? ` Saved as a draft and the live settings stay; call publish_global_${slug} to put it live.` : ` Saved as a draft: published settings go off the site until you call publish_global_${slug}.`) : ''}`,
+        annotations: drafts && g.versions ? ADDS : CHANGES,
         inputSchema: obj({ data: objectSchema(g.fields, false), ...locale }, ['data']),
+        ...(drafts
+          ? { elsewhere: { 'data.status': `can't be set here; publish_global_${slug} does it` } }
+          : {}),
         run: async (args) =>
           cms.updateGlobal(slug, asDraft(g, prepareInput(g.fields, (args.data ?? {}) as Data)), {
             ...access,
@@ -302,12 +365,31 @@ export function buildTools(
       tools.push({
         name: `publish_global_${slug}`,
         description: `Publish the ${name} settings.`,
+        annotations: CHANGES,
         inputSchema: obj({}),
         run: async () => cms.updateGlobal(slug, { status: 'published' }, { ...access, depth: 0 }),
       })
     }
   }
-  return tools
+  // Every tool refuses arguments it doesn't have.
+  return tools.map((tool) => ({
+    ...tool,
+    run: async (args) => {
+      checkArguments(tool.inputSchema, args, tool.elsewhere)
+      return tool.run(args)
+    },
+  }))
+}
+
+/** The bytes of a file. `Buffer.from` skips what isn't base64, which stores a broken file. */
+function fromBase64(value: unknown): Uint8Array {
+  const text = typeof value === 'string' ? value.replace(/\s+/g, '') : ''
+  if (!/^[A-Za-z0-9+/_-]+={0,2}$/.test(text))
+    throw new EasyCMSError(
+      'Invalid arguments: base64: must be the file as base64, without a "data:" prefix',
+      400,
+    )
+  return new Uint8Array(Buffer.from(text, 'base64'))
 }
 
 /** Collections with drafts are always saved as drafts; publishing is its own tool. */
