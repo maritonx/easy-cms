@@ -158,6 +158,12 @@ export function mimeAllowed(type: string, allowed: readonly string[]): boolean {
   )
 }
 
+/** Why a file's type is refused. SVG says more: `image/*` in the list looks like it covers it. */
+export function typeRefused(type: string | undefined, allowed: readonly string[]): string {
+  const svg = type === 'image/svg+xml' ? '; SVG can carry scripts, so only when listed itself' : ''
+  return `file type ${type || 'unknown'} is not allowed (allowed: ${allowed.join(', ')}${svg})`
+}
+
 /** Width and height of PNG, GIF, JPEG and WebP images without decoding them. */
 export function imageDimensions(
   data: Uint8Array,

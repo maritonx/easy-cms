@@ -2,6 +2,7 @@ import type {
   AuthUser,
   CollectionConfig,
   EasyCMS,
+  Field,
   GlobalConfig,
   ID,
   RequestContext,
@@ -10,7 +11,7 @@ import type {
 import { EasyCMSError } from '@easy-cms/core'
 import { INTERNAL_COLLECTIONS, keyAllows } from '@easy-cms/core/internal'
 import { checkArguments } from './arguments.js'
-import { type JsonSchema, objectSchema, prepareInput } from './schema.js'
+import { EXAMPLE_TIME, type JsonSchema, objectSchema, prepareInput } from './schema.js'
 
 type Data = Record<string, unknown>
 type Operation = 'read' | 'create' | 'update' | 'delete' | 'publish'
@@ -61,16 +62,64 @@ const ADDS = hints(false, false)
 const CHANGES = hints(false, true)
 
 const id = { type: ['integer', 'string'], description: 'Document id' }
-const localeProp = (cms: EasyCMS): JsonSchema =>
-  cms.config.localization
-    ? {
-        locale: {
-          type: 'string',
-          enum: [...cms.config.localization.locales, 'all'],
-          description: `Content language (default ${cms.config.localization.defaultLocale}); "all" returns every language`,
+const localeProp = (cms: EasyCMS, writes: boolean): JsonSchema => {
+  const localization = cms.config.localization
+  if (!localization) return {}
+  const { locales, defaultLocale, fallback } = localization
+  const each = locales.map((l) => `"${l}": …`).join(', ')
+  return {
+    locale: {
+      type: 'string',
+      enum: [...locales, 'all'],
+      description: writes
+        ? `Language the values are in (default ${defaultLocale}); with "all", fields that have one value per language take { ${each} }`
+        : `Content language (default ${defaultLocale})${fallback ? `; a value it doesn't have comes back in ${defaultLocale}` : ''}; "all" returns every language as { ${each} }`,
+    },
+  }
+}
+
+/** A time without its zone would be read in the server's, which the assistant can't know. */
+function checkTime(at: unknown): string {
+  const text = String(at)
+  if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:?\d{2}.*(Z|[+-]\d{2}:?\d{2})$/i.test(text))
+    throw new EasyCMSError(
+      `Invalid arguments: at: must be an ISO 8601 time with its time zone, e.g. ${EXAMPLE_TIME}`,
+      400,
+    )
+  return text
+}
+
+/** The forms of a state machine's transitions, as one object: which field is for which. */
+function transitionInput(
+  transitions: Readonly<Record<string, { readonly fields?: readonly Field[] }>>,
+): JsonSchema {
+  const uses: Record<string, { schemas: JsonSchema[]; of: string[] }> = {}
+  for (const [name, { fields = [] }] of Object.entries(transitions)) {
+    const schema = objectSchema(fields, true)
+    const required = new Set(schema.required as string[] | undefined)
+    for (const [field, own] of Object.entries(schema.properties as Record<string, JsonSchema>)) {
+      uses[field] ??= { schemas: [], of: [] }
+      uses[field].schemas.push(own)
+      uses[field].of.push(`${name}${required.has(field) ? ' (required)' : ''}`)
+    }
+  }
+  if (Object.keys(uses).length === 0) return {}
+  const properties = Object.fromEntries(
+    Object.entries(uses).map(([field, { schemas, of }]) => {
+      // Fields that differ between transitions keep only their description.
+      const same = schemas.every((s) => JSON.stringify(s) === JSON.stringify(schemas[0]))
+      const about = [...new Set(schemas.map((s) => s.description).filter(Boolean))].join(' / ')
+      return [
+        field,
+        {
+          ...(same ? schemas[0] : {}),
+          description: `${about ? `${about}. ` : ''}For ${of.join(', ')}`,
         },
-      }
-    : {}
+      ]
+    }),
+  )
+  return { input: { ...obj(properties), description: "Values of the transition's form" } }
+}
 
 const obj = (properties: JsonSchema, required: string[] = []): JsonSchema => ({
   type: 'object',
@@ -93,7 +142,8 @@ export function buildTools(
   const may = (target: { collection: string } | { global: string }, op: Operation) =>
     keyAllows(user, target, op)
   const tools: Tool[] = []
-  const locale = localeProp(cms)
+  const locale = localeProp(cms, false)
+  const writeLocale = localeProp(cms, true)
   const pickLocale = (args: Data) =>
     typeof args.locale === 'string' ? { locale: args.locale } : {}
 
@@ -172,7 +222,7 @@ export function buildTools(
         name: `create_${slug}`,
         description: `Create a ${name} document.${drafts ? ` It is saved as a draft; call publish_${slug} to put it live.` : ''}`,
         annotations: ADDS,
-        inputSchema: obj({ data: objectSchema(writable, !drafts), ...locale }, ['data']),
+        inputSchema: obj({ data: objectSchema(writable, !drafts), ...writeLocale }, ['data']),
         elsewhere,
         run: async (args) =>
           cms.create(slug, asDraft(c, prepareInput(c.fields, (args.data ?? {}) as Data)), {
@@ -188,7 +238,10 @@ export function buildTools(
         name: `update_${slug}`,
         description: `Change fields of a ${name} document; fields left out stay as they are.${drafts ? (c.versions ? ` Changes are saved as a draft and the live version stays; call publish_${slug} to put them live.` : ` Changes are saved as a draft: a published document goes off the site until you call publish_${slug}.`) : ''}`,
         annotations: drafts && c.versions ? ADDS : CHANGES,
-        inputSchema: obj({ id, data: objectSchema(writable, false), ...locale }, ['id', 'data']),
+        inputSchema: obj({ id, data: objectSchema(writable, false), ...writeLocale }, [
+          'id',
+          'data',
+        ]),
         elsewhere,
         run: async (args) =>
           cms.update(
@@ -222,10 +275,7 @@ export function buildTools(
           {
             id,
             transition: { type: 'string', enum: Object.keys(transitions) },
-            input: {
-              type: 'object',
-              description: "Values of the transition's form, if it has one.",
-            },
+            ...transitionInput(transitions),
           },
           ['id', 'transition'],
         ),
@@ -280,7 +330,11 @@ export function buildTools(
             {
               id,
               action: { type: 'string', enum: ['publish', 'unpublish'] },
-              at: { type: 'string', format: 'date-time', description: 'ISO 8601 time' },
+              at: {
+                type: 'string',
+                format: 'date-time',
+                description: `ISO 8601 time with its time zone, e.g. ${EXAMPLE_TIME}`,
+              },
             },
             ['id', 'action', 'at'],
           ),
@@ -288,7 +342,7 @@ export function buildTools(
             cms.schedule(
               slug,
               args.id as ID,
-              { action: args.action as 'publish' | 'unpublish', at: String(args.at) },
+              { action: args.action as 'publish' | 'unpublish', at: checkTime(args.at) },
               access,
             ),
         })
@@ -307,14 +361,14 @@ export function buildTools(
   ) {
     tools.push({
       name: 'upload_media',
-      description: `Upload a file to the media library (at most ${cms.config.upload.maxFileSize} bytes). Returns the media document; use its id in upload fields.`,
+      description: `Upload a file to the media library (at most ${cms.config.upload.maxFileSize} bytes; ${acceptedTypes(cms)}). Returns the media document; use its id in upload fields.`,
       annotations: ADDS,
       inputSchema: obj(
         {
           filename: { type: 'string', description: 'e.g. cover.jpg' },
           base64: { type: 'string', description: 'The file, base64-encoded' },
           data: objectSchema(mediaFields, true),
-          ...locale,
+          ...writeLocale,
         },
         ['filename', 'base64'],
       ),
@@ -349,7 +403,7 @@ export function buildTools(
         name: `update_global_${slug}`,
         description: `Change the ${name} settings; fields left out stay as they are.${drafts ? (g.versions ? ` Saved as a draft and the live settings stay; call publish_global_${slug} to put it live.` : ` Saved as a draft: published settings go off the site until you call publish_global_${slug}.`) : ''}`,
         annotations: drafts && g.versions ? ADDS : CHANGES,
-        inputSchema: obj({ data: objectSchema(g.fields, false), ...locale }, ['data']),
+        inputSchema: obj({ data: objectSchema(g.fields, false), ...writeLocale }, ['data']),
         ...(drafts
           ? { elsewhere: { 'data.status': `can't be set here; publish_global_${slug} does it` } }
           : {}),
@@ -379,6 +433,13 @@ export function buildTools(
       return tool.run(args)
     },
   }))
+}
+
+/** The file types `upload_media` takes. `image/*` leaves out SVG, which can carry scripts. */
+function acceptedTypes(cms: EasyCMS): string {
+  const types = cms.config.upload.mimeTypes
+  const svg = types.includes('image/*') && !types.includes('image/svg+xml') ? ', but not SVG' : ''
+  return `${types.join(', ')}${svg}`
 }
 
 /** The bytes of a file. `Buffer.from` skips what isn't base64, which stores a broken file. */

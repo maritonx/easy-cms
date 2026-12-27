@@ -16,6 +16,8 @@ function describe(field: Field): string | undefined {
   return label?.en ?? Object.values(label ?? {})[0]
 }
 
+export const EXAMPLE_TIME = '2030-01-31T09:00:00+07:00'
+
 const RICH_TEXT_HINT =
   'Rich text: plain text (blank lines start new paragraphs) or a Tiptap JSON document { "type": "doc", "content": [...] }'
 
@@ -35,7 +37,9 @@ export function fieldSchema(field: Field): JsonSchema {
     case 'slug':
       return text(hint('URL slug; made from the title when left out'))
     case 'date':
-      return text(hint('ISO 8601 date and time'), { format: 'date-time' })
+      return text(hint(`ISO 8601 date and time with its time zone, e.g. ${EXAMPLE_TIME}`), {
+        format: 'date-time',
+      })
     case 'number':
       return {
         type: 'number',
@@ -148,10 +152,17 @@ export function objectSchema(fields: readonly Field[], strict: boolean): JsonSch
     : []
   return {
     type: 'object',
-    properties: Object.fromEntries(visible.map((f) => [f.name, fieldSchema(f)])),
+    properties: Object.fromEntries(visible.map((f) => [f.name, withLanguage(f, fieldSchema(f))])),
     ...(required.length ? { required } : {}),
     additionalProperties: false,
   }
+}
+
+/** Says which fields have a value per language: the others are shared by all of them. */
+function withLanguage(field: Field, schema: JsonSchema): JsonSchema {
+  if (!('localized' in field) || !field.localized) return schema
+  const about = typeof schema.description === 'string' ? `${schema.description}. ` : ''
+  return { ...schema, description: `${about}One value per language (see locale)` }
 }
 
 /** Rows keep their `id` when sent back (updating a list keeps the rows it had). */

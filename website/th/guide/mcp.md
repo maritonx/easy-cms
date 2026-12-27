@@ -109,7 +109,7 @@ tool ถูกสร้างตาม collection และ global และม�
 | `transition_<collection>` | แก้ไข | collection ที่มี `stateMachine`: ย้ายเอกสารไปอีกสถานะด้วย `transition` (ชื่อ transition หนึ่งของมัน ซึ่งคำอธิบายของ tool แจกแจงไว้) และ `input` ถ้า transition นั้นมีฟอร์ม field สถานะเปลี่ยนได้ทางนี้ทางเดียว `create_` และ `update_` จึงไม่มี field นี้ |
 | `delete_<collection>` | ลบ | ลบเอกสาร |
 | `publish_<collection>`, `unpublish_<collection>` | เผยแพร่ | collection ที่มี drafts |
-| `schedule_<collection>` | เผยแพร่ | เผยแพร่หรือยกเลิกภายหลัง (collection ที่มี `schedule`) |
+| `schedule_<collection>` | เผยแพร่ | เผยแพร่หรือยกเลิกภายหลัง (collection ที่มี `schedule`) เวลาต้องมีเขตเวลา เช่น `2030-01-31T09:00:00+07:00` |
 | `upload_media` | สร้างใน Media | ไฟล์หนึ่งไฟล์: ชื่อใน `filename`, เนื้อไฟล์ใน `base64` และ field ของเอกสารสื่อใน `data` (`alt` และ field ที่คุณเพิ่มเอง) |
 | `get_global_<slug>`, `update_global_<slug>`, `publish_global_<slug>` | อ่าน แก้ไข เผยแพร่ | Global |
 

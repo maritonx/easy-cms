@@ -26,8 +26,9 @@ const base = {
       slug: 'posts',
       drafts: true,
       versions: true,
+      schedule: true,
       fields: [
-        { name: 'title', type: 'text' },
+        { name: 'title', type: 'text', localized: true },
         { name: 'internal', type: 'text', hidden: true },
         { name: 'seo', type: 'group', fields: [{ name: 'description', type: 'text' }] },
         { name: 'links', type: 'array', fields: [{ name: 'url', type: 'text' }] },
@@ -45,7 +46,15 @@ const base = {
         initial: 'open',
         states: { open: {}, closed: {} },
         transitions: {
-          close: { from: 'open', to: 'closed', fields: [{ name: 'reason', type: 'text' }] },
+          close: {
+            from: 'open',
+            to: 'closed',
+            fields: [
+              { name: 'reason', type: 'text', label: 'Why', required: true },
+              { name: 'note', type: 'text' },
+            ],
+          },
+          reopen: { from: 'closed', to: 'open', fields: [{ name: 'note', type: 'number' }] },
         },
       },
     },
@@ -142,7 +151,7 @@ describe('arguments a tool does not have', () => {
       'transition_tickets does it',
     )
     const close = (input: unknown) => run('transition_tickets', { id, transition: 'close', input })
-    await expect(close({ why: 'x' })).rejects.toThrow('input.why: unknown (use: reason)')
+    await expect(close({ why: 'x' })).rejects.toThrow('input.why: unknown (use: reason, note)')
     await expect(run('transition_tickets', { id, transition: 'burn' })).rejects.toThrow()
     expect(await close({ reason: 'x' })).toMatchObject({ state: 'closed' })
   })
@@ -179,6 +188,54 @@ describe('upload_media', () => {
   })
 })
 
+describe('what the schemas tell', () => {
+  const properties = (name: string, of: 'data' | 'input' | undefined = undefined) => {
+    const schema = tools.find((t) => t.name === name)?.inputSchema as {
+      properties: Record<string, { description?: string; properties: Record<string, object> }>
+    }
+    return (of ? schema.properties[of]?.properties : schema.properties) as Record<
+      string,
+      { type?: string; description?: string }
+    >
+  }
+
+  it('which fields have a value per language, and what "all" takes', () => {
+    const data = properties('update_posts', 'data')
+    expect(data.title?.description).toBe('One value per language (see locale)')
+    expect(data.seo?.description).toBeUndefined()
+    expect(properties('update_posts').locale?.description).toBe(
+      'Language the values are in (default th); with "all", fields that have one value per language take { "th": …, "en": … }',
+    )
+    expect(properties('get_posts').locale?.description).toContain("doesn't have comes back in th")
+  })
+
+  it("a transition's fields, and which are required", () => {
+    expect(properties('transition_tickets', 'input')).toEqual({
+      reason: { type: 'string', description: 'Why. For close (required)' },
+      // Text for one transition, a number for the other.
+      note: { description: 'For close, reopen' },
+    })
+  })
+
+  it('the file types that are taken', () => {
+    expect(tools.find((t) => t.name === 'upload_media')?.description).toContain('text/plain')
+  })
+})
+
+it('refuses a time without its zone, which would be read in the zone of the server', async () => {
+  const { id } = await run('create_posts', { data: { title: 'Later' } })
+  const schedule = (at: string) => run('schedule_posts', { id, action: 'publish', at })
+  for (const at of ['2040-01-31T09:00:00', '2040-01-31', '2040-01-31 09:00', 'tomorrow'])
+    await expect(schedule(at)).rejects.toThrow('at: must be an ISO 8601 time with its time zone')
+  expect(await cms.findSchedule('posts', id as number)).toHaveLength(0)
+  for (const at of [
+    '2040-01-31T09:00:00+07:00',
+    '2040-01-31T02:00Z',
+    '2040-01-30T21:00:00.000-0500',
+  ])
+    expect((await schedule(at)).runAt).toBe('2040-01-31T02:00:00.000Z')
+})
+
 it('tells the client what each tool may do', () => {
   const hints = Object.fromEntries(
     tools.map(({ name, annotations: a }) => [
@@ -200,6 +257,7 @@ it('tells the client what each tool may do', () => {
     delete_posts: 'changes',
     publish_posts: 'changes',
     unpublish_posts: 'changes',
+    schedule_posts: 'changes',
     find_tickets: 'reads',
     get_tickets: 'reads',
     create_tickets: 'adds',

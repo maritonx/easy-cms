@@ -142,6 +142,7 @@ import {
   sniffMimeType,
   storageKey,
   typeFromName,
+  typeRefused,
   withCharset,
   withPrivacy,
 } from './media.js'
@@ -1077,7 +1078,7 @@ export class EasyCMS<C extends Config = Config> {
       throw new ValidationError(MEDIA, [
         {
           field: 'file',
-          message: `file type ${mimeType ?? 'unknown'} is not allowed (allowed: ${mimeTypes.join(', ')})`,
+          message: typeRefused(mimeType, mimeTypes),
         },
       ])
     }
@@ -1152,7 +1153,7 @@ export class EasyCMS<C extends Config = Config> {
       throw new ValidationError(MEDIA, [
         {
           field: 'file',
-          message: `file type ${type || 'unknown'} is not allowed (allowed: ${mimeTypes.join(', ')})`,
+          message: typeRefused(type, mimeTypes),
         },
       ])
     const isPrivate = await this.folders.isPrivate(folder)

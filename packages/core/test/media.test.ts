@@ -5,7 +5,7 @@ import sharp from 'sharp'
 import { describe, expect, it } from 'vitest'
 import { diskStorage } from '../src/index.js'
 import { imageDimensions, mimeAllowed, sniffMimeType } from '../src/internal.js'
-import { storageKey } from '../src/media.js'
+import { storageKey, typeRefused } from '../src/media.js'
 
 const image = async (format: 'png' | 'jpeg' | 'webp' | 'gif' | 'avif', width = 37, height = 21) =>
   new Uint8Array(
@@ -182,4 +182,14 @@ describe('diskStorage', () => {
     await storage.delete('a-1.txt')
     expect(await storage.get('a-1.txt')).toBeNull()
   })
+})
+
+it('says why `image/*` does not take an SVG', () => {
+  expect(typeRefused('image/svg+xml', ['image/*'])).toBe(
+    'file type image/svg+xml is not allowed (allowed: image/*; SVG can carry scripts, so only when listed itself)',
+  )
+  expect(typeRefused('text/html', ['image/*'])).toBe(
+    'file type text/html is not allowed (allowed: image/*)',
+  )
+  expect(typeRefused(undefined, ['image/*'])).toContain('file type unknown')
 })

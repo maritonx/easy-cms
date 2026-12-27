@@ -114,7 +114,7 @@ Tools are made for each collection and global, only for what the key allows:
 | `transition_<collection>` | update | Collections with a `stateMachine`: move a document to another state with `transition` (one of its transitions, listed in the tool's description) and, if the transition has a form, `input`. The state field changes only this way, so `create_` and `update_` leave it out. |
 | `delete_<collection>` | delete | Delete. |
 | `publish_<collection>`, `unpublish_<collection>` | publish | Collections with drafts. |
-| `schedule_<collection>` | publish | Publish or unpublish later (collections with `schedule`). |
+| `schedule_<collection>` | publish | Publish or unpublish later (collections with `schedule`). The time needs its time zone, e.g. `2030-01-31T09:00:00+07:00`. |
 | `upload_media` | create on Media | A file: its `filename`, its content as `base64`, and in `data` the media document's fields (`alt`, and any you added). |
 | `get_global_<slug>`, `update_global_<slug>`, `publish_global_<slug>` | read, update, publish | Globals. |
 
