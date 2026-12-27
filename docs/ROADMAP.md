@@ -32,7 +32,7 @@
   (fixed group) แต่ยังเปลี่ยนแบบ breaking ใน minor ได้ จนกว่าจะประกาศว่าเสถียร
   ก่อน RC ทั้งสามต้องพร้อมใช้ใน production (ทดสอบกับบริการหรือ client จริง, dependency ภายนอกถูก pin)
   แต่ยังติดป้ายไว้ ถอดป้ายใน 1.x ตามเกณฑ์ใน [#122](https://github.com/maritonx/easy-cms/issues/122)
-  ลำดับความสำคัญ: ecommerce > GraphQL > MCP
+  ลำดับที่จะถอดป้าย: MCP และ GraphQL → ecommerce → analytics ดู [Stable plugins](#stable-plugins)
 - **การซัพพอร์ต:** 0.x หยุดซัพพอร์ตเมื่อ 1.0 ออก, แก้ช่องโหว่ใน minor ล่าสุดของ 1.x,
   เมื่อมี 2.0 แล้ว 1.x ได้แพตช์ความปลอดภัยอีก 6 เดือน
 
@@ -383,6 +383,21 @@ v0.1 (งาน 6–10) อยู่ใน [#480](https://github.com/maritonx/ea
 | 4 พ.ค. | 2.0.0 ([#683](https://github.com/maritonx/easy-cms/issues/683)) พร้อมคู่มืออัปเกรด ([#681](https://github.com/maritonx/easy-cms/issues/681)) |
 
 ถ้าคำเตือนออกช้ากว่ากำหนด ให้เลื่อน 2.0.0 ตาม ไม่ลดเวลาเตือน
+
+### Stable plugins {#stable-plugins}
+
+ตกลงเมื่อ 2026-12-27: ถอดป้าย experimental ของ MCP, GraphQL, ร้านค้า และ analytics ใน 1.x ตาม[เกณฑ์ในหน้า versioning](../website/guide/versioning.md#experimental)
+งานอยู่ใน [milestone Stable plugins](https://github.com/maritonx/easy-cms/milestone/19)
+
+| Plugin | ตรวจจบภายใน | ถอดป้ายเร็วสุด |
+| --- | --- | --- |
+| MCP ([#697](https://github.com/maritonx/easy-cms/issues/697)), GraphQL ([#698](https://github.com/maritonx/easy-cms/issues/698)) | 15 ม.ค. 2027 | 12 ก.พ. |
+| ร้านค้า ([#699](https://github.com/maritonx/easy-cms/issues/699)) หลัง [#662](https://github.com/maritonx/easy-cms/issues/662) | 12 ก.พ. | 12 มี.ค. |
+| Analytics ([#700](https://github.com/maritonx/easy-cms/issues/700)) | 26 ก.พ. | 26 มี.ค. |
+
+- **ไม่กั้น 2.0:** ตัวที่ตรวจไม่จบภายใน 6 มี.ค. ออกพร้อม 2.0 โดยยังติดป้าย
+- **breaking change ทำใน 1.x** ก่อนถอดป้าย ร้านค้าไม่ต้องรอ Omise ([#86](https://github.com/maritonx/easy-cms/issues/86))
+- **Social posts** ยังติดป้ายจนกว่า [#314](https://github.com/maritonx/easy-cms/issues/314) จะเสร็จ
 
 ---
 

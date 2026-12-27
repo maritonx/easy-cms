@@ -38,18 +38,30 @@ Easy CMS ใช้ [semantic versioning](https://semver.org) แพ็กเก�
 ## แพ็กเกจทดลอง {#experimental}
 
 [`@easy-cms/plugin-ecommerce`](./ecommerce), [`@easy-cms/plugin-analytics`](./analytics),
-[`@easy-cms/plugin-graphql`](./graphql) และ [`@easy-cms/plugin-mcp`](./mcp) ใช้เลขเวอร์ชันเดียวกันแต่ไม่อยู่ใต้สัญญา option, endpoint และข้อมูล
-อาจเปลี่ยนใน minor release ได้ แม้หลัง 1.0 หน้าเอกสารและ README ของแต่ละตัวมีป้ายบอกไว้ด้านบน
+[`@easy-cms/plugin-graphql`](./graphql), [`@easy-cms/plugin-mcp`](./mcp) และ
+[`@easy-cms/plugin-social`](./social) ใช้เลขเวอร์ชันเดียวกันแต่ไม่อยู่ใต้สัญญา option, endpoint และข้อมูลอาจเปลี่ยนใน minor release ได้ แม้หลัง 1.0 หน้าเอกสารและ README ของแต่ละตัวมีป้ายบอกไว้ด้านบน
 
 แพ็กเกจจะออกจากรายการนี้ใน minor release เมื่อครบทุกข้อ:
 
 1. **ทดสอบกับของจริงแล้ว:** บริการหรือ client จริง (Stripe, client GraphQL พร้อม codegen, MCP client เช่น
    Claude Desktop) และบันทึกผลไว้ใน issue
-2. **นิ่งแล้ว:** ไม่มีการเปลี่ยนแบบ breaking ติดกัน 3 minor release
-3. **ครอบคลุม:** CI เทสทุก option ที่มีในเอกสาร
+2. **นิ่งแล้ว:** ไม่มีการเปลี่ยนแบบ breaking ติดกัน 3 minor release และนานอย่างน้อย 4 สัปดาห์ ทั้งสองอย่างนับจากวันที่ตรวจ
+   option, endpoint และข้อมูลของแพ็กเกจนั้นจบ และเริ่มนับใหม่เมื่อมีการเปลี่ยนแบบ breaking
+3. **ครอบคลุม:** ทุก option ที่มีในเอกสารมีเทสต์ใน CI ที่จะล้มเมื่อ option นั้นไม่ทำงาน
 
 changelog และ[คู่มืออัปเกรด](./upgrading)จะบอกเมื่อแพ็กเกจออกจากรายการ หลังจากนั้นสัญญาด้านบนครอบคลุมแพ็กเกจนั้นด้วย
-งานที่ยังเหลือของแต่ละตัวอยู่ใน [roadmap](https://github.com/maritonx/easy-cms/blob/main/docs/ROADMAP.md)
+
+plugin สองตัวในรายการนี้สร้างชื่อจาก config ของคุณ เมื่อออกจากรายการแล้ว สัญญาครอบคลุมชื่อเหล่านั้นด้วย:
+
+| Plugin | ครอบคลุม | ไม่ครอบคลุม |
+| --- | --- | --- |
+| MCP | ชื่อ tool และ argument | คำอธิบายและข้อความอื่นที่เขียนให้ผู้ช่วยอ่าน |
+| GraphQL | ชื่อ type, field, query, mutation และ argument, รหัสของ error | ข้อความของ error |
+
+การเพิ่ม tool, type, field หรือ argument ที่ไม่บังคับ ไม่ถือเป็น breaking change
+
+งานที่ยังเหลืออยู่ใน [milestone Stable plugins](https://github.com/maritonx/easy-cms/milestone/19)
+ยกเว้น plugin โซเชียล ซึ่งยังอยู่ในรายการนี้ต่อไปก่อน
 
 ## การเลิกใช้ {#deprecations}
 
