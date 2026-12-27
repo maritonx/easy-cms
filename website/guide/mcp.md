@@ -129,7 +129,10 @@ Tools are made for each collection and global, only for what the key allows:
 - **Localized fields** are read and written in `locale` (the default locale when left out).
 - Users and API keys are never offered, whatever the key says.
 - Errors come back as messages the assistant can act on, e.g.
-  `Invalid data: title: is required`.
+  `Invalid data: title: is required`. An error of the server itself (a database that doesn't
+  answer, a bug in a hook) goes to its log; in production the assistant only sees that it failed.
+- **Files** can be as large as `upload.maxFileSize`. As base64 they are a third larger, so a host
+  with its own limit on requests may refuse them earlier.
 
 ## Options
 
