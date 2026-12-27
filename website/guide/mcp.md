@@ -115,11 +115,11 @@ Tools are made for each collection and global, only for what the key allows:
 | `delete_<collection>` | delete | Delete. |
 | `publish_<collection>`, `unpublish_<collection>` | publish | Collections with drafts. |
 | `schedule_<collection>` | publish | Publish or unpublish later (collections with `schedule`). |
-| `upload_media` | create on Media | A file as base64, with alt text. |
+| `upload_media` | create on Media | A file: its `filename`, its content as `base64`, and in `data` the media document's fields (`alt`, and any you added). |
 | `get_global_<slug>`, `update_global_<slug>`, `publish_global_<slug>` | read, update, publish | Globals. |
 
 - **Drafts stay drafts.** In collections with drafts, `create_` and `update_` always save a
-  draft, whatever the assistant sends; only `publish_` puts it live. With `versions` as well,
+  draft, and refuse a `status`; only `publish_` puts it live. With `versions` as well,
   the published page stays as it is until then. (Without versions, updating a published document
   as a draft takes it offline until it is published again, as in the admin; the tool's
   description tells the assistant so.)
@@ -128,6 +128,10 @@ Tools are made for each collection and global, only for what the key allows:
   `upload_media`.
 - **Localized fields** are read and written in `locale` (the default locale when left out).
 - Users and API keys are never offered, whatever the key says.
+- **Nothing is ignored.** An argument or field that a tool doesn't have is refused by name, e.g.
+  `Invalid arguments: data.titel: unknown (use: title, body)`, and nothing is saved.
+- Each tool tells the client whether it only reads (`readOnlyHint`), and whether it may change what
+  visitors see or lose something (`destructiveHint`), so the client can ask you first.
 - Errors come back as messages the assistant can act on, e.g.
   `Invalid data: title: is required`. An error of the server itself (a database that doesn't
   answer, a bug in a hook) goes to its log; in production the assistant only sees that it failed.
@@ -143,6 +147,10 @@ Tools are made for each collection and global, only for what the key allows:
 | `instructions` | — | Extra guidance for the assistant, e.g. your house style. Added to the built-in notes. |
 | `collections` | all | Collections to offer at all (the key still decides). |
 | `globals` | all | Globals to offer at all. |
+
+The app doesn't start when `collections` or `globals` names one that doesn't exist, or when a
+collection `global_<slug>` and a global `<slug>` would get tools of the same name. List
+`mcpPlugin()` after the plugins that add collections or globals.
 
 ```ts
 mcpPlugin({

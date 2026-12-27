@@ -110,16 +110,20 @@ tool ถูกสร้างตาม collection และ global และม�
 | `delete_<collection>` | ลบ | ลบเอกสาร |
 | `publish_<collection>`, `unpublish_<collection>` | เผยแพร่ | collection ที่มี drafts |
 | `schedule_<collection>` | เผยแพร่ | เผยแพร่หรือยกเลิกภายหลัง (collection ที่มี `schedule`) |
-| `upload_media` | สร้างใน Media | ไฟล์แบบ base64 พร้อมข้อความแทนรูป |
+| `upload_media` | สร้างใน Media | ไฟล์หนึ่งไฟล์: ชื่อใน `filename`, เนื้อไฟล์ใน `base64` และ field ของเอกสารสื่อใน `data` (`alt` และ field ที่คุณเพิ่มเอง) |
 | `get_global_<slug>`, `update_global_<slug>`, `publish_global_<slug>` | อ่าน แก้ไข เผยแพร่ | Global |
 
-- **ฉบับร่างยังเป็นฉบับร่าง** ใน collection ที่มี drafts `create_` และ `update_` จะบันทึกเป็นฉบับร่างเสมอ ไม่ว่าผู้ช่วยจะส่งอะไรมา
+- **ฉบับร่างยังเป็นฉบับร่าง** ใน collection ที่มี drafts `create_` และ `update_` จะบันทึกเป็นฉบับร่างเสมอ และไม่รับ `status`
   มีแต่ `publish_` ที่ทำให้ขึ้นเว็บ ถ้ามี `versions` ด้วย หน้าที่เผยแพร่อยู่จะไม่เปลี่ยนจนกว่าจะเผยแพร่ (ถ้าไม่มี versions
   การแก้เอกสารที่เผยแพร่แล้วเป็นฉบับร่างจะทำให้หน้านั้นออฟไลน์จนกว่าจะเผยแพร่อีกครั้ง เหมือนในหน้า admin และคำอธิบายของ tool บอกผู้ช่วยไว้แล้ว)
 - **Rich text** รับข้อความธรรมดา (บรรทัดว่างคือย่อหน้าใหม่) หรือ JSON ของ Tiptap
 - **Relationship และ upload** รับ id ผู้ช่วยหา id ได้ด้วย `find_` หรือ `upload_media`
 - **field หลายภาษา** อ่านและเขียนตาม `locale` (ถ้าไม่ระบุคือภาษาเริ่มต้น)
 - ไม่มี tool สำหรับผู้ใช้และ API key ไม่ว่า key จะติ๊กอะไรไว้
+- **ไม่มีอะไรถูกทิ้งเงียบๆ** argument หรือ field ที่ tool ไม่มีจะถูกปฏิเสธพร้อมบอกชื่อ เช่น
+  `Invalid arguments: data.titel: unknown (use: title, body)` และไม่มีอะไรถูกบันทึก
+- แต่ละ tool บอก client ว่าอ่านอย่างเดียวหรือไม่ (`readOnlyHint`) และอาจเปลี่ยนสิ่งที่ผู้เข้าชมเห็นหรือทำให้ข้อมูลหายหรือไม่
+  (`destructiveHint`) client จึงถามคุณก่อนได้
 - error จะกลับมาเป็นข้อความที่ผู้ช่วยนำไปแก้ได้ เช่น `Invalid data: title: is required` ส่วน error ของ
   server เอง (ฐานข้อมูลไม่ตอบ หรือบั๊กใน hook) จะอยู่ใน log และใน production ผู้ช่วยเห็นแค่ว่าทำไม่สำเร็จ
 - **ไฟล์** ใหญ่ได้เท่า `upload.maxFileSize` เมื่อเป็น base64 จะใหญ่ขึ้นหนึ่งในสาม โฮสต์ที่จำกัดขนาดคำขอเองจึงอาจปฏิเสธก่อนถึงขนาดนั้น
@@ -133,6 +137,9 @@ tool ถูกสร้างตาม collection และ global และม�
 | `instructions` | — | คำแนะนำเพิ่มสำหรับผู้ช่วย เช่น สไตล์การเขียนของคุณ ต่อท้ายคำแนะนำในตัว |
 | `collections` | ทั้งหมด | collection ที่เปิดให้เลย (key ยังเป็นคนตัดสิน) |
 | `globals` | ทั้งหมด | global ที่เปิดให้เลย |
+
+แอปจะไม่เริ่มทำงานถ้า `collections` หรือ `globals` มีชื่อที่ไม่มีอยู่จริง หรือถ้า collection `global_<slug>` กับ global `<slug>`
+จะได้ tool ชื่อเดียวกัน ให้ใส่ `mcpPlugin()` ไว้หลัง plugin ที่เพิ่ม collection หรือ global
 
 ```ts
 mcpPlugin({
