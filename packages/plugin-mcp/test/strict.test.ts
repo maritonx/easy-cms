@@ -258,6 +258,8 @@ it('tells the client what each tool may do', () => {
     publish_posts: 'changes',
     unpublish_posts: 'changes',
     schedule_posts: 'changes',
+    list_schedule_posts: 'reads',
+    cancel_schedule_posts: 'changes',
     find_tickets: 'reads',
     get_tickets: 'reads',
     create_tickets: 'adds',

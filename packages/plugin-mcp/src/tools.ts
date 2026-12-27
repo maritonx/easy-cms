@@ -6,6 +6,7 @@ import type {
   GlobalConfig,
   ID,
   RequestContext,
+  ScheduledPublish,
   Where,
 } from '@easy-cms/core'
 import { EasyCMSError } from '@easy-cms/core'
@@ -34,6 +35,8 @@ export interface Tool {
   /** What it doesn't take, by path, and the tool that does it. */
   readonly elsewhere?: Readonly<Record<string, string>>
   run(args: Data): Promise<unknown>
+  /** What the answer of `run` doesn't show, for the assistant; read after it. */
+  note?(args: Data): Promise<string | undefined>
 }
 
 export interface ToolOptions {
@@ -250,6 +253,15 @@ export function buildTools(
             asDraft(c, prepareInput(c.fields, (args.data ?? {}) as Data)),
             { ...access, depth: 0, ...pickLocale(args) },
           ),
+        ...(drafts && c.versions
+          ? {
+              note: async (args) =>
+                stillLive(
+                  await cms.findById(slug, args.id as ID, { depth: 0, overrideAccess: true }),
+                  may(target, 'publish') ? `publish_${slug}` : undefined,
+                ),
+            }
+          : {}),
       })
     }
 
@@ -292,6 +304,12 @@ export function buildTools(
             ...(args.input ? { input: prepareInput(fields ?? [], input) } : {}),
           })
         },
+        // The document doesn't hold the input; its history does.
+        note: async (args) => {
+          const input = (args.input ?? {}) as Data
+          const typed = Object.keys(input).length ? ` with ${JSON.stringify(input)}` : ''
+          return `The transition "${String(args.transition)}" is saved in the document's history${typed}.`
+        },
       })
     }
 
@@ -324,7 +342,7 @@ export function buildTools(
       if (c.schedule) {
         tools.push({
           name: `schedule_${slug}`,
-          description: `Publish or unpublish a ${name} document at a later time.`,
+          description: `Publish or unpublish a ${name} document at a later time. Replaces the time already set for the same action. Answers with the document's id and the job's; list_schedule_${slug} shows what is set and cancel_schedule_${slug} takes it away.`,
           annotations: CHANGES,
           inputSchema: obj(
             {
@@ -339,12 +357,53 @@ export function buildTools(
             ['id', 'action', 'at'],
           ),
           run: async (args) =>
-            cms.schedule(
+            scheduled(
               slug,
-              args.id as ID,
-              { action: args.action as 'publish' | 'unpublish', at: checkTime(args.at) },
-              access,
+              args.id,
+              await cms.schedule(
+                slug,
+                args.id as ID,
+                { action: args.action as 'publish' | 'unpublish', at: checkTime(args.at) },
+                access,
+              ),
             ),
+        })
+        // Not `find_schedule_`: a collection named `schedule_posts` would have that tool too.
+        tools.push({
+          name: `list_schedule_${slug}`,
+          description: `List the publish and unpublish times set for a ${name} document that haven't come yet, soonest first.`,
+          annotations: READS,
+          inputSchema: obj({ id }, ['id']),
+          run: async (args) =>
+            (await cms.findSchedule(slug, args.id as ID, access)).map((job) =>
+              scheduled(slug, args.id, job),
+            ),
+        })
+        tools.push({
+          name: `cancel_schedule_${slug}`,
+          description: `Cancel a publish or unpublish time set for a ${name} document. The document itself stays as it is.`,
+          annotations: CHANGES,
+          inputSchema: obj(
+            {
+              id,
+              job: {
+                type: ['integer', 'string'],
+                description: `The job, from schedule_${slug} or list_schedule_${slug}`,
+              },
+            },
+            ['id', 'job'],
+          ),
+          run: async (args) => {
+            const jobs = await cms.findSchedule(slug, args.id as ID, access)
+            const job = jobs.find((j) => String(j.id) === String(args.job))
+            if (!job)
+              throw new EasyCMSError(
+                `No job ${String(args.job)} is waiting for ${slug} ${String(args.id)}; list_schedule_${slug} shows those that are`,
+                404,
+              )
+            await cms.cancelSchedule(slug, args.id as ID, job.id, access)
+            return { ...scheduled(slug, args.id, job), state: 'cancelled' }
+          },
         })
       }
     }
@@ -413,6 +472,15 @@ export function buildTools(
             depth: 0,
             ...pickLocale(args),
           }),
+        ...(drafts && g.versions
+          ? {
+              note: async () =>
+                stillLive(
+                  await cms.findGlobal(slug, { user, context, depth: 0, overrideAccess: true }),
+                  may(target, 'publish') ? `publish_global_${slug}` : undefined,
+                ),
+            }
+          : {}),
       })
     }
     if (drafts && may(target, 'publish')) {
@@ -433,6 +501,22 @@ export function buildTools(
       return tool.run(args)
     },
   }))
+}
+
+/**
+ * An update answers with the draft it saved, `status: "draft"`, which reads as if a published page
+ * went off the site. `live` is what visitors get.
+ */
+function stillLive(live: unknown, publish: string | undefined): string | undefined {
+  if ((live as Data | null)?.status !== 'published') return undefined
+  return `Saved as a draft. The published version is still on the site, without these changes; ${
+    publish ? `${publish} puts them live` : 'someone who may publish has to put them live'
+  }.`
+}
+
+/** A job with `id` for the document, as in every tool, and its own as `job`. */
+function scheduled(collection: string, doc: unknown, { id: job, ...rest }: ScheduledPublish) {
+  return { collection, id: doc, job, ...rest }
 }
 
 /** The file types `upload_media` takes. `image/*` leaves out SVG, which can carry scripts. */

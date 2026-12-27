@@ -11,7 +11,7 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js'
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js'
 import { INFO } from './info.js'
-import { buildTools, NEVER, type ToolOptions } from './tools.js'
+import { buildTools, NEVER, type Tool, type ToolOptions } from './tools.js'
 
 export interface McpPluginOptions extends ToolOptions {
   /** Path under the REST API. Default `/mcp`, so the server is at `/api/cms/mcp`. */
@@ -71,8 +71,11 @@ export function mcpPlugin(options: McpPluginOptions = {}): Plugin {
           if (!tool)
             return failure(`Unknown tool "${call.params.name}", or this API key may not use it`)
           try {
-            const result = await tool.run((call.params.arguments ?? {}) as Record<string, unknown>)
-            return { content: [{ type: 'text', text: JSON.stringify(result ?? null, null, 2) }] }
+            const args = (call.params.arguments ?? {}) as Record<string, unknown>
+            const result = await tool.run(args)
+            const text = JSON.stringify(result ?? null, null, 2)
+            const note = await noteOf(cms, tool, args)
+            return { content: [text, ...(note ? [note] : [])].map(textBlock) }
           } catch (error) {
             return failure(describe(cms, call.params.name, error))
           }
@@ -126,8 +129,20 @@ function checkNames(config: Config, { collections, globals }: ToolOptions): void
       )
 }
 
+const textBlock = (text: string) => ({ type: 'text' as const, text })
+
 function failure(text: string) {
-  return { isError: true, content: [{ type: 'text' as const, text }] }
+  return { isError: true, content: [textBlock(text)] }
+}
+
+/** The tool's note. It has done its work by now, so a note that fails doesn't fail the call. */
+async function noteOf(cms: EasyCMS, tool: Tool, args: Record<string, unknown>) {
+  try {
+    return await tool.note?.(args)
+  } catch (error) {
+    cms.logger.warn(`MCP tool ${tool.name}: no note with its answer: ${errorText(error)}`)
+    return undefined
+  }
 }
 
 /** What a request may hold besides an uploaded file, also the MCP SDK's own limit: 4 MiB. */

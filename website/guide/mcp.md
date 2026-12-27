@@ -94,7 +94,14 @@ claude mcp add --transport http easy-cms https://example.com/api/cms/mcp \
 Assistants and their settings change often; check your client's documentation for how it adds a
 remote MCP server with a header.
 
-**Claude Desktop** (tried in October 2026): open the file from **Settings → Developer → Edit
+::: tip The assistant doesn't see a new tool?
+Clients ask for the list of tools when they connect and keep it, in new chats too. After changing
+what a key may do, your config or the Easy CMS version, quit the client and open it again (Claude
+Desktop: ⌘Q; closing the window isn't enough). The server itself applies the key's new permissions
+at once: a tool the key lost is still shown, but refused.
+:::
+
+**Claude Desktop** (tried in December 2026): open the file from **Settings → Developer → Edit
 Config**, but edit it while Claude is closed (⌘Q). Changes made while it runs can be written
 over, and the server then doesn't appear. After reopening Claude, the same page shows `easy-cms` as
 **running**. "Server disconnected" with `ECONNREFUSED` in the log (`~/Library/Logs/Claude/mcp-server-easy-cms.log`
@@ -114,7 +121,8 @@ Tools are made for each collection and global, only for what the key allows:
 | `transition_<collection>` | update | Collections with a `stateMachine`: move a document to another state with `transition` (one of its transitions, listed in the tool's description) and, if the transition has a form, `input`. The state field changes only this way, so `create_` and `update_` leave it out. |
 | `delete_<collection>` | delete | Delete. |
 | `publish_<collection>`, `unpublish_<collection>` | publish | Collections with drafts. |
-| `schedule_<collection>` | publish | Publish or unpublish later (collections with `schedule`). The time needs its time zone, e.g. `2030-01-31T09:00:00+07:00`. |
+| `schedule_<collection>` | publish | Publish or unpublish later (collections with `schedule`). The time needs its time zone, e.g. `2030-01-31T09:00:00+07:00`. The answer has the document's `id` and the `job`. |
+| `list_schedule_<collection>`, `cancel_schedule_<collection>` | publish | The times set for a document that haven't come yet, and cancelling one by its `job`. |
 | `upload_media` | create on Media | A file: its `filename`, its content as `base64`, and in `data` the media document's fields (`alt`, and any you added). |
 | `get_global_<slug>`, `update_global_<slug>`, `publish_global_<slug>` | read, update, publish | Globals. |
 
@@ -122,7 +130,8 @@ Tools are made for each collection and global, only for what the key allows:
   draft, and refuse a `status`; only `publish_` puts it live. With `versions` as well,
   the published page stays as it is until then. (Without versions, updating a published document
   as a draft takes it offline until it is published again, as in the admin; the tool's
-  description tells the assistant so.)
+  description tells the assistant so.) The answer to such an `update_` has `status: "draft"`, with
+  a note that the published version is still on the site.
 - **Rich text** accepts plain text (blank lines start new paragraphs) or Tiptap JSON.
 - **Relationships and uploads** take ids; the assistant finds them with `find_` or
   `upload_media`.
