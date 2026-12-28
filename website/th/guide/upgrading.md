@@ -22,6 +22,29 @@ Invalid Easy CMS config (1 problem):
   • admin.siteUrl: is now `siteURL`
 ```
 
+## 1.74 {#v1-74}
+
+เฉพาะแอปที่ใช้ [GraphQL plugin](./graphql) ซึ่งยัง[อยู่ในขั้นทดลอง](./versioning#experimental) ฐานข้อมูลไม่มีอะไรเปลี่ยน
+หลังอัปเกรดให้รัน codegen ใหม่ ซึ่งจะเจอสิ่งที่ต้องแก้เกือบทั้งหมด
+
+**ใน config** แอปจะไม่เริ่มทำงานเมื่อ:
+
+- `collections`, `globals` หรือ `names` ของ `graphqlPlugin()` มี slug ที่ไม่มีอยู่จริง หรือสะกดชื่อ option ผิด ให้แก้ชื่อ
+  หรือใส่ `graphqlPlugin()` ไว้หลัง plugin ที่เพิ่ม slug นั้น
+- type ของ collection ชื่อซ้ำกับ type อื่นใน schema เช่น `PostList` ของ collection `post-lists` เมื่อมี `posts` อยู่แล้ว
+  เดิมชื่อถูกเติมเลขให้ (`PostList2`) ให้ตั้งชื่ออื่นด้วย `names`
+- `extend` เพิ่ม field ที่ type นั้นมีอยู่แล้ว หรือเขียนผิดแบบอื่น เดิมจะรู้ตอน request แรก
+
+**ใน query และ client:**
+
+| เดิม | ตอนนี้ |
+| --- | --- |
+| list ที่ไม่มีสิทธิ์อ่านทำให้ `data` ทั้งหมดเป็น null | เฉพาะ list นั้นเป็น null: `posts` เป็น `PostList` ไม่ใช่ `PostList!` client ที่มี type จึงต้องเช็ก null |
+| relationship หลาย collection เป็น `JSON` | เลือก field ได้: `link { relationTo id value { ... on Post { title } } }` |
+| เขียน relationship แบบนั้นด้วย `JSON` | `{ relationTo: menu_items, value: "3" }` โดย `relationTo` เป็น enum และใช้ `_` แทน `-` |
+| `transitionTicket(name: "close")` | `transitionTicket(name: close)` และตัวแปรเป็น `TicketTransition!` ถ้ามีชื่อ transition ที่ GraphQL ไม่รับ จะยังเป็นข้อความ |
+| group หรือ select ชื่อ `list`, `sort`… อาจได้ชื่อ type ของ collection เอง เช่น `EventList` | type ของ field เป็นฝ่ายได้เลข (`EventList2`) |
+
 ## 1.73 {#v1-73}
 
 เฉพาะแอปที่ใช้ [MCP plugin](./mcp) ซึ่งยัง[อยู่ในขั้นทดลอง](./versioning#experimental) ฐานข้อมูลไม่มีอะไรเปลี่ยน หลังอัปเกรดให้ปิดแอปของผู้ช่วย

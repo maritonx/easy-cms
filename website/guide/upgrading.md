@@ -24,6 +24,31 @@ Invalid Easy CMS config (1 problem):
   • admin.siteUrl: is now `siteURL`
 ```
 
+## 1.74 {#v1-74}
+
+Only for apps with the [experimental](./versioning#experimental) [GraphQL plugin](./graphql). Nothing
+in the database changes. Run codegen again after upgrading: it finds most of what follows.
+
+**In your config**, the app now doesn't start when:
+
+- `collections`, `globals` or `names` of `graphqlPlugin()` has a slug that doesn't exist, or an
+  option is misspelled. Correct it, or list `graphqlPlugin()` after the plugin that adds the slug.
+- A collection's type would have the name of another type in the schema, such as `PostList` for a
+  collection `post-lists` beside `posts`. Those got a number (`PostList2`). Choose another with
+  `names`.
+- `extend` adds a field that the type already has, or has another mistake. Mistakes used to show in the first
+  request.
+
+**In queries and clients:**
+
+| Before | Now |
+| --- | --- |
+| A list you may not read made the whole `data` null | Only that list is null: `posts` is `PostList`, not `PostList!`, so typed clients check for null |
+| A relationship to several collections was `JSON` | Select its fields: `link { relationTo id value { ... on Post { title } } }` |
+| Such a relationship took `JSON` | `{ relationTo: menu_items, value: "3" }`; `relationTo` is an enum, with `_` for `-` |
+| `transitionTicket(name: "close")` | `transitionTicket(name: close)`, and a variable is `TicketTransition!`. It stays a string when a transition's name isn't a GraphQL name |
+| A group or select named `list`, `sort`… could take the name of the collection's own type, e.g. `EventList` | The field's type gets the number (`EventList2`) |
+
 ## 1.73 {#v1-73}
 
 Only for apps with the [experimental](./versioning#experimental) [MCP plugin](./mcp). Nothing in the

@@ -84,6 +84,7 @@ How fields map:
 | date | `DateTime` (ISO 8601 string) |
 | select | an enum of its options (`String` when an option isn't a valid GraphQL name); a list with `hasMany` |
 | relationship, upload | the related type, so you can select its fields; a list with `hasMany` |
+| relationship to [several collections](./fields) | `{ relationTo id value }`, with `value` a union: `... on Post { title }`; not in `where` |
 | group | an object type |
 | array | a list of row types, each with `id` |
 | blocks | a list of a union of block types: `... on HeroBlock { heading }` |
@@ -142,9 +143,12 @@ mutation {
 
 - `create<Type>(data, locale, draft)`, `update<Type>(id, data, locale, draft)`,
   `delete<Type>(id)` return the document; `update<Global>(data, locale, draft)` for globals.
+- With a [state machine](./state-machines), `transition<Type>(id, name, input)` moves the document;
+  `name` is an enum of its transitions.
 - `draft: true` saves a draft, `draft: false` publishes; left out, the collection does what it
   always does.
-- Relationships and uploads take ids. Rich text takes a Tiptap document or plain text (blank
+- Relationships and uploads take ids; a relationship to several collections takes
+  `{ relationTo: menu_items, value: "3" }` (`_` where a slug has `-`). Rich text takes a Tiptap document or plain text (blank
   lines start new paragraphs). Blocks take rows as JSON with `blockType`.
 - Required fields are required in `create` inputs, inside groups and array rows too (their
   create types are named `…CreateInput`, e.g. `PostLinksRowCreateInput`); `update` inputs
@@ -175,8 +179,8 @@ Errors come in `errors` with a code in `extensions.code`, the same codes as
 | `QUERY_TOO_DEEP`, `QUERY_TOO_LARGE` | Over a [limit](#limits). |
 | `INTERNAL_SERVER_ERROR` | Something went wrong on the server. |
 
-A document you may not see is `null`, as over REST; a collection you may not read at all gives
-`UNAUTHORIZED` or `FORBIDDEN`. A malformed query is answered with status 400; everything else
+A document you may not see is `null`, as over REST; a list of a collection you may not read at all
+is `null` with `UNAUTHORIZED` or `FORBIDDEN` in `errors`, and the rest of the query is answered. A malformed query is answered with status 400; everything else
 with 200 and `errors`.
 
 ## Limits
@@ -205,7 +209,10 @@ for the posts and one for the categories.
 | `extend` | — | Your own queries, mutations and fields. |
 
 Two names can clash, e.g. a collection `data`, whose singular is also `data`. The app then stops
-at startup and says which names to choose.
+at startup and says which names to choose. The same goes for a type's own companions: `posts` makes
+`PostList`, `PostWhere`, `PostSort`, `PostCreateInput` and `PostUpdateInput`, so a collection
+`post-lists` needs another name. The app also stops when a slug in these options doesn't exist, and
+when `extend` has a mistake or adds a field that a type already has.
 
 ## Your own fields
 

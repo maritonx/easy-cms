@@ -50,12 +50,18 @@ it('moves documents through state machine transitions (ADR-0076)', async () => {
         )
       ).json()) as { data?: Record<string, { state: string }>; errors?: { message: string }[] }
     const mutation = `mutation ($id: ID!, $input: JSON) {
-      transitionTicket(id: $id, name: "close", input: $input) { id state }
+      transitionTicket(id: $id, name: close, input: $input) { id state }
     }`
     const refused = await run(mutation, { id: String(ticket.id) })
     expect(refused.errors?.[0]?.message).toMatch(/why/)
     const closed = await run(mutation, { id: String(ticket.id), input: { why: 'Fixed' } })
     expect(closed.data?.transitionTicket?.state).toBe('closed')
+    // A name that isn't a transition is refused before anything runs.
+    const unknown = await run(
+      'mutation ($id: ID!) { transitionTicket(id: $id, name: shut) { id } }',
+      { id: String(ticket.id) },
+    )
+    expect(unknown.errors?.[0]?.message).toMatch(/TicketTransition/)
     // `updateTicket` can't set the state.
     const update = await run(
       `mutation ($id: ID!) { updateTicket(id: $id, data: { state: "open" }) { id } }`,

@@ -22,6 +22,13 @@
 - **Error:** `extensions.code` ตาม REST (`UNAUTHORIZED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION_ERROR` + `fields`, `BAD_USER_INPUT`, `QUERY_TOO_DEEP`, `QUERY_TOO_LARGE`) error ที่ไม่คาดคิดถูก log และซ่อนข้อความใน production query ผิดรูปตอบ 400
 - **ต่อยอด:** `extend` เพิ่ม `query`, `mutation` และ `fields` ลงใน type ที่สร้างด้วย object ของ graphql-js, resolver ได้ context `{ cms, user, load, count }` คำสั่ง `easy-cms generate:graphql` เขียน SDL (ลงทะเบียนผ่าน `config.commands` ของ plugin แทนให้ CLI import plugin เอง) introspection เปิดเป็นค่าเริ่มต้น GraphiQL (โหลดจาก unpkg แบบ pin เวอร์ชัน) เปิดเฉพาะนอก production
 
+### ปรับก่อนเป็น Stable (2026-12-28, #698)
+
+- list ที่ root เป็น nullable: list เดียวที่อ่านไม่ได้ไม่ทำให้คำตอบทั้งก้อนเป็น null
+- relationship ไปหลาย collection เป็น type `{ relationTo, id, value }` โดย `value` เป็น union และมี input ของตัวเอง ชื่อ transition เป็น enum
+- ชื่อที่สร้างให้ collection (`…List`, `…Where`, `…Sort`, `…CreateInput`, `…UpdateInput`, `…Transition` และ `…Input` ของ global) ถูกจองไว้ ถ้า collection อื่นใช้ชื่อเดียวกัน แอปหยุดตอนเริ่ม ชื่อ type ของ field ที่ซ้ำกันภายใน collection เดียวยังเติมเลข เพราะตั้งชื่อเองไม่ได้
+- option หรือ slug ที่ไม่มี และ `extend` ที่ผิด ทำให้แอปไม่เริ่มทำงาน schema จึงถูกสร้างตรวจหนึ่งครั้งตอนเริ่ม
+
 ## ผลที่ตามมา
 
 - ✅ frontend เลือก field และซ้อนความสัมพันธ์ได้ใน request เดียว ด้วยกฎสิทธิ์ชุดเดียวกับ REST
