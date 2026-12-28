@@ -72,8 +72,29 @@ const config = defineConfig({
             { slug: 'quote', fields: [{ name: 'text', type: 'textarea' }] },
           ],
         },
+        { name: 'link', type: 'relationship', to: ['posts', 'menu-items'] },
+        { name: 'more', type: 'relationship', to: ['posts', 'menu-items'], hasMany: true },
         { name: 'internal', type: 'text', hidden: true },
       ],
+    },
+    {
+      slug: 'menu-items',
+      fields: [
+        { name: 'label', type: 'text' },
+        {
+          name: 'length',
+          type: 'number',
+          computed: { mode: 'stored', deps: ['label'], compute: () => 1 },
+        },
+      ],
+      stateMachine: {
+        initial: 'open',
+        states: { open: {}, closed: {} },
+        transitions: {
+          close: { from: 'open', to: 'closed' },
+          reopen: { from: 'closed', to: 'open' },
+        },
+      },
     },
   ],
   globals: [

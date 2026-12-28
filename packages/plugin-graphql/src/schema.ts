@@ -13,6 +13,7 @@ import {
   isPolymorphic,
   MEDIA,
   MEDIA_FOLDERS,
+  polymorphicValue,
   relationTargets,
 } from '@easy-cms/core/internal'
 import {
@@ -37,7 +38,7 @@ import {
   type GraphQLType,
   GraphQLUnionType,
 } from 'graphql'
-import { type GraphQLContext, type ReadArgs, readOf, tag, toId } from './context.js'
+import { collectionOf, type GraphQLContext, type ReadArgs, readOf, tag, toId } from './context.js'
 import {
   type CollectionNames,
   collectionNames,
@@ -141,7 +142,13 @@ const list = (type: GraphQLType): GraphQLList<GraphQLNonNull<any>> =>
   // biome-ignore lint/suspicious/noExplicitAny: as above
   new GraphQLList(new GraphQLNonNull(type as any))
 
+/** A slug or locale as an enum value: `menu-items` → `menu_items`, `pt-BR` → `pt_BR`. */
+const enumName = (value: string) => value.replace(/[^_0-9A-Za-z]/g, '_').replace(/^(\d)/, '_$1')
+
 const hasMany = (field: Field) => 'hasMany' in field && field.hasMany === true
+
+const isEnumValue = (value: string) =>
+  isValidName(value) && !['true', 'false', 'null'].includes(value)
 
 const userError = (message: string) =>
   new GraphQLError(message, { extensions: { code: 'BAD_USER_INPUT' } })
@@ -159,6 +166,19 @@ export function exposedCollections(
   )
 }
 
+/** Who has a type name: a collection or global, and its own type's name. */
+interface TypeOwner {
+  readonly owner: string
+  readonly slug: string
+  readonly type: string
+}
+
+/** The types made for a collection beside its own: other clients' code names them too. */
+const operationTypes = (type: string, transitions: boolean): string[] => [
+  ...['List', 'Where', 'Sort', 'CreateInput', 'UpdateInput'].map((suffix) => `${type}${suffix}`),
+  ...(transitions ? [`${type}Transition`] : []),
+]
+
 /**
  * Checks the names of collections and globals: valid, and none used twice. Throws one error
  * listing every problem, with how to choose other names.
@@ -167,9 +187,21 @@ export function checkNames(
   collections: readonly string[],
   globals: readonly string[],
   overrides: NameOverrides = {},
-): { collections: Map<string, CollectionNames>; globals: Map<string, GlobalNames> } {
+  /** Collections with a state machine: they get a `…Transition` type too. */
+  machines: ReadonlySet<string> = new Set(),
+): {
+  collections: Map<string, CollectionNames>
+  globals: Map<string, GlobalNames>
+  /** Type names in use, with who has them. */
+  owners: ReadonlyMap<string, TypeOwner>
+} {
   const problems: string[] = []
   const types = new Map<string, string>()
+  const owners = new Map<string, TypeOwner>()
+  const claimType = (name: string, type: string, owner: string, slug: string) => {
+    claim(types, 'type', name, owner)
+    if (!owners.has(name)) owners.set(name, { owner, slug, type })
+  }
   const queries = new Map<string, string>([['me', 'the current user']])
   const mutations = new Map<string, string>()
   const claim = (map: Map<string, string>, kind: string, name: string, owner: string) => {
@@ -190,20 +222,23 @@ export function checkNames(
     const names = collectionNames(slug, overrides)
     const owner = `collection "${slug}"`
     byCollection.set(slug, names)
-    claim(types, 'type', names.type, owner)
+    claimType(names.type, names.type, owner, slug)
     claim(queries, 'query', names.one, owner)
     claim(queries, 'query', names.many, owner)
     for (const verb of ['create', 'update', 'delete'])
       claim(mutations, 'mutation', `${verb}${names.type}`, owner)
+    for (const type of operationTypes(names.type, machines.has(slug)))
+      claimType(type, names.type, owner, slug)
   }
   const byGlobal = new Map<string, GlobalNames>()
   for (const slug of globals) {
     const names = globalNames(slug, overrides)
     const owner = `global "${slug}"`
     byGlobal.set(slug, names)
-    claim(types, 'type', names.type, owner)
+    claimType(names.type, names.type, owner, slug)
     claim(queries, 'query', names.one, owner)
     claim(mutations, 'mutation', `update${names.type}`, owner)
+    claimType(`${names.type}Input`, names.type, owner, slug)
   }
   if (problems.length > 0) {
     const example = collections[0] ?? globals[0] ?? 'news'
@@ -211,7 +246,7 @@ export function checkNames(
       `graphqlPlugin: names in the schema clash:\n${problems.map((p) => `  • ${p}`).join('\n')}\n    → Choose other names, e.g. graphqlPlugin({ names: { '${example}': { type: 'NewsItem', one: 'newsItem', many: 'news' } } })`,
     )
   }
-  return { collections: byCollection, globals: byGlobal }
+  return { collections: byCollection, globals: byGlobal, owners }
 }
 
 /** Plain text for rich text becomes a Tiptap document: paragraphs split on blank lines. */
@@ -282,19 +317,14 @@ class Builder {
       this.collections.map((c) => c.slug),
       this.globals.map((g) => g.slug),
       options.names,
+      new Set(this.collections.filter((c) => c.stateMachine).map((c) => c.slug)),
     )
-    for (const names of [...this.names.collections.values(), ...this.names.globals.values()])
-      this.taken.add(names.type)
+    for (const name of this.names.owners.keys()) this.taken.add(name)
     const locales = config.localization?.locales ?? []
     this.locale = locales.length
       ? new GraphQLEnumType({
           name: 'Locale',
-          values: Object.fromEntries(
-            locales.map((l) => [
-              l.replace(/[^_0-9A-Za-z]/g, '_').replace(/^(\d)/, '_$1'),
-              { value: l },
-            ]),
-          ),
+          values: Object.fromEntries(locales.map((l) => [enumName(l), { value: l }])),
         })
       : undefined
     const filter = (name: string, type: GraphQLInputType, ordered: boolean) =>
@@ -321,12 +351,28 @@ class Builder {
     }
   }
 
-  /** A type name of its own: `PostSeo`, else `PostSeo2`… */
-  private claim(name: string): string {
+  /**
+   * A type name for something inside `path` (`Post`): `PostSeo`, else `PostSeo2`… when another
+   * field, or a type made for the same collection, has it.
+   */
+  private claim(name: string, path: string): string {
+    this.checkFree(name, path)
     let unique = name
     for (let n = 2; this.taken.has(unique); n++) unique = `${name}${n}`
     this.taken.add(unique)
     return unique
+  }
+
+  /**
+   * A field's type name that another collection or global has stops the app: adding that
+   * collection would otherwise rename a type that clients already use.
+   */
+  private checkFree(name: string, path: string) {
+    const other = this.names.owners.get(name)
+    if (!other || path.startsWith(other.type)) return
+    throw new Error(
+      `graphqlPlugin: the type name "${name}", of a field inside ${path}, is also used by ${other.owner}\n    → Choose another name for ${other.owner}, e.g. graphqlPlugin({ names: { '${other.slug}': { type: '${other.type}Item' } } })`,
+    )
   }
 
   private exposed(slug: string) {
@@ -392,6 +438,10 @@ class Builder {
       add(mutation, extension.mutation, 'mutation')
     }
 
+    if (Object.keys(query).length === 0)
+      throw new Error(
+        'graphqlPlugin: `collections` and `globals` leave nothing to read in the schema',
+      )
     return new GraphQLSchema({
       query: new GraphQLObjectType({ name: 'Query', fields: query }),
       ...(Object.keys(mutation).length
@@ -455,7 +505,7 @@ class Builder {
         if (c.drafts) fields.status = { type: this.status }
         fields.createdAt = { type: new GraphQLNonNull(DateTimeScalar) }
         fields.updatedAt = { type: new GraphQLNonNull(DateTimeScalar) }
-        return { ...fields, ...this.extra.get(name) }
+        return { ...fields, ...this.extraFields(name, fields) }
       },
     })
   }
@@ -464,16 +514,27 @@ class Builder {
     return new GraphQLObjectType({
       name,
       ...describe(g.label),
-      fields: () => ({
-        ...this.outputFields(g.fields, name),
-        ...(g.drafts ? { status: { type: this.status } } : {}),
-        updatedAt: {
-          type: DateTimeScalar,
-          description: 'Null until the global is saved for the first time.',
-        },
-        ...this.extra.get(name),
-      }),
+      fields: () => {
+        const fields: GraphQLFieldConfigMap<Data, GraphQLContext> = {
+          ...this.outputFields(g.fields, name),
+          ...(g.drafts ? { status: { type: this.status } } : {}),
+          updatedAt: {
+            type: DateTimeScalar,
+            description: 'Null until the global is saved for the first time.',
+          },
+        }
+        return { ...fields, ...this.extraFields(name, fields) }
+      },
     })
+  }
+
+  /** What `extend` adds to a type: new fields, never another meaning for one it has. */
+  private extraFields(type: string, known: object): Record<string, FieldConfig> {
+    const extra = this.extra.get(type) ?? {}
+    for (const name of Object.keys(extra))
+      if (Object.hasOwn(known, name))
+        throw new Error(`graphqlPlugin: extend adds "${name}" to "${type}", which has it`)
+    return extra
   }
 
   private mediaSizeTypes: GraphQLObjectType | null | undefined
@@ -529,12 +590,10 @@ class Builder {
         return { type: many(this.selectType(field, path) ?? GraphQLString) }
       case 'relationship':
       case 'upload':
-        // Several collections (#327): `{ relationTo, value }` as JSON until a union type comes.
-        if (isPolymorphic(field)) return { type: hasMany(field) ? list(JSONScalar) : JSONScalar }
-        return this.relationField(field)
+        return isPolymorphic(field) ? this.polymorphicField(field, path) : this.relationField(field)
       case 'group': {
         const type = new GraphQLObjectType({
-          name: this.claim(`${path}${pascal(field.name)}`),
+          name: this.claim(`${path}${pascal(field.name)}`, path),
           fields: () => this.outputFields(field.fields, `${path}${pascal(field.name)}`),
         })
         return {
@@ -543,7 +602,7 @@ class Builder {
         }
       }
       case 'array': {
-        const name = this.claim(`${path}${pascal(field.name)}Row`)
+        const name = this.claim(`${path}${pascal(field.name)}Row`, path)
         const type = new GraphQLObjectType({
           name,
           fields: () => ({ id: { type: GraphQLString }, ...this.outputFields(field.fields, name) }),
@@ -553,7 +612,7 @@ class Builder {
       case 'blocks': {
         const members = field.blocks.map((block) => this.blockType(block, path))
         const union = new GraphQLUnionType({
-          name: this.claim(`${path}${pascal(field.name)}Block`),
+          name: this.claim(`${path}${pascal(field.name)}Block`, path),
           types: members,
           resolveType: (row: Data) =>
             members[field.blocks.findIndex((b) => b.slug === row.blockType)]?.name,
@@ -583,7 +642,8 @@ class Builder {
     const known = this.blockTypes.get(block)
     if (known) return known
     const base = `${pascal(block.slug)}Block`
-    const name = this.claim(this.taken.has(base) ? `${path}${base}` : base)
+    this.checkFree(base, path)
+    const name = this.claim(this.taken.has(base) ? `${path}${base}` : base, path)
     const type = new GraphQLObjectType({
       name,
       ...describe(block.labels?.singular),
@@ -602,12 +662,10 @@ class Builder {
   private selectType(field: Field & { type: 'select' }, path: string): GraphQLEnumType | null {
     if (this.selectEnums.has(field)) return this.selectEnums.get(field) ?? null
     const values = field.options.map((o) => (typeof o === 'string' ? o : o.value))
-    const valid =
-      values.length > 0 &&
-      values.every((v) => isValidName(v) && v !== 'true' && v !== 'false' && v !== 'null')
+    const valid = values.length > 0 && values.every(isEnumValue)
     const type = valid
       ? new GraphQLEnumType({
-          name: this.claim(`${path}${pascal(field.name)}`),
+          name: this.claim(`${path}${pascal(field.name)}`, path),
           values: Object.fromEntries(values.map((v) => [v, { value: v }])),
         })
       : null
@@ -648,6 +706,76 @@ class Builder {
     }
   }
 
+  private targetEnums = new Map<Field, GraphQLEnumType>()
+  /** The collections a relationship to several may point to: `PostLinkTo`. */
+  private targetEnum(field: Field & { type: 'relationship' | 'upload' }, path: string) {
+    let type = this.targetEnums.get(field)
+    if (!type) {
+      type = new GraphQLEnumType({
+        name: this.claim(`${path}${pascal(field.name)}To`, path),
+        values: Object.fromEntries(
+          relationTargets(field).map((slug) => [enumName(slug), { value: slug }]),
+        ),
+      })
+      this.targetEnums.set(field, type)
+    }
+    return type
+  }
+
+  /**
+   * A relationship to several collections (#327): `{ relationTo id value }`, where `value` is a
+   * union of their types. Collections the schema leaves out still have `relationTo` and `id`.
+   */
+  private polymorphicField(
+    field: Field & { type: 'relationship' | 'upload' },
+    path: string,
+  ): FieldConfig {
+    const many = hasMany(field)
+    const name = this.claim(`${path}${pascal(field.name)}`, path)
+    const targets = relationTargets(field).filter((slug) => this.exposed(slug))
+    const union = targets.length
+      ? new GraphQLUnionType({
+          name: this.claim(`${name}Value`, path),
+          types: () => targets.map((slug) => this.objects.get(slug) as GraphQLObjectType),
+          resolveType: (doc: Data) => this.objects.get(collectionOf(doc) ?? '')?.name,
+        })
+      : undefined
+    type Link = { relationTo: string; id: unknown; read: ReadArgs }
+    const type = new GraphQLObjectType<Link, GraphQLContext>({
+      name,
+      fields: {
+        relationTo: { type: new GraphQLNonNull(this.targetEnum(field, path)) },
+        id: { type: new GraphQLNonNull(GraphQLID) },
+        ...(union
+          ? {
+              value: {
+                type: union,
+                description: 'The document, or null when you may not read it.',
+                resolve: ({ relationTo, id, read }: Link, _args: Data, ctx: GraphQLContext) =>
+                  this.exposed(relationTo) ? ctx.load(relationTo, toId(id), read) : null,
+              },
+            }
+          : {}),
+      },
+    })
+    return {
+      type: many ? list(type) : type,
+      args: this.localeArgs(),
+      resolve: (source: Data, args: Data) => {
+        const read = { ...readOf(source), ...this.localeOf(args) }
+        const value = source[field.name]
+        const links = (Array.isArray(value) ? value : [value]).flatMap((item): Link[] => {
+          const link = polymorphicValue(item)
+          const id = idOf(link?.value)
+          return link && id !== null && id !== undefined
+            ? [{ relationTo: link.relationTo, id, read }]
+            : []
+        })
+        return many ? links : (links[0] ?? null)
+      },
+    }
+  }
+
   private localeOf(args: Data): ReadArgs {
     return {
       ...(typeof args.locale === 'string' ? { locale: args.locale } : {}),
@@ -665,7 +793,7 @@ class Builder {
 
   private whereType(fields: readonly Field[], name: string, drafts: boolean, root: boolean) {
     const type: GraphQLInputObjectType = new GraphQLInputObjectType({
-      name: this.claim(`${name}Where`),
+      name: root ? `${name}Where` : this.claim(`${name}Where`, name),
       fields: () => {
         const out: GraphQLInputFieldConfigMap = {}
         if (root) {
@@ -715,7 +843,7 @@ class Builder {
         let filter = this.enumFilters.get(type)
         if (!filter) {
           filter = new GraphQLInputObjectType({
-            name: this.claim(`${type.name}Filter`),
+            name: this.claim(`${type.name}Filter`, path),
             fields: {
               equals: { type },
               not_equals: { type },
@@ -757,7 +885,7 @@ class Builder {
       values[`${field}_ASC`] = { value: field }
       values[`${field}_DESC`] = { value: `-${field}` }
     }
-    return new GraphQLEnumType({ name: this.claim(`${name}Sort`), values })
+    return new GraphQLEnumType({ name: `${name}Sort`, values })
   }
 
   // ---- Operations ----------------------------------------------------------------------------
@@ -792,7 +920,7 @@ class Builder {
     }
 
     const page = new GraphQLObjectType({
-      name: this.claim(`${names.type}List`),
+      name: `${names.type}List`,
       fields: {
         docs: { type: new GraphQLNonNull(list(type)) },
         totalDocs: { type: new GraphQLNonNull(GraphQLInt) },
@@ -805,7 +933,8 @@ class Builder {
     })
     const fields = c.fields
     query[names.many] = {
-      type: new GraphQLNonNull(page),
+      // Nullable: a list the reader may not see leaves the rest of the answer.
+      type: page,
       ...describe(c.labels?.plural),
       args: {
         where: { type: where },
@@ -920,12 +1049,19 @@ class Builder {
     // A state machine (ADR-0076): the state changes only through its transitions.
     if (c.stateMachine) {
       const transitions = Object.keys(c.stateMachine.transitions)
+      // As with select: names that GraphQL doesn't allow (`close-it`) make it a string.
+      const transition = transitions.every(isEnumValue)
+        ? new GraphQLEnumType({
+            name: `${names.type}Transition`,
+            values: Object.fromEntries(transitions.map((name) => [name, { value: name }])),
+          })
+        : GraphQLString
       mutation[`transition${names.type}`] = {
         type,
         description: `Moves the document to another state with one of its transitions: ${transitions.join(', ')}.`,
         args: {
           id: { type: new GraphQLNonNull(GraphQLID) },
-          name: { type: new GraphQLNonNull(GraphQLString) },
+          name: { type: new GraphQLNonNull(transition) },
           input: {
             type: JSONScalar,
             description: "Values of the transition's form, if it has one.",
@@ -1008,9 +1144,29 @@ class Builder {
     extra: GraphQLInputFieldConfigMap,
   ): GraphQLInputObjectType {
     return new GraphQLInputObjectType({
-      name: this.claim(name),
+      name,
       fields: () => ({ ...this.inputFields(fields, path, strict), ...extra }),
     })
+  }
+
+  private linkInputs = new Map<Field, GraphQLInputObjectType>()
+  /** `{ relationTo: pages, value: "3" }`, as over REST. */
+  private polymorphicInput(field: Field & { type: 'relationship' | 'upload' }, path: string) {
+    let type = this.linkInputs.get(field)
+    if (!type) {
+      type = new GraphQLInputObjectType({
+        name: this.claim(`${path}${pascal(field.name)}Input`, path),
+        fields: {
+          relationTo: { type: new GraphQLNonNull(this.targetEnum(field, path)) },
+          value: {
+            type: new GraphQLNonNull(GraphQLID),
+            description: "The document's id.",
+          },
+        },
+      })
+      this.linkInputs.set(field, type)
+    }
+    return type
   }
 
   private nestedInputs = new Map<Field, GraphQLInputObjectType>()
@@ -1056,7 +1212,7 @@ class Builder {
         return many(this.selectType(field, path) ?? GraphQLString)
       case 'relationship':
       case 'upload':
-        return isPolymorphic(field) ? many(JSONScalar) : many(GraphQLID)
+        return many(isPolymorphic(field) ? this.polymorphicInput(field, path) : GraphQLID)
       case 'blocks':
         return list(JSONScalar)
       case 'group':
@@ -1069,7 +1225,7 @@ class Builder {
           const kind = create ? 'CreateInput' : 'Input'
           const name = field.type === 'group' ? `${base}${kind}` : `${base}Row${kind}`
           type = new GraphQLInputObjectType({
-            name: this.claim(name),
+            name: this.claim(name, path),
             fields: () => ({
               ...(field.type === 'array' ? { id: { type: GraphQLString } } : {}),
               ...this.inputFields(field.fields, base, create),
@@ -1134,6 +1290,12 @@ function mapOperators(ops: Data, map: (value: unknown) => unknown): Data {
   )
 }
 
+/** An id, or `{ relationTo, value }` of a relationship to several collections. */
+function toRelation(value: unknown): unknown {
+  const link = polymorphicValue(value)
+  return link ? { ...link, value: toId(link.value) } : toId(value)
+}
+
 /** Input as the Local API takes it: ids, rich text from plain text, rows and groups inside. */
 function toInput(data: Data, fields: readonly Field[]): Data {
   const out: Data = { ...data }
@@ -1143,7 +1305,7 @@ function toInput(data: Data, fields: readonly Field[]): Data {
     switch (field.type) {
       case 'relationship':
       case 'upload':
-        out[field.name] = Array.isArray(value) ? value.map(toId) : toId(value)
+        out[field.name] = Array.isArray(value) ? value.map(toRelation) : toRelation(value)
         break
       case 'richText':
         if (typeof value === 'string') out[field.name] = textToDoc(value)

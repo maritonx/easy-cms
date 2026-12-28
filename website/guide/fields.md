@@ -131,8 +131,8 @@ gets `relationTo`, the collection whose choices it filters, and returns a `where
 
 A relationship that gets more collections keeps its links: the migration moves the ids to the
 first collection in `to`, so list the one it had first (`to: 'posts'` → `to: ['posts', 'pages']`).
-Back to one collection, links to the others are removed (`migrate:create` says so). GraphQL
-shows these fields as JSON for now.
+Back to one collection, links to the others are removed (`migrate:create` says so). In
+GraphQL each value is `{ relationTo id value }`, with `value` a union of the collections' types.
 
 ### array and group
 

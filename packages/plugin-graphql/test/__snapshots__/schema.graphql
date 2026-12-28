@@ -24,7 +24,7 @@ type Query {
 
     """Use the default locale's value when a value is empty."""
     fallbackLocale: Boolean
-  ): UserList!
+  ): UserList
 
   """Media"""
   mediaItem(
@@ -51,7 +51,7 @@ type Query {
 
     """Use the default locale's value when a value is empty."""
     fallbackLocale: Boolean
-  ): MediaList!
+  ): MediaList
   category(
     id: ID!
 
@@ -74,7 +74,7 @@ type Query {
 
     """Use the default locale's value when a value is empty."""
     fallbackLocale: Boolean
-  ): CategoryList!
+  ): CategoryList
   post(
     id: ID!
 
@@ -103,7 +103,30 @@ type Query {
 
     """Include drafts (logged-in users and API keys only)."""
     draft: Boolean
-  ): PostList!
+  ): PostList
+  menuItem(
+    id: ID!
+
+    """Content language. Default: the default locale."""
+    locale: Locale
+
+    """Use the default locale's value when a value is empty."""
+    fallbackLocale: Boolean
+  ): MenuItem
+  menuItems(
+    where: MenuItemWhere
+    sort: [MenuItemSort!]
+
+    """1 to 100."""
+    limit: Int = 10
+    page: Int = 1
+
+    """Content language. Default: the default locale."""
+    locale: Locale
+
+    """Use the default locale's value when a value is empty."""
+    fallbackLocale: Boolean
+  ): MenuItemList
   siteSettings(
     """Content language. Default: the default locale."""
     locale: Locale
@@ -415,6 +438,20 @@ type Post {
   seo: PostSeo
   links: [PostLinksRow!]
   layout: [PostLayoutBlock!]
+  link(
+    """Content language. Default: the default locale."""
+    locale: Locale
+
+    """Use the default locale's value when a value is empty."""
+    fallbackLocale: Boolean
+  ): PostLink
+  more(
+    """Content language. Default: the default locale."""
+    locale: Locale
+
+    """Use the default locale's value when a value is empty."""
+    fallbackLocale: Boolean
+  ): [PostMore!]
   status: DocumentStatus
   createdAt: DateTime!
   updatedAt: DateTime!
@@ -466,6 +503,50 @@ type QuoteBlock {
   blockType: String!
   text: String
 }
+
+type PostLink {
+  relationTo: PostLinkTo!
+  id: ID!
+
+  """The document, or null when you may not read it."""
+  value: PostLinkValue
+}
+
+enum PostLinkTo {
+  posts
+  menu_items
+}
+
+union PostLinkValue = Post | MenuItem
+
+type MenuItem {
+  id: ID!
+  label: String
+  length: Float
+  state: MenuItemState
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+enum MenuItemState {
+  open
+  closed
+}
+
+type PostMore {
+  relationTo: PostMoreTo!
+  id: ID!
+
+  """The document, or null when you may not read it."""
+  value: PostMoreValue
+}
+
+enum PostMoreTo {
+  posts
+  menu_items
+}
+
+union PostMoreValue = Post | MenuItem
 
 enum DocumentStatus {
   draft
@@ -559,6 +640,50 @@ enum PostSort {
   updatedAt_DESC
 }
 
+type MenuItemList {
+  docs: [MenuItem!]!
+  totalDocs: Int!
+  limit: Int!
+  page: Int!
+  totalPages: Int!
+  hasNextPage: Boolean!
+  hasPrevPage: Boolean!
+}
+
+input MenuItemWhere {
+  id: IDFilter
+  createdAt: DateTimeFilter
+  updatedAt: DateTimeFilter
+  label: StringFilter
+  length: FloatFilter
+  state: MenuItemStateFilter
+  AND: [MenuItemWhere!]
+  OR: [MenuItemWhere!]
+}
+
+input MenuItemStateFilter {
+  equals: MenuItemState
+  not_equals: MenuItemState
+  in: [MenuItemState!]
+  not_in: [MenuItemState!]
+  exists: Boolean
+}
+
+enum MenuItemSort {
+  id_ASC
+  id_DESC
+  label_ASC
+  label_DESC
+  length_ASC
+  length_DESC
+  state_ASC
+  state_DESC
+  createdAt_ASC
+  createdAt_DESC
+  updatedAt_ASC
+  updatedAt_DESC
+}
+
 type SiteSettings {
   name: String
   featured(
@@ -643,6 +768,33 @@ type Mutation {
 
   """Deletes the document and returns it. Cannot be undone."""
   deletePost(id: ID!): Post
+  createMenuItem(
+    data: MenuItemCreateInput!
+
+    """The language the data is in."""
+    locale: Locale
+  ): MenuItem
+  updateMenuItem(
+    id: ID!
+    data: MenuItemUpdateInput!
+
+    """The language the data is in."""
+    locale: Locale
+  ): MenuItem
+
+  """Deletes the document and returns it. Cannot be undone."""
+  deleteMenuItem(id: ID!): MenuItem
+
+  """
+  Moves the document to another state with one of its transitions: close, reopen.
+  """
+  transitionMenuItem(
+    id: ID!
+    name: MenuItemTransition!
+
+    """Values of the transition's form, if it has one."""
+    input: JSON
+  ): MenuItem
   updateSiteSettings(
     data: SiteSettingsInput!
 
@@ -718,6 +870,8 @@ input PostCreateInput {
   seo: PostSeoInput
   links: [PostLinksRowCreateInput!]
   layout: [JSON!]
+  link: PostLinkInput
+  more: [PostMoreInput!]
 }
 
 input PostSeoInput {
@@ -729,6 +883,20 @@ input PostLinksRowCreateInput {
   id: String
   label: String
   url: String!
+}
+
+input PostLinkInput {
+  relationTo: PostLinkTo!
+
+  """The document's id."""
+  value: ID!
+}
+
+input PostMoreInput {
+  relationTo: PostMoreTo!
+
+  """The document's id."""
+  value: ID!
 }
 
 input PostUpdateInput {
@@ -750,12 +918,27 @@ input PostUpdateInput {
   seo: PostSeoInput
   links: [PostLinksRowInput!]
   layout: [JSON!]
+  link: PostLinkInput
+  more: [PostMoreInput!]
 }
 
 input PostLinksRowInput {
   id: String
   label: String
   url: String
+}
+
+input MenuItemCreateInput {
+  label: String
+}
+
+input MenuItemUpdateInput {
+  label: String
+}
+
+enum MenuItemTransition {
+  close
+  reopen
 }
 
 input SiteSettingsInput {

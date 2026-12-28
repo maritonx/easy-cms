@@ -128,7 +128,8 @@ id ซ้ำกันได้ระหว่าง collection ดังนั�
 
 relationship ที่เพิ่ม collection ยังเก็บลิงก์เดิมไว้: migration ย้าย id ไปเป็นของ collection แรกใน `to`
 จึงต้องใส่ collection เดิมไว้ก่อน (`to: 'posts'` → `to: ['posts', 'pages']`) ถ้าเปลี่ยนกลับเป็น collection เดียว
-ลิงก์ไป collection อื่นจะถูกลบ (`migrate:create` แจ้งไว้) ใน GraphQL field แบบนี้ยังเป็น JSON อยู่
+ลิงก์ไป collection อื่นจะถูกลบ (`migrate:create` แจ้งไว้) ใน GraphQL แต่ละค่าเป็น `{ relationTo id value }`
+โดย `value` เป็น union ของ type ของ collection เหล่านั้น
 
 ### array และ group {#array-and-group}
 

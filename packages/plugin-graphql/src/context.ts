@@ -53,6 +53,12 @@ export function tag<T>(value: T, read: ReadArgs): T {
   return value
 }
 
+/** The collection of a document that `load` read, for unions of several. */
+const COLLECTION = Symbol.for('easy-cms.graphql.collection')
+
+export const collectionOf = (doc: unknown): string | undefined =>
+  (doc as { [COLLECTION]?: string } | null)?.[COLLECTION]
+
 export const readOf = (source: unknown): ReadArgs =>
   ((source as { [READ]?: ReadArgs } | null)?.[READ] ?? {}) as ReadArgs
 
@@ -107,6 +113,8 @@ export function createContext(
             else throw error
           }
           count(docs.length)
+          for (const doc of docs)
+            Object.defineProperty(doc, COLLECTION, { value: collection, configurable: true })
           const byId = new Map(docs.map((doc) => [String(doc.id), tag(doc, read)]))
           return ids.map((id) => byId.get(String(id)) ?? null)
         },
