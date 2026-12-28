@@ -1,5 +1,12 @@
 # @easy-cms/plugin-mcp
 
+## 1.73.1
+
+### Patch Changes
+
+- b0bc664: The MCP server's built-in notes ask the assistant not to make up facts: when a tool needs one it wasn't given, such as the reason for closing a ticket, it should ask first.
+- @easy-cms/core@1.73.1
+
 ## 1.73.0
 
 ### Minor Changes
