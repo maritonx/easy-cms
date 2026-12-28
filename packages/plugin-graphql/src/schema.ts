@@ -415,7 +415,9 @@ class Builder {
         type: (name) => {
           const found = types[name]
           if (!found)
-            throw new Error(`graphqlPlugin: extend asks for the type "${name}", which is not here`)
+            throw new Error(
+              `graphqlPlugin: extend asks for the type "${name}", which is not here; when a plugin adds it, list graphqlPlugin after that plugin`,
+            )
           return found
         },
         scalars: { JSON: JSONScalar, DateTime: DateTimeScalar },
@@ -707,8 +709,13 @@ class Builder {
   }
 
   private targetEnums = new Map<Field, GraphQLEnumType>()
-  /** The collections a relationship to several may point to: `PostLinkTo`. */
+  /**
+   * The collections a relationship to several may point to: `PostLinkTo`, or a string (the slug)
+   * when two have the same enum name (`a-b`, `a_b`).
+   */
   private targetEnum(field: Field & { type: 'relationship' | 'upload' }, path: string) {
+    const names = relationTargets(field).map(enumName)
+    if (new Set(names).size < names.length || !names.every(isEnumValue)) return GraphQLString
     let type = this.targetEnums.get(field)
     if (!type) {
       type = new GraphQLEnumType({

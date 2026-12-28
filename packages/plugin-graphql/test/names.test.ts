@@ -107,6 +107,25 @@ describe('type names stay as they are when a collection is added', () => {
   })
 })
 
+it('says which collection a link is to with its slug when two enum names would be the same', async () => {
+  const link = { name: 'link', type: 'relationship', to: ['side-bars', 'side_bars'] }
+  const config = await resolve(
+    { names: { side_bars: { type: 'OldBar', one: 'oldBar', many: 'oldBars' } } },
+    withCollections(
+      { slug: 'side-bars', fields: [text] },
+      { slug: 'side_bars', fields: [text] },
+      { slug: 'pages', fields: [link] },
+    ),
+  )
+  const sdl = printSchema(
+    buildGraphQLSchema(config, {
+      names: { side_bars: { type: 'OldBar', one: 'oldBar', many: 'oldBars' } },
+    }),
+  )
+  expect(sdl).toMatch(/type PageLink \{\n {2}relationTo: String!/)
+  expect(sdl).toMatch(/input PageLinkInput \{\n {2}relationTo: String!/)
+})
+
 it('takes any transition name as a string when one is not a GraphQL name', async () => {
   const transitions = { 'close-it': { from: 'open', to: 'closed' } }
   const stateMachine = { initial: 'open', states: { open: {}, closed: {} }, transitions }
