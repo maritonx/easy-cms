@@ -22,6 +22,30 @@ Invalid Easy CMS config (1 problem):
   • admin.siteUrl: is now `siteURL`
 ```
 
+## 1.73 {#v1-73}
+
+เฉพาะแอปที่ใช้ [MCP plugin](./mcp) ซึ่งยัง[อยู่ในขั้นทดลอง](./versioning#experimental) ฐานข้อมูลไม่มีอะไรเปลี่ยน หลังอัปเกรดให้ปิดแอปของผู้ช่วย
+แล้วเปิดใหม่ เพราะแอปใช้รายการ tool เดิมจนกว่าจะเปิดใหม่
+
+**ใน config** แอปจะไม่เริ่มทำงานเมื่อ:
+
+- `collections` หรือ `globals` ของ `mcpPlugin()` มีชื่อที่ไม่มีอยู่จริง ให้แก้ชื่อ หรือใส่ `mcpPlugin()` ไว้หลัง plugin ที่เพิ่มชื่อนั้น
+- collection `global_<slug>` กับ global `<slug>` จะได้ tool ชื่อเดียวกัน ให้เปลี่ยนชื่ออันหนึ่ง หรือตัดออกอันหนึ่งด้วย `collections`
+  หรือ `globals`
+
+**ใน prompt, script และโค้ดที่ระบุชื่อ tool หรือ argument** (ผู้ช่วยอ่านของใหม่ได้เอง):
+
+| เดิม | ตอนนี้ |
+| --- | --- |
+| `upload_media({ filename, data, alt })` | `upload_media({ filename, base64, data: { alt } })` ไฟล์อยู่ใน `base64` ส่วน `data` คือ field ของเอกสารสื่อ |
+| `status` ใน `create_` หรือ `update_` ถูกมองข้าม | ถูกปฏิเสธ ให้เรียก `publish_<collection>` หรือ `publish_global_<slug>` |
+| argument และ field ที่ tool ไม่มีถูกมองข้าม | ถูกปฏิเสธพร้อมบอกชื่อ และไม่มีอะไรถูกบันทึก |
+| `schedule_` รับเวลาที่ไม่มีเขตเวลา และอ่านตามเขตเวลาของ server | ถูกปฏิเสธ ให้ใส่เขตเวลา เช่น `2030-01-31T09:00:00+07:00` |
+| `id` ในคำตอบของ `schedule_` เป็นของงาน | `id` เป็นของเอกสาร ส่วน `job` เป็นของงาน |
+| export `buildTools`, `Tool` และ `ToolOptions` | ไม่ export แล้ว ให้ใช้ `mcpPlugin()` |
+
+ของใหม่สำหรับ key ที่เผยแพร่ได้: `list_schedule_<collection>` และ `cancel_schedule_<collection>`
+
 ## 1.50 {#v1-50}
 
 - **migration แบบ SQL และย้ายข้อมูล และ `easy-cms seed`:** `migrate:create --empty` และ `--data` กับคำสั่ง `seed`
