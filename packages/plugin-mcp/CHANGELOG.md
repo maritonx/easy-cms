@@ -1,5 +1,28 @@
 # @easy-cms/plugin-mcp
 
+## 1.73.0
+
+### Minor Changes
+
+- 4a2c6e9: Breaking for the experimental MCP plugin: `schedule_` answers with the document's id as `id` and the job's as `job` (`id` was the job's).
+  
+  New tools `list_schedule_` and `cancel_schedule_` show and cancel the times set for a document, for keys that may publish. Next to its answer, `update_` on a published document says that the published version is still on the site, and `transition_` says what it saved in the document's history.
+- 06f9f10: Breaking for the experimental MCP plugin: `schedule_` refuses a time without its time zone, which was read in the server's. The tools also say more: which fields have a value per language, the fields each transition takes and which are required, and the file types `upload_media` accepts.
+- 62070a4: Breaking changes to the experimental MCP plugin, before its names become stable:
+  
+  - An argument or field that a tool doesn't have is refused by name; it was ignored, and the call answered as if it had worked. `status` is refused too, saying that `publish_` sets it.
+  - `upload_media` takes the file as `base64` (was `data`) and the media document's fields in `data` (`alt` was an argument of its own), with `locale`.
+  - The app doesn't start when `collections` or `globals` names one that doesn't exist, or when two tools would share a name. List `mcpPlugin()` after the plugins that add collections or globals.
+  - `buildTools`, `Tool` and `ToolOptions` are no longer exported.
+  
+  New: each tool tells the client whether it only reads, and whether it may change what visitors see or lose something (`readOnlyHint`, `destructiveHint`).
+
+### Patch Changes
+
+- 133a608: An error of the server itself in an MCP tool (a database that doesn't answer, a bug in a hook) is logged, and in production the assistant no longer sees its text, which could hold addresses or credentials. `upload_media` takes files up to `upload.maxFileSize`, as its description says: anything over about 3 MB was refused. The server tells clients the plugin's version, not `1.0.0`.
+- Updated dependencies [06f9f10]
+  - @easy-cms/core@1.73.0
+
 ## 1.72.0
 
 ### Patch Changes

@@ -1,5 +1,13 @@
 # @easy-cms/db-postgres
 
+## 1.73.0
+
+### Patch Changes
+
+- Updated dependencies [06f9f10]
+  - @easy-cms/core@1.73.0
+  - @easy-cms/drizzle@1.73.0
+
 ## 1.72.0
 
 ### Patch Changes
