@@ -89,6 +89,7 @@ How fields map:
 | blocks | a list of a union of block types: `... on HeroBlock { heading }` |
 | richText, json | `JSON` (rich text is a Tiptap document) |
 | your own field types | the type they are built on |
+| join | not in the schema: ask the other collection with `where` |
 
 Every field can be `null`, except `id`, `createdAt` and `updatedAt`: a field may be hidden by
 [field access](./access-control) or empty in a locale even when it is required. Hidden fields
@@ -145,7 +146,8 @@ mutation {
   lines start new paragraphs). Blocks take rows as JSON with `blockType`.
 - Required fields are required in `create` inputs, inside groups and array rows too (their
   create types are named `…CreateInput`, e.g. `PostLinksRowCreateInput`); `update` inputs
-  change only what you send.
+  change only what you send. That goes for drafts too: with `draft: true`, REST saves one with
+  required fields missing, GraphQL doesn't.
 - Files are uploaded over [REST](./uploads), then used by id. Logging in, versions and
   scheduling are REST too.
 
@@ -205,8 +207,9 @@ at startup and says which names to choose.
 ## Your own fields
 
 `extend` adds to the schema with [graphql-js](https://graphql.org/graphql-js/) objects. Resolvers
-get a context with `cms` (the Local API), `user` and `load(collection, id)`, which batches like
-the built-in relationships:
+get a context with `cms` (the Local API), `user`, the request's `context` (its
+[tenant](./multi-tenant), for one) and `load(collection, id)`, which batches like the built-in
+relationships:
 
 ```ts
 import { GraphQLInt, GraphQLList, GraphQLNonNull, GraphQLString } from 'graphql'
@@ -217,8 +220,10 @@ graphqlPlugin({
       search: {
         type: new GraphQLList(new GraphQLNonNull(type('Post'))),
         args: { text: { type: new GraphQLNonNull(GraphQLString) } },
-        resolve: async (_root, { text }, { cms, user }) =>
-          (await cms.find('posts', { user, overrideAccess: false, where: { title: { like: text } } })).docs,
+        resolve: async (_root, { text }, { cms, user, context }) => {
+          const where = { title: { like: text } }
+          return (await cms.find('posts', { user, context, overrideAccess: false, where })).docs
+        },
       },
     },
     fields: {
@@ -233,7 +238,8 @@ graphqlPlugin({
 })
 ```
 
-Pass `{ user, overrideAccess: false }` so your resolvers apply the reader's access rules.
+Pass `{ user, context, overrideAccess: false }` so your resolvers apply the reader's access rules
+and stay in the request's tenant.
 
 ## Codegen and other servers
 
@@ -286,19 +292,26 @@ const { data, error } = await client
 Pass values as variables, as above: the client preset matches each document by its text, and
 escapes such as `\n` inside the query make it miss. Input types are named `<Type>CreateInput`,
 `<Type>UpdateInput` and `<Global>Input`. For Node's own ES modules, set
-`config: { importExtension: '.ts' }` (or `'.js'`) on the output.
+`config: { importExtension: '.ts', useTypeImports: true }` on the output (`'.js'` when you compile
+it first).
 
-To serve the schema from your own GraphQL server (Apollo Server, Yoga, a gateway), build it and
-give each request a context:
+To serve the schema from your own GraphQL server (Apollo Server, Yoga, a gateway), build it with
+the options you give the plugin and give each request a context:
 
 ```ts
 import { buildGraphQLSchema, createContext } from '@easy-cms/plugin-graphql'
+import { graphqlOptions } from './easy-cms/graphql' // also in graphqlPlugin(graphqlOptions)
 
 const cms = await getEasyCMS()
-const schema = buildGraphQLSchema(cms.config)
+const schema = buildGraphQLSchema(cms.config, graphqlOptions)
 // For each request:
-const contextValue = createContext(cms, await cms.auth.userFromHeaders(request.headers))
+const { user, context } = await cms.forRequest(request)
+const contextValue = createContext(cms, user, { context, documents: 2000 })
 ```
+
+Without the options, collections you left out with `collections` are back in the schema, and your
+`names` and `extend` are missing. `documents` is the plugin's `limits.documents`; `limits.depth`
+and `introspection` are the plugin's own, so set your server's rules for them.
 
 ## Next steps
 
