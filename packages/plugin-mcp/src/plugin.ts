@@ -26,6 +26,7 @@ const DEFAULT_INSTRUCTIONS = `Tools read and change the content of an Easy CMS s
 - Collections with drafts: create and update save drafts that visitors don't see. Only publish_<collection> puts a document live; ask before publishing unless you were told to.
 - Relationship and upload fields take document ids: find the related document first, or upload a file with upload_media.
 - Rich text fields accept plain text (blank lines separate paragraphs).
+- Write content when asked to, but don't make up facts. When a tool needs one you weren't given and can't find, such as the reason for closing a ticket, ask for it before calling the tool.
 - Deleting cannot be undone.`
 
 /**

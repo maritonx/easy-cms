@@ -135,7 +135,9 @@ describe('options', () => {
 
   it('without `instructions` the assistant still gets the built-in notes', async () => {
     const { initialize } = await start()
-    expect((await initialize()).instructions).toContain('ask before publishing')
+    const { instructions } = await initialize()
+    expect(instructions).toContain('ask before publishing')
+    expect(instructions).toContain("don't make up facts")
   })
 
   it('`collections` limits the tools of a key that may do more', async () => {
