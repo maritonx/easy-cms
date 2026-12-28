@@ -682,6 +682,12 @@ input UserUpdateInput {
   """Active"""
   active: Boolean
   password: String
+
+  """Your password now, to change your own password or email."""
+  currentPassword: String
+
+  """Your authenticator app's code, if you use one, for the same."""
+  currentCode: String
 }
 
 input MediaUpdateInput {

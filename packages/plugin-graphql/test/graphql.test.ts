@@ -7,10 +7,11 @@ import {
   createRestHandler,
   defineConfig,
   type EasyCMS,
+  resolveConfig,
   silentLogger,
 } from '@easy-cms/core'
 import { sqlite } from '@easy-cms/db-sqlite'
-import { GraphQLInt, printSchema, version } from 'graphql'
+import { GraphQLInt, printSchema, validateSchema, version } from 'graphql'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { buildGraphQLSchema, graphqlPlugin, runGraphQL } from '../src/index.js'
 import { checkNames } from '../src/schema.js'
@@ -276,6 +277,50 @@ describe('schema', () => {
   })
 })
 
+it('leaves out groups with nothing to show or write, not the whole schema', async () => {
+  const hidden = { name: 'h', type: 'text', hidden: true } as const
+  const computed = {
+    name: 'c',
+    type: 'text',
+    computed: { mode: 'virtual', deps: [], compute: () => 'x' },
+  } as const
+  const schema = buildGraphQLSchema(
+    await resolveConfig(
+      defineConfig({
+        secret: 'x'.repeat(32),
+        db: sqlite({ url: 'file:./unused.db' }),
+        collections: [
+          {
+            slug: 'things',
+            fields: [
+              { name: 'name', type: 'text' },
+              { name: 'internal', type: 'group', fields: [hidden] },
+              { name: 'worked', type: 'group', fields: [computed] },
+              { name: 'data', type: 'group', fields: [{ name: 'raw', type: 'json' }] },
+            ],
+          },
+          { slug: 'notes', fields: [hidden] },
+        ],
+        globals: [{ slug: 'site', fields: [hidden] }],
+      }),
+    ),
+  )
+  expect(validateSchema(schema)).toEqual([])
+  const sdl = printSchema(schema)
+  const fieldsOf = (type: string) =>
+    [
+      ...(sdl.match(new RegExp(`(type|input) ${type} \\{[^}]*`))?.[0] ?? '').matchAll(
+        /^ {2}(\w+):/gm,
+      ),
+    ].map((m) => m[1])
+  expect(fieldsOf('Thing')).toEqual(['id', 'name', 'worked', 'data', 'createdAt', 'updatedAt'])
+  expect(fieldsOf('ThingUpdateInput')).toEqual(['name', 'data'])
+  expect(fieldsOf('ThingWhere')).toEqual(['id', 'createdAt', 'updatedAt', 'name', 'AND', 'OR'])
+  // Nothing to write: readable all the same.
+  expect(sdl).toContain('deleteNote(')
+  expect(sdl).not.toMatch(/createNote|updateNote|updateSite/)
+})
+
 describe('reading', () => {
   it('lists documents with typed filters, sorting and pages', async () => {
     const result = await gql(`{
@@ -322,6 +367,16 @@ describe('reading', () => {
     expect(sinceNow.data?.posts.totalDocs).toBe(all)
     const bad = await gql('{ posts(where: { createdAt: { gte: "$tomorrow" } }) { totalDocs } }')
     expect(bad.errors?.[0]?.message).toMatch(/Not an ISO 8601 date/)
+  })
+
+  it('refuses a null filter by name, and takes `equals: null`', async () => {
+    for (const where of ['AND: null', 'OR: null', 'category: null', 'title: null', 'seo: null']) {
+      const result = await gql(`{ posts(where: { ${where} }) { totalDocs } }`)
+      expect(code(result), where).toBe('BAD_USER_INPUT')
+      expect(result.errors?.[0]?.message).toContain(`where.${where.split(':')[0]} is null`)
+    }
+    const none = await gql('{ posts(where: { cover: { equals: null } }) { totalDocs } }')
+    expect(none.data?.posts.totalDocs).toBe(12)
   })
 
   it('loads relationships in one query per collection, however many documents', async () => {
@@ -465,6 +520,27 @@ describe('writing', () => {
     expect((await gql(update, {}, admin)).data?.updateSiteSettings).toEqual({ name: 'ไซต์' })
   })
 
+  it('changes your own password with the current one', async () => {
+    const user = await cms.create('users', {
+      email: 'own@x.co',
+      password: 'password123',
+      role: 'editor',
+    })
+    const { token } = await cms.auth.login({ email: 'own@x.co', password: 'password123' })
+    const change =
+      'mutation ($id: ID!, $data: UserUpdateInput!) { updateUser(id: $id, data: $data) { id } }'
+    const password = 'another-password-1'
+    const without = await gql(change, { id: String(user.id), data: { password } }, token)
+    expect(without.errors?.[0]?.extensions?.fields).toMatchObject([{ field: 'currentPassword' }])
+    const wrong = { password, currentPassword: 'not-it-at-all' }
+    expect(code(await gql(change, { id: String(user.id), data: wrong }, token))).toBe(
+      'VALIDATION_ERROR',
+    )
+    const right = { password, currentPassword: 'password123' }
+    expect((await gql(change, { id: String(user.id), data: right }, token)).errors).toBeUndefined()
+    await cms.auth.login({ email: 'own@x.co', password })
+  })
+
   it('lets API keys do what they may', async () => {
     const owner = await cms.find('users', { where: { email: { equals: 'admin@x.co' } } })
     const { key } = await cms.createApiKey({
@@ -518,6 +594,37 @@ describe('over HTTP', () => {
       }),
     )
     expect(modern.headers.get('content-type')).toContain('application/graphql-response+json')
+  })
+
+  it('gives mistakes in a request the code BAD_USER_INPUT, in production too, and logs none', async () => {
+    const logged: string[] = []
+    const logger = cms.logger as { error: (message: string) => void }
+    const { error } = logger
+    logger.error = (message) => void logged.push(message)
+    const before = process.env.NODE_ENV
+    process.env.NODE_ENV = 'production'
+    try {
+      const create = 'mutation ($data: PostCreateInput!) { createPost(data: $data) { id } }'
+      const wrong: [query: string, variables: Record<string, unknown>, message: RegExp][] = [
+        ['{ posts { ', {}, /syntax/i],
+        ['{ posts { docs { nope } } }', {}, /nope/],
+        ['{ posts(limit: "x") { totalDocs } }', {}, /"x"/],
+        [create, { data: {} }, /title/],
+        [create, { data: { title: 'x', nope: 1 } }, /nope/],
+        ['query ($id: ID!) { post(id: $id) { id } }', {}, /id|ID/],
+      ]
+      for (const [query, variables, message] of wrong) {
+        const result = await gql(query, variables, editor)
+        expect(result.status, query).toBe(400)
+        expect(result).not.toHaveProperty('data')
+        expect(code(result), query).toBe('BAD_USER_INPUT')
+        expect(result.errors?.[0]?.message).toMatch(message)
+      }
+    } finally {
+      process.env.NODE_ENV = before
+      logger.error = error
+    }
+    expect(logged).toEqual([])
   })
 
   it('checks where browser writes come from', async () => {
