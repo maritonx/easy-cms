@@ -2,10 +2,7 @@ import {
   type AuthUser,
   type EasyCMS,
   EasyCMSError,
-  ForbiddenError,
-  NotFoundError,
   type RequestContext,
-  UnauthorizedError,
   ValidationError,
 } from '@easy-cms/core'
 import { codeOfStatus, errorText } from '@easy-cms/core/internal'
@@ -85,6 +82,13 @@ function formatError(error: GraphQLError, cms: EasyCMS): Json {
   }
 }
 
+/** An error of the request itself (its query or variables), found before anything ran. */
+const formatRequestError = (error: GraphQLError): Json => ({
+  message: error.message,
+  ...(error.locations ? { locations: error.locations } : {}),
+  extensions: { code: 'BAD_USER_INPUT', ...error.extensions },
+})
+
 function respond(body: unknown, status: number, request: Request, headers: HeadersInit = {}) {
   // `application/graphql-response+json` when the client asks for it (GraphQL over HTTP).
   const modern = request.headers.get('accept')?.includes('application/graphql-response+json')
@@ -152,7 +156,7 @@ export async function runGraphQL(
   try {
     document = parse(input.query, { maxTokens: MAX_TOKENS })
   } catch (error) {
-    return { status: 400, body: { errors: [formatError(error as GraphQLError, cms)] } }
+    return { status: 400, body: { errors: [formatRequestError(error as GraphQLError)] } }
   }
   const rules = [
     ...specifiedRules,
@@ -160,8 +164,7 @@ export async function runGraphQL(
     ...(options.introspection ? [] : [NoSchemaIntrospectionCustomRule]),
   ]
   const invalid = validate(options.schema, document, rules)
-  if (invalid.length > 0)
-    return { status: 400, body: { errors: invalid.map((e) => formatError(e, cms)) } }
+  if (invalid.length > 0) return { status: 400, body: { errors: invalid.map(formatRequestError) } }
   if (onlyQueries) {
     const operation = getOperationAST(document, input.operationName ?? undefined)
     if (operation && operation.operation !== 'query')
@@ -185,12 +188,16 @@ export async function runGraphQL(
     operationName: input.operationName ?? undefined,
     contextValue: createContext(cms, user, { documents: options.documents, context }),
   })
-  const body: Json = {
-    ...(result.errors ? { errors: result.errors.map((e) => formatError(e, cms)) } : {}),
-    ...('data' in result ? { data: result.data } : {}),
+  // No data at all: nothing ran, the request itself was wrong (e.g. its variables).
+  if (result.data === undefined)
+    return { status: 400, body: { errors: (result.errors ?? []).map(formatRequestError) } }
+  return {
+    status: 200,
+    body: {
+      ...(result.errors ? { errors: result.errors.map((e) => formatError(e, cms)) } : {}),
+      data: result.data,
+    },
   }
-  // No data at all: the request itself was wrong (e.g. its variables).
-  return { status: 'data' in result && result.data !== undefined ? 200 : 400, body }
 }
 
 /** A GraphQL over HTTP request: GET (queries, or GraphiQL for browsers) or POST. */

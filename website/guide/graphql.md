@@ -109,6 +109,9 @@ posts(where: {
 }) { totalDocs }
 ```
 
+A `null` condition, such as `category: null` from a variable you left empty, is refused rather than
+read as no filter. For documents without a value, use `{ equals: null }`.
+
 `sort` takes a list such as `[publishedAt_DESC, title_ASC]` (default: newest first). `limit` is
 1 to 100 (default 10), `page` starts at 1.
 
@@ -148,6 +151,8 @@ mutation {
   change only what you send.
 - Files are uploaded over [REST](./uploads), then used by id. Logging in, versions and
   scheduling are REST too.
+- To change your own password or email, `updateUser` takes `currentPassword` too, and `currentCode`
+  with an [authenticator app](./auth).
 
 ## Who may do what
 
@@ -165,7 +170,7 @@ Errors come in `errors` with a code in `extensions.code`, the same codes as
 | `OUTSIDE_ACCESS` | The change would take the document out of what you may change ([`checkAfterUpdate`](./access-control#check-after-update)). |
 | `NOT_FOUND` | No such document (updating or deleting). |
 | `VALIDATION_ERROR` | Invalid data; `extensions.fields` lists each field's problem, with `rule` and `params` [as over REST](./rest-api#errors). |
-| `BAD_USER_INPUT` | A wrong argument or a malformed request, e.g. `limit: 500`. |
+| `BAD_USER_INPUT` | A mistake in the request: its syntax, a field or variable that is wrong or missing, `limit: 500`. |
 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `TOO_MANY_REQUESTS` | As over REST. |
 | `QUERY_TOO_DEEP`, `QUERY_TOO_LARGE` | Over a [limit](#limits). |
 | `INTERNAL_SERVER_ERROR` | Something went wrong on the server. |

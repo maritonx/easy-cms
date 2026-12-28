@@ -102,6 +102,9 @@ posts(where: {
 }) { totalDocs }
 ```
 
+เงื่อนไขที่เป็น `null` เช่น `category: null` จาก variable ที่ไม่ได้ใส่ค่า จะถูกปฏิเสธ ไม่ถูกมองว่าไม่กรอง ถ้าต้องการเอกสารที่ไม่มีค่า
+ให้ใช้ `{ equals: null }`
+
 `sort` รับ list เช่น `[publishedAt_DESC, title_ASC]` (ค่าเริ่มต้น: ใหม่สุดก่อน) `limit` 1 ถึง 100 (ค่าเริ่มต้น 10) `page` เริ่มที่ 1
 
 ### ภาษาและ draft {#languages-and-drafts}
@@ -137,6 +140,8 @@ mutation {
 - field ที่ required ต้องส่งใน input ของ `create` รวมถึงใน group และแถวของ array ด้วย (type สำหรับ create ชื่อ
   `…CreateInput` เช่น `PostLinksRowCreateInput`) ส่วน input ของ `update` เปลี่ยนเฉพาะที่ส่งมา
 - ไฟล์อัปโหลดผ่าน [REST](./uploads) แล้วใช้ id ส่วนการล็อกอิน, version และการตั้งเวลาก็ใช้ REST
+- ถ้าจะเปลี่ยนรหัสผ่านหรืออีเมลของตัวเอง ให้ส่ง `currentPassword` ใน `updateUser` ด้วย และ `currentCode`
+  ถ้าใช้[แอปยืนยันตัวตน](./auth)
 
 ## ใครทำอะไรได้ {#who-may-do-what}
 
@@ -152,7 +157,7 @@ error อยู่ใน `errors` พร้อมรหัสใน `extensions.
 | `OUTSIDE_ACCESS` | การแก้จะพาเอกสารออกนอกขอบเขตที่คุณแก้ได้ ([`checkAfterUpdate`](./access-control#check-after-update)) |
 | `NOT_FOUND` | ไม่มีเอกสารนั้น (ตอนแก้หรือลบ) |
 | `VALIDATION_ERROR` | ข้อมูลไม่ถูกต้อง `extensions.fields` บอกปัญหาของแต่ละ field พร้อม `rule` และ `params` [เหมือน REST](./rest-api#errors) |
-| `BAD_USER_INPUT` | argument ผิดหรือ request ผิดรูป เช่น `limit: 500` |
+| `BAD_USER_INPUT` | request เขียนผิด: syntax, field หรือ variable ที่ผิดหรือขาด หรือ `limit: 500` |
 | `PAYLOAD_TOO_LARGE`, `UNSUPPORTED_MEDIA_TYPE`, `TOO_MANY_REQUESTS` | เหมือน REST |
 | `QUERY_TOO_DEEP`, `QUERY_TOO_LARGE` | เกิน[ขีดจำกัด](#limits) |
 | `INTERNAL_SERVER_ERROR` | server มีปัญหา |

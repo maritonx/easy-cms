@@ -115,6 +115,18 @@ const RESERVED = new Set([
   'MediaSizes',
 ])
 
+/** What users changing their own password or email say, as over REST. */
+const OWN_CREDENTIALS: GraphQLInputFieldConfigMap = {
+  currentPassword: {
+    type: GraphQLString,
+    description: 'Your password now, to change your own password or email.',
+  },
+  currentCode: {
+    type: GraphQLString,
+    description: "Your authenticator app's code, if you use one, for the same.",
+  },
+}
+
 /** File metadata is set by uploads, not written through the API. */
 const MEDIA_SYSTEM_FIELDS = new Set([
   'filename',
@@ -507,7 +519,7 @@ class Builder {
   ): GraphQLFieldConfigMap<Data, GraphQLContext> {
     const out: GraphQLFieldConfigMap<Data, GraphQLContext> = {}
     for (const field of fields) {
-      if (field.hidden || !isValidName(field.name)) continue
+      if (!isShown(field)) continue
       out[field.name] = { ...describe(field.label), ...this.outputField(field, path) }
     }
     return out
@@ -675,9 +687,7 @@ class Builder {
           if (drafts) out.status = { type: this.filters.status }
         }
         for (const field of fields) {
-          // A virtual computed field (ADR-0075) has no column to filter by.
-          if (field.hidden || field.computed?.mode === 'virtual' || !isValidName(field.name))
-            continue
+          if (!isFilterable(field)) continue
           const filter = this.filterOf(field, name)
           if (filter) out[field.name] = { type: filter }
         }
@@ -729,6 +739,7 @@ class Builder {
         return filter
       }
       case 'group':
+        if (!field.fields.some(isFilterable)) return undefined
         return this.whereType(field.fields, `${path}${pascal(field.name)}`, false, false)
       default:
         // json, richText, arrays and blocks are not filtered on.
@@ -864,7 +875,9 @@ class Builder {
     const extraInput: GraphQLInputFieldConfigMap =
       slug === 'users' ? { password: { type: GraphQLString } } : {}
 
-    if (slug !== MEDIA) {
+    // Nothing to write (every field hidden or computed): no create or update.
+    const writable = slug === 'users' || inputFields.some(isWritable)
+    if (slug !== MEDIA && writable) {
       const createInput = this.inputType(
         `${names.type}CreateInput`,
         inputFields,
@@ -886,29 +899,31 @@ class Builder {
         },
       }
     }
-    const updateInput = this.inputType(
-      `${names.type}UpdateInput`,
-      inputFields,
-      names.type,
-      false,
-      extraInput,
-    )
-    mutation[`update${names.type}`] = {
-      type,
-      args: {
-        id: { type: new GraphQLNonNull(GraphQLID) },
-        data: { type: new GraphQLNonNull(updateInput) },
-        ...writeArgs,
-      },
-      resolve: async (_source, args: Data, ctx: GraphQLContext) => {
-        const data = status(toInput(args.data as Data, fields), args)
-        const doc = await ctx.cms.update(slug, toId(args.id), data as never, {
-          ...access(ctx),
-          depth: 0,
-          ...this.localeOf(args),
-        })
-        return written(doc, args)
-      },
+    if (writable) {
+      const updateInput = this.inputType(
+        `${names.type}UpdateInput`,
+        inputFields,
+        names.type,
+        false,
+        slug === 'users' ? { ...extraInput, ...OWN_CREDENTIALS } : extraInput,
+      )
+      mutation[`update${names.type}`] = {
+        type,
+        args: {
+          id: { type: new GraphQLNonNull(GraphQLID) },
+          data: { type: new GraphQLNonNull(updateInput) },
+          ...writeArgs,
+        },
+        resolve: async (_source, args: Data, ctx: GraphQLContext) => {
+          const data = status(toInput(args.data as Data, fields), args)
+          const doc = await ctx.cms.update(slug, toId(args.id), data as never, {
+            ...access(ctx),
+            depth: 0,
+            ...this.localeOf(args),
+          })
+          return written(doc, args)
+        },
+      }
     }
     mutation[`delete${names.type}`] = {
       type,
@@ -963,6 +978,7 @@ class Builder {
         return tag(await ctx.cms.findGlobal(slug, { ...access(ctx), depth: 0, ...read }), read)
       },
     }
+    if (!g.fields.some(isWritable)) return
     const input = this.inputType(`${names.type}Input`, g.fields, names.type, false, {})
     mutation[`update${names.type}`] = {
       type,
@@ -1022,8 +1038,7 @@ class Builder {
   ): GraphQLInputFieldConfigMap {
     const out: GraphQLInputFieldConfigMap = {}
     for (const field of fields) {
-      // Computed fields (ADR-0075) are worked out, never given.
-      if (field.hidden || field.computed || !isValidName(field.name)) continue
+      if (!isWritable(field)) continue
       const type = this.inputOf(field, path, strict)
       const required = strict && isRequiredInput(field)
       out[field.name] = {
@@ -1085,6 +1100,26 @@ class Builder {
   }
 }
 
+/** In the schema's types: a group only with something to show, as a type needs a field. */
+function isShown(field: Field): boolean {
+  if (field.hidden || !isValidName(field.name)) return false
+  return field.type !== 'group' || field.fields.some(isShown)
+}
+
+/** In create and update inputs. Computed fields (ADR-0075) are worked out, never given. */
+function isWritable(field: Field): boolean {
+  if (field.hidden || field.computed || !isValidName(field.name)) return false
+  return field.type !== 'group' || field.fields.some(isWritable)
+}
+
+/** In `where`. A virtual computed field (ADR-0075) has no column to filter by. */
+function isFilterable(field: Field): boolean {
+  if (field.hidden || field.computed?.mode === 'virtual' || !isValidName(field.name)) return false
+  if (field.type === 'group') return field.fields.some(isFilterable)
+  if (field.type === 'relationship' || field.type === 'upload') return !isPolymorphic(field)
+  return !['json', 'richText', 'array', 'blocks'].includes(field.type)
+}
+
 /** A field a create input must have: required, without a default, and not filled in for you. */
 function isRequiredInput(field: Field): boolean {
   return (
@@ -1110,6 +1145,11 @@ function toWhere(input: Data, fields: readonly Field[], prefix = ''): Where {
   const out: Record<string, unknown> = {}
   for (const [key, value] of Object.entries(input)) {
     if (value === undefined) continue
+    // Not read as "no filter": a variable left null would then list everything.
+    if (value === null)
+      throw userError(
+        `where.${prefix}${key} is null: leave it out, or use { equals: null } for documents without a value`,
+      )
     if (key === 'AND' || key === 'OR') {
       out[key.toLowerCase()] = (value as Data[]).map((w) => toWhere(w, fields))
       continue
