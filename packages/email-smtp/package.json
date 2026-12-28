@@ -22,7 +22,7 @@
     "prepack": "node ../../scripts/check-publish.mjs"
   },
   "dependencies": {
-    "nodemailer": "^10.0.12"
+    "nodemailer": "^11.2.0"
   },
   "peerDependencies": {
     "@easy-cms/core": "workspace:^"
