@@ -78,6 +78,7 @@ field แปลงเป็น:
 | date | `DateTime` (ข้อความ ISO 8601) |
 | select | enum ของตัวเลือก (เป็น `String` เมื่อมีตัวเลือกที่ไม่ใช่ชื่อที่ GraphQL ใช้ได้) เป็น list เมื่อ `hasMany` |
 | relationship, upload | type ของเอกสารปลายทาง เลือก field ของมันได้ เป็น list เมื่อ `hasMany` |
+| relationship ไป[หลาย collection](./fields) | `{ relationTo id value }` โดย `value` เป็น union: `... on Post { title }` ใช้ใน `where` ไม่ได้ |
 | group | object type |
 | array | list ของ type ของแถว แต่ละแถวมี `id` |
 | blocks | list ของ union ของ block: `... on HeroBlock { heading }` |
@@ -131,8 +132,11 @@ mutation {
 
 - `create<Type>(data, locale, draft)`, `update<Type>(id, data, locale, draft)` และ `delete<Type>(id)` คืนเอกสาร
   global ใช้ `update<Global>(data, locale, draft)`
+- collection ที่มี [state machine](./state-machines) ใช้ `transition<Type>(id, name, input)` ย้ายสถานะ โดย `name` เป็น enum
+  ของ transition
 - `draft: true` บันทึกเป็น draft, `draft: false` เผยแพร่ ถ้าไม่ส่ง collection ทำตามปกติของมัน
-- relationship และ upload รับ id, rich text รับเอกสาร Tiptap หรือข้อความธรรมดา (บรรทัดว่างขึ้นย่อหน้าใหม่), blocks รับแถวเป็น JSON
+- relationship และ upload รับ id ส่วน relationship ไปหลาย collection รับ `{ relationTo: menu_items, value: "3" }` (ใช้ `_`
+  แทน `-` ใน slug), rich text รับเอกสาร Tiptap หรือข้อความธรรมดา (บรรทัดว่างขึ้นย่อหน้าใหม่), blocks รับแถวเป็น JSON
   ที่มี `blockType`
 - field ที่ required ต้องส่งใน input ของ `create` รวมถึงใน group และแถวของ array ด้วย (type สำหรับ create ชื่อ
   `…CreateInput` เช่น `PostLinksRowCreateInput`) ส่วน input ของ `update` เปลี่ยนเฉพาะที่ส่งมา
@@ -157,7 +161,8 @@ error อยู่ใน `errors` พร้อมรหัสใน `extensions.
 | `QUERY_TOO_DEEP`, `QUERY_TOO_LARGE` | เกิน[ขีดจำกัด](#limits) |
 | `INTERNAL_SERVER_ERROR` | server มีปัญหา |
 
-เอกสารที่คุณไม่มีสิทธิ์เห็นเป็น `null` เหมือน REST ส่วน collection ที่อ่านไม่ได้เลยได้ `UNAUTHORIZED` หรือ `FORBIDDEN`
+เอกสารที่คุณไม่มีสิทธิ์เห็นเป็น `null` เหมือน REST ส่วน list ของ collection ที่อ่านไม่ได้เลยเป็น `null` พร้อม `UNAUTHORIZED`
+หรือ `FORBIDDEN` ใน `errors` และส่วนอื่นของ query ยังได้คำตอบ
 query ที่ผิดรูปตอบ status 400 นอกนั้นตอบ 200 พร้อม `errors`
 
 ## ขีดจำกัด {#limits}
@@ -184,6 +189,9 @@ GraphQL ให้ client ขอได้มากใน request เดียว 
 | `extend` | — | query, mutation และ field ของคุณเอง |
 
 ชื่ออาจชนกันได้ เช่น collection `data` ที่เอกพจน์ก็คือ `data` แอปจะหยุดตอนเริ่มทำงานและบอกว่าต้องตั้งชื่ออะไร
+ชื่อที่สร้างคู่กับ type ก็เช่นกัน: `posts` สร้าง `PostList`, `PostWhere`, `PostSort`, `PostCreateInput` และ `PostUpdateInput`
+collection `post-lists` จึงต้องใช้ชื่ออื่น แอปยังหยุดเมื่อ slug ในตัวเลือกเหล่านี้ไม่มีอยู่จริง และเมื่อ `extend` เขียนผิดหรือเพิ่ม field
+ที่ type นั้นมีอยู่แล้ว
 
 ## Field ของคุณเอง {#your-own-fields}
 
