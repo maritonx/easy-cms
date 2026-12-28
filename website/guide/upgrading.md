@@ -24,6 +24,33 @@ Invalid Easy CMS config (1 problem):
   • admin.siteUrl: is now `siteURL`
 ```
 
+## 1.73 {#v1-73}
+
+Only for apps with the [experimental](./versioning#experimental) [MCP plugin](./mcp). Nothing in the
+database changes. After upgrading, quit your assistant's app and open it again: it keeps the old
+list of tools until then.
+
+**In your config**, the app now doesn't start when:
+
+- `collections` or `globals` of `mcpPlugin()` names one that doesn't exist. Correct the name, or
+  list `mcpPlugin()` after the plugin that adds it.
+- A collection `global_<slug>` and a global `<slug>` would get tools of the same name. Rename one, or
+  leave one out with `collections` or `globals`.
+
+**In prompts, scripts and code that name tools or arguments** (an assistant reads the new ones by
+itself):
+
+| Before | Now |
+| --- | --- |
+| `upload_media({ filename, data, alt })` | `upload_media({ filename, base64, data: { alt } })`: the file is `base64`, and `data` has the media document's fields |
+| `status` in `create_` or `update_` was ignored | Refused: call `publish_<collection>` or `publish_global_<slug>` |
+| Arguments and fields a tool doesn't have were ignored | Refused by name, and nothing is saved |
+| `schedule_` took a time without a time zone, and read it in the server's | Refused: add the zone, e.g. `2030-01-31T09:00:00+07:00` |
+| `id` in the answer of `schedule_` was the job's | `id` is the document's, `job` the job's |
+| `buildTools`, `Tool` and `ToolOptions` were exported | They aren't: use `mcpPlugin()` |
+
+New, for keys that may publish: `list_schedule_<collection>` and `cancel_schedule_<collection>`.
+
 ## 1.50 {#v1-50}
 
 - **SQL and data migrations, and `easy-cms seed`:** `migrate:create --empty` and `--data`, and a
