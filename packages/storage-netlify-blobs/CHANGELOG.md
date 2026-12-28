@@ -1,5 +1,11 @@
 # @easy-cms/storage-netlify-blobs
 
+## 1.73.1
+
+### Patch Changes
+
+- @easy-cms/core@1.73.1
+
 ## 1.73.0
 
 ### Patch Changes

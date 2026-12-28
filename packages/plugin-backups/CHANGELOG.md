@@ -1,5 +1,12 @@
 # @easy-cms/plugin-backups
 
+## 1.73.1
+
+### Patch Changes
+
+- @easy-cms/core@1.73.1
+  - @easy-cms/storage-s3@1.73.1
+
 ## 1.73.0
 
 ### Patch Changes
