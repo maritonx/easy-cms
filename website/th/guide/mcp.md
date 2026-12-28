@@ -90,7 +90,13 @@ claude mcp add --transport http easy-cms https://example.com/api/cms/mcp \
 
 ผู้ช่วยแต่ละตัวเปลี่ยนวิธีตั้งค่าบ่อย ให้ดูเอกสารของโปรแกรมว่าเพิ่ม MCP server แบบ remote พร้อม header อย่างไร
 
-**Claude Desktop** (ทดสอบเมื่อตุลาคม 2026): เปิดไฟล์จาก **Settings → Developer → Edit Config** แต่ให้แก้ตอนที่ปิด
+::: tip ผู้ช่วยไม่เห็น tool ใหม่?
+client ขอรายการ tool ตอนเชื่อมต่อแล้วเก็บไว้ใช้ต่อ แม้ในแชตใหม่ หลังแก้สิทธิ์ของ key แก้ config หรืออัปเกรด Easy CMS
+ให้ปิด client แล้วเปิดใหม่ (Claude Desktop: ⌘Q ปิดแค่หน้าต่างไม่พอ) ส่วน server ใช้สิทธิ์ใหม่ของ key ทันที tool ที่ key
+เสียสิทธิ์ไปแล้วจึงยังแสดงอยู่ แต่เรียกแล้วจะถูกปฏิเสธ
+:::
+
+**Claude Desktop** (ทดสอบเมื่อธันวาคม 2026): เปิดไฟล์จาก **Settings → Developer → Edit Config** แต่ให้แก้ตอนที่ปิด
 Claude แล้ว (⌘Q) ถ้าแก้ตอนที่ Claude เปิดอยู่ ค่าอาจถูกเขียนทับและ server จะไม่ขึ้น เมื่อเปิด Claude ใหม่ หน้าเดียวกันจะแสดง
 `easy-cms` เป็น **running** ถ้าขึ้น "Server disconnected" และใน log (`~/Library/Logs/Claude/mcp-server-easy-cms.log`
 บน macOS) มี `ECONNREFUSED` แปลว่าต่อ CMS ที่ URL นั้นไม่ได้ ในแอป Claude สำหรับเดสก์ท็อป server ที่เพิ่มแบบนี้ใช้ได้ใน
@@ -109,13 +115,15 @@ tool ถูกสร้างตาม collection และ global และม�
 | `transition_<collection>` | แก้ไข | collection ที่มี `stateMachine`: ย้ายเอกสารไปอีกสถานะด้วย `transition` (ชื่อ transition หนึ่งของมัน ซึ่งคำอธิบายของ tool แจกแจงไว้) และ `input` ถ้า transition นั้นมีฟอร์ม field สถานะเปลี่ยนได้ทางนี้ทางเดียว `create_` และ `update_` จึงไม่มี field นี้ |
 | `delete_<collection>` | ลบ | ลบเอกสาร |
 | `publish_<collection>`, `unpublish_<collection>` | เผยแพร่ | collection ที่มี drafts |
-| `schedule_<collection>` | เผยแพร่ | เผยแพร่หรือยกเลิกภายหลัง (collection ที่มี `schedule`) เวลาต้องมีเขตเวลา เช่น `2030-01-31T09:00:00+07:00` |
+| `schedule_<collection>` | เผยแพร่ | เผยแพร่หรือยกเลิกภายหลัง (collection ที่มี `schedule`) เวลาต้องมีเขตเวลา เช่น `2030-01-31T09:00:00+07:00` คำตอบมี `id` ของเอกสารและ `job` ของงาน |
+| `list_schedule_<collection>`, `cancel_schedule_<collection>` | เผยแพร่ | ดูเวลาที่ตั้งไว้ของเอกสารซึ่งยังไม่ถึง และยกเลิกทีละงานด้วย `job` |
 | `upload_media` | สร้างใน Media | ไฟล์หนึ่งไฟล์: ชื่อใน `filename`, เนื้อไฟล์ใน `base64` และ field ของเอกสารสื่อใน `data` (`alt` และ field ที่คุณเพิ่มเอง) |
 | `get_global_<slug>`, `update_global_<slug>`, `publish_global_<slug>` | อ่าน แก้ไข เผยแพร่ | Global |
 
 - **ฉบับร่างยังเป็นฉบับร่าง** ใน collection ที่มี drafts `create_` และ `update_` จะบันทึกเป็นฉบับร่างเสมอ และไม่รับ `status`
   มีแต่ `publish_` ที่ทำให้ขึ้นเว็บ ถ้ามี `versions` ด้วย หน้าที่เผยแพร่อยู่จะไม่เปลี่ยนจนกว่าจะเผยแพร่ (ถ้าไม่มี versions
   การแก้เอกสารที่เผยแพร่แล้วเป็นฉบับร่างจะทำให้หน้านั้นออฟไลน์จนกว่าจะเผยแพร่อีกครั้ง เหมือนในหน้า admin และคำอธิบายของ tool บอกผู้ช่วยไว้แล้ว)
+  คำตอบของ `update_` แบบนี้มี `status: "draft"` พร้อมหมายเหตุว่าฉบับที่เผยแพร่ยังอยู่บนเว็บ
 - **Rich text** รับข้อความธรรมดา (บรรทัดว่างคือย่อหน้าใหม่) หรือ JSON ของ Tiptap
 - **Relationship และ upload** รับ id ผู้ช่วยหา id ได้ด้วย `find_` หรือ `upload_media`
 - **field หลายภาษา** อ่านและเขียนตาม `locale` (ถ้าไม่ระบุคือภาษาเริ่มต้น)

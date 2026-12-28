@@ -498,7 +498,7 @@ AI assistant ► /api/cms/mcp ──┘                     └──► Webhook
 | ID | ความต้องการ | ตั้งแต่ | ระดับ |
 |---|---|---|---|
 | FR-MCP-01 | `mcpPlugin()` ต้องเปิด MCP server ที่ `POST <api>/mcp` (Streamable HTTP แบบ stateless) และต้องใช้ `apiKeys: true` | 0.16 | MUST |
-| FR-MCP-02 | ต้องเชื่อมต่อด้วย API key เท่านั้น (session cookie ใช้ไม่ได้) และ tool ที่แสดงต้องมีเฉพาะที่ key อนุญาต: `find_`, `get_`, `create_`, `update_`, `delete_`, `publish_`/`unpublish_`, `schedule_`, `upload_media`, `get_global_`, `update_global_`, `publish_global_` | 0.16 | MUST |
+| FR-MCP-02 | ต้องเชื่อมต่อด้วย API key เท่านั้น (session cookie ใช้ไม่ได้) และ tool ที่แสดงต้องมีเฉพาะที่ key อนุญาต: `find_`, `get_`, `create_`, `update_`, `delete_`, `publish_`/`unpublish_`, `schedule_`, `list_schedule_`, `cancel_schedule_`, `upload_media`, `get_global_`, `update_global_`, `publish_global_` | 0.16 | MUST |
 | FR-MCP-03 | Input schema ของ tool ต้องสร้างจาก field ของ collection/global | 0.16 | MUST |
 | FR-MCP-04 | ใน collection ที่มี drafts `create_` และ `update_` ต้องบันทึกเป็นฉบับร่างเสมอ มีแต่ `publish_` ที่ทำให้ขึ้นเว็บ | 0.16 | MUST |
 | FR-MCP-05 | Rich text ต้องรับข้อความธรรมดาได้ และ upload ต้องรับเฉพาะ base64 (ห้ามดาวน์โหลด URL) | 0.16 | MUST |

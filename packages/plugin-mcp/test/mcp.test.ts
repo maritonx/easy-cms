@@ -118,6 +118,8 @@ const call = async (client: Client, name: string, args: Record<string, unknown> 
   return {
     error: result.isError === true,
     text,
+    /** Said next to the answer itself. */
+    note: result.content[1]?.text,
     json: result.isError ? undefined : JSON.parse(text),
   }
 }
@@ -152,12 +154,14 @@ describe('mcpPlugin', () => {
     )
     const { tools } = await client.listTools()
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'cancel_schedule_posts',
       'create_posts',
       'find_categories',
       'find_posts',
       'get_categories',
       'get_global_site',
       'get_posts',
+      'list_schedule_posts',
       'publish_posts',
       'schedule_posts',
       'unpublish_posts',
