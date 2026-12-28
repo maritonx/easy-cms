@@ -145,6 +145,36 @@ describe('mcpPlugin', () => {
     await expect(connect(undefined)).rejects.toThrow()
   })
 
+  it('refuses a person who is signed in: only an API key connects', async () => {
+    const post = (path: string, body: object, headers: Record<string, string> = {}) =>
+      handle(
+        new Request(`${ORIGIN}/api/cms${path}`, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+            ...headers,
+          },
+          body: JSON.stringify(body),
+        }),
+      )
+    const login = await post('/auth/login', { email: 'admin@x.co', password: 'password123' })
+    expect(login.status).toBe(200)
+    const session = {
+      cookie: login.headers
+        .getSetCookie()
+        .map((cookie) => cookie.split(';')[0])
+        .join('; '),
+      'x-csrf-token': ((await login.json()) as { csrfToken: string }).csrfToken,
+    }
+    // The session does work elsewhere, also for writing.
+    expect((await post('/categories', { name: 'By hand' }, session)).status).toBe(201)
+
+    const response = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' }, session)
+    expect(response.status).toBe(401)
+    expect(await response.text()).toContain('Connect with an API key')
+  })
+
   it('lists tools for exactly what the key allows, with instructions', async () => {
     const client = await connect(
       await keyFor('admin@x.co', {
@@ -182,7 +212,10 @@ describe('mcpPlugin', () => {
     const data = properties.data as { properties: Record<string, unknown> }
     expect(Object.keys(data.properties)).toEqual(['title', 'body', 'category', 'cover', 'tags'])
     expect(data.properties.tags).toMatchObject({ type: 'array', items: { enum: ['a', 'b'] } })
-    expect(client.getInstructions()).toContain('Write in a friendly tone.')
+    // Added to the built-in notes, not in their place.
+    expect(client.getInstructions()).toMatch(
+      /^Tools read and change the content of an Easy CMS site\.[\s\S]*\n\nWrite in a friendly tone\.$/,
+    )
     await client.close()
   })
 
@@ -381,6 +414,50 @@ describe('mcpPlugin', () => {
     expect((await cms.findGlobal('banner')).text).toBe('Sale')
     await call(client, 'publish_global_banner')
     expect((await cms.findGlobal('banner')).text).toBe('Later')
+    await client.close()
+  })
+
+  it('finds with `where`, `sort`, `limit` and `page`', async () => {
+    const client = await connect(await keyFor('admin@x.co', { collections: { notes: ['read'] } }))
+    // Named apart from the notes of other tests; numbered so that text sorts as numbers do.
+    const name = (n: number) => `Find ${String(n).padStart(3, '0')}`
+    for (let n = 1; n <= 101; n++) await cms.create('notes', { text: name(n) })
+    await cms.create('notes', { text: 'Something else' })
+    const mine = { text: { like: 'Find ' } }
+    const find = async (args: Record<string, unknown>) => {
+      const { json } = await call(client, 'find_notes', { where: mine, ...args })
+      const texts = json.docs.map((doc: { text: string }) => doc.text)
+      return { total: json.totalDocs, count: texts.length, first: texts[0] }
+    }
+
+    expect(await find({ sort: 'text' })).toEqual({ total: 101, count: 10, first: name(1) })
+    expect(await find({ sort: '-text' })).toMatchObject({ first: name(101) })
+    expect(await find({ sort: 'text', limit: 3, page: 2 })).toMatchObject({
+      count: 3,
+      first: name(4),
+    })
+    expect(await find({ where: { text: { equals: name(7) } } })).toEqual({
+      total: 1,
+      count: 1,
+      first: name(7),
+    })
+    // At most 100, whatever is asked.
+    expect(await find({ limit: 500 })).toMatchObject({ total: 101, count: 100 })
+    await client.close()
+  })
+
+  it('gets one document with its relationships, and finds with their ids', async () => {
+    const client = await connect(
+      await keyFor('admin@x.co', { collections: { posts: ['read'], categories: ['read'] } }),
+    )
+    const category = await cms.create('categories', { name: 'Sport' })
+    const { id } = await cms.create('posts', { title: 'Match', category: category.id })
+    expect((await call(client, 'get_posts', { id })).json.category).toMatchObject({
+      id: category.id,
+      name: 'Sport',
+    })
+    const found = await call(client, 'find_posts', { where: { id: { equals: id } } })
+    expect(found.json.docs[0].category).toBe(category.id)
     await client.close()
   })
 

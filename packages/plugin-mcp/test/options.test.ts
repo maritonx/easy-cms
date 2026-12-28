@@ -133,6 +133,11 @@ describe('options', () => {
     })
   })
 
+  it('without `instructions` the assistant still gets the built-in notes', async () => {
+    const { initialize } = await start()
+    expect((await initialize()).instructions).toContain('ask before publishing')
+  })
+
   it('`collections` limits the tools of a key that may do more', async () => {
     const { names } = await start({ collections: ['notes'] })
     expect(await names()).toEqual([
