@@ -84,6 +84,7 @@ field แปลงเป็น:
 | blocks | list ของ union ของ block: `... on HeroBlock { heading }` |
 | richText, json | `JSON` (rich text เป็นเอกสาร Tiptap) |
 | field type ของคุณเอง | type ที่มันสร้างทับ |
+| join | ไม่อยู่ใน schema ให้ถาม collection ปลายทางด้วย `where` |
 
 ทุก field เป็น `null` ได้ ยกเว้น `id`, `createdAt` และ `updatedAt` เพราะ field อาจถูกซ่อนด้วย
 [สิทธิ์ระดับ field](./access-control) หรือว่างในบางภาษาแม้จะ required field ที่ `hidden: true` ไม่อยู่ใน schema
@@ -143,6 +144,7 @@ mutation {
   ที่มี `blockType`
 - field ที่ required ต้องส่งใน input ของ `create` รวมถึงใน group และแถวของ array ด้วย (type สำหรับ create ชื่อ
   `…CreateInput` เช่น `PostLinksRowCreateInput`) ส่วน input ของ `update` เปลี่ยนเฉพาะที่ส่งมา
+  draft ก็เช่นกัน: เมื่อใช้ `draft: true` REST บันทึก draft ที่ยังขาด field ที่ required ได้ แต่ GraphQL ไม่ได้
 - ไฟล์อัปโหลดผ่าน [REST](./uploads) แล้วใช้ id ส่วนการล็อกอิน, version และการตั้งเวลาก็ใช้ REST
 - ถ้าจะเปลี่ยนรหัสผ่านหรืออีเมลของตัวเอง ให้ส่ง `currentPassword` ใน `updateUser` ด้วย และ `currentCode`
   ถ้าใช้[แอปยืนยันตัวตน](./auth)
@@ -201,7 +203,7 @@ collection `post-lists` จึงต้องใช้ชื่ออื่น �
 ## Field ของคุณเอง {#your-own-fields}
 
 `extend` เพิ่มเข้า schema ด้วย object ของ [graphql-js](https://graphql.org/graphql-js/) resolver ได้ context ที่มี `cms`
-(Local API), `user` และ `load(collection, id)` ซึ่งโหลดเป็นชุดเหมือนความสัมพันธ์ในตัว:
+(Local API), `user`, `context` ของ request (เช่น [tenant](./multi-tenant)) และ `load(collection, id)` ซึ่งโหลดเป็นชุดเหมือนความสัมพันธ์ในตัว:
 
 ```ts
 import { GraphQLInt, GraphQLList, GraphQLNonNull, GraphQLString } from 'graphql'
@@ -212,8 +214,10 @@ graphqlPlugin({
       search: {
         type: new GraphQLList(new GraphQLNonNull(type('Post'))),
         args: { text: { type: new GraphQLNonNull(GraphQLString) } },
-        resolve: async (_root, { text }, { cms, user }) =>
-          (await cms.find('posts', { user, overrideAccess: false, where: { title: { like: text } } })).docs,
+        resolve: async (_root, { text }, { cms, user, context }) => {
+          const where = { title: { like: text } }
+          return (await cms.find('posts', { user, context, overrideAccess: false, where })).docs
+        },
       },
     },
     fields: {
@@ -228,7 +232,7 @@ graphqlPlugin({
 })
 ```
 
-ส่ง `{ user, overrideAccess: false }` เพื่อให้ resolver ใช้กฎสิทธิ์ของผู้อ่าน
+ส่ง `{ user, context, overrideAccess: false }` เพื่อให้ resolver ใช้กฎสิทธิ์ของผู้อ่าน และอยู่ใน tenant ของ request
 
 ## Codegen และ server อื่น {#codegen-and-other-servers}
 
@@ -279,18 +283,25 @@ const { data, error } = await client
 
 ส่งค่าผ่าน variable แบบด้านบน เพราะ client preset จับคู่ document จากข้อความ และ escape อย่าง `\n` ใน query
 ทำให้จับคู่ไม่เจอ ชื่อ input type คือ `<Type>CreateInput`, `<Type>UpdateInput` และ `<Global>Input`
-ถ้ารันด้วย ES module ของ Node โดยตรง ให้ตั้ง `config: { importExtension: '.ts' }` (หรือ `'.js'`) ที่ output
+ถ้ารันด้วย ES module ของ Node โดยตรง ให้ตั้ง `config: { importExtension: '.ts', useTypeImports: true }`
+ที่ output (ใช้ `'.js'` ถ้า compile ก่อน)
 
-ถ้าจะให้บริการ schema จาก GraphQL server ของคุณเอง (Apollo Server, Yoga, gateway) ให้สร้าง schema แล้วให้ context ต่อ request:
+ถ้าจะให้บริการ schema จาก GraphQL server ของคุณเอง (Apollo Server, Yoga, gateway) ให้สร้าง schema ด้วย option
+ชุดเดียวกับที่ให้ plugin แล้วให้ context ต่อ request:
 
 ```ts
 import { buildGraphQLSchema, createContext } from '@easy-cms/plugin-graphql'
+import { graphqlOptions } from './easy-cms/graphql' // ใช้ใน graphqlPlugin(graphqlOptions) ด้วย
 
 const cms = await getEasyCMS()
-const schema = buildGraphQLSchema(cms.config)
+const schema = buildGraphQLSchema(cms.config, graphqlOptions)
 // ต่อ request:
-const contextValue = createContext(cms, await cms.auth.userFromHeaders(request.headers))
+const { user, context } = await cms.forRequest(request)
+const contextValue = createContext(cms, user, { context, documents: 2000 })
 ```
+
+ถ้าไม่ส่ง option collection ที่ตัดออกด้วย `collections` จะกลับมาอยู่ใน schema ส่วน `names` และ `extend` จะหายไป `documents`
+คือ `limits.documents` ของ plugin ส่วน `limits.depth` และ `introspection` ใช้เฉพาะใน plugin ให้ตั้งกฎสองข้อนี้ที่ server ของคุณเอง
 
 ## ขั้นต่อไป {#next-steps}
 
