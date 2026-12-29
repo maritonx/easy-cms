@@ -167,7 +167,7 @@ jobs:
       # just the first. The output is kept so the next step can annotate failures: annotations are
       # public, job logs need a login. The integration suite (~70 files) runs on its own
       # afterwards: run alongside every other package on a 3-core macOS runner, PGlite starved for
-      # minutes. A package whose test worker crashed in libsql's Windows teardown runs once more
+      # minutes. A package whose test worker libsql crashed (Windows, macOS) runs once more
       # (#132). Studio runs in its own job (below).
       - if: ${{ !matrix.coverage && (!matrix.integration || matrix.packages) }}
         run: node .github/scripts/test-retry-crashes.mjs test-output.log --only --continue '--filter=!easy-cms-integration-tests' '--filter=!easy-cms-studio'

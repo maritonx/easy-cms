@@ -42,6 +42,11 @@ afterAll(() => {
   server.close()
 })
 
+// A busy macOS runner once dropped the connection to the stand-in. Only that is tried again: a
+// wrong answer fails at once. A pattern, not a function: vitest 5.1 doesn't call the function
+// here, and tries every failure again.
+const retry = { count: 2, condition: /^fetch failed$/ }
+
 const dirs: string[] = []
 afterEach(() => {
   delete process.env.GA4_MEASUREMENT_ID
@@ -174,7 +179,7 @@ describe('GA4 from the server', () => {
     }
   })
 
-  it('tells the page the server sends purchases, and tests the connection', async () => {
+  it('tells the page the server sends purchases, and tests the connection', { retry }, async () => {
     const cms = await open()
     try {
       const handle = createRestHandler(cms)
