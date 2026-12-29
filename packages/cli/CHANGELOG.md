@@ -1,5 +1,13 @@
 # easy-cms
 
+## 1.74.0
+
+### Patch Changes
+
+- Updated dependencies [0d78f3b]
+  - @easy-cms/core@1.74.0
+  - @easy-cms/admin@1.74.0
+
 ## 1.73.1
 
 ### Patch Changes
