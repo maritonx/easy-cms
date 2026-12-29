@@ -590,8 +590,8 @@ importers:
   packages/email-smtp:
     dependencies:
       nodemailer:
-        specifier: ^10.0.12
-        version: 10.6.10
+        specifier: ^11.2.0
+        version: 11.2.0
     devDependencies:
       '@easy-cms/core':
         specifier: workspace:^
@@ -5726,8 +5726,8 @@ packages:
     resolution: {integrity: sha512-y/7KPRPlbPTIQqq+nXYiP3FPcnKP/9jGrMDENgjy72T2S6XhtnSjry0wbQhi7h/CR5BuR5Q4gN7zURnq9BEWIA==}
     engines: {node: '>=18'}
 
-  nodemailer@10.6.10:
-    resolution: {integrity: sha512-/KBL4vgOhNpd+PHMs/OgZlRE/wcuMi1yQGqL4vewNNqmDxmnHF4QIx7fTdNEOsTpF/HWQPFVvuekno2YQNfA2Q==}
+  nodemailer@11.2.0:
+    resolution: {integrity: sha512-JZ4P/tTPelOob20ST41L/4VxkE8PST2lAgTSPsWds0mzy0tT/k3gT7tQiAYrhT72YHIY5wgx4qGGNM/pQgT6Tg==}
     engines: {node: '>=20.0.0'}
 
   nopt@10.0.1:
@@ -12747,7 +12747,7 @@ snapshots:
 
   node-releases@2.0.70: {}
 
-  nodemailer@10.6.10: {}
+  nodemailer@11.2.0: {}
 
   nopt@10.0.1:
     dependencies:
