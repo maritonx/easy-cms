@@ -68,6 +68,39 @@ span มีแค่ชื่อ ไม่มีค่า: collection, route, op
 ถ้าใช้ log แบบ JSON ทุกบรรทัดที่ log ภายใน span จะมี `traceId` และ `spanId` คู่กับ
 `requestId` จาก log บรรทัดหนึ่งจึงเปิด trace ของมันได้เลย
 
+### เวลาที่ไม่มี span {#time-without-a-span}
+
+กฎการเข้าถึง (access), [hook](./hooks) และการตรวจข้อมูล (validation) ไม่มี span ของตัวเอง
+เวลาของมันจะเห็นเป็นช่องว่าง คือช่วงใน `easy-cms create posts` ที่ไม่มี span ข้างในอันไหนครอบอยู่
+ช่องว่างหลัง `db create posts` มักเป็น hook `afterChange` เช่น hook ที่รอ service อื่นตอบ
+
+ถ้าอยากให้เวลาช่วงนั้นมีชื่อ ให้สร้าง span ใน hook แล้ว span จะไปอยู่ใน span ของ Easy CMS
+
+```ts
+import { trace } from '@opentelemetry/api'
+
+const tracer = trace.getTracer('my-site')
+
+// ใน collection:
+hooks: {
+  afterChange: [
+    ({ doc }) =>
+      tracer.startActiveSpan('index post', async (span) => {
+        try {
+          await fetch('https://search.example.com/index', {
+            method: 'POST',
+            body: JSON.stringify({ id: doc.id }),
+          })
+        } finally {
+          span.end()
+        }
+      }),
+  ],
+}
+```
+
+ถ้าส่วนที่ช้าเป็น after hook ใช้ [outbox](./hooks#outbox) ย้ายออกจาก request ได้
+
 ### Trace ที่ไม่ได้มาจาก request {#traces-without-a-request}
 
 มี trace สองแบบที่เริ่มนอก request ใด ๆ แม้ service จะเงียบอยู่ก็จะเห็น
@@ -178,6 +211,17 @@ minor version ต่างกันอาจมองไม่เห็น SDK �
 trace ถูกตรวจทุกครั้งที่เปิด dashboard SDK ที่เริ่มหลัง Easy CMS จึงนับด้วย แต่ metric ไม่ใช่
 `@opentelemetry/api` ให้ meter แบบ no-op กับใครก็ตามที่ขอก่อน SDK ลงทะเบียน และจะเป็น no-op ไปตลอด
 ให้เริ่ม SDK ก่อน Easy CMS (`--import` หรือ `instrumentation.ts`) ตามด้านบน
+
+การ์ดนี้รู้แค่ว่ามี SDK ไม่รู้ว่า collector ได้รับข้อมูลหรือไม่ ถ้า collector ล่ม request จะไม่รอ
+และโดยค่าเริ่มต้น Node SDK จะทิ้ง span โดยไม่มีสักบรรทัดใน log ให้ตั้ง `OTEL_LOG_LEVEL=warn` เพื่อให้เห็น
+
+```sh
+OTEL_LOG_LEVEL=warn node --import ./otel.mjs node_modules/easy-cms/bin/easy-cms.js serve
+```
+
+จากนั้นการส่งที่ล้มเหลว (`ECONNREFUSED`) และ span ที่ถูกทิ้ง
+(`Dropped 120 spans because maxQueueSize reached`) จะขึ้นใน log เป็นรูปแบบของ SDK เอง
+ไม่ใช่ JSON ของ Easy CMS
 
 ## ลองในเครื่อง {#try-it-locally}
 

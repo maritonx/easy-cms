@@ -67,6 +67,39 @@ strings, emails or user ids.
 With JSON logs, each line logged inside a span has its `traceId` and `spanId`, next to the
 `requestId`: from a log line you can open its trace.
 
+### Time without a span
+
+Access rules, [hooks](./hooks) and validation have no spans of their own. Their time shows as a
+gap: part of `easy-cms create posts` that none of the spans inside it covers. A gap after
+`db create posts` is usually an `afterChange` hook, such as one that waits for another service.
+
+To give that time a name, make a span in the hook. It goes inside Easy CMS's span:
+
+```ts
+import { trace } from '@opentelemetry/api'
+
+const tracer = trace.getTracer('my-site')
+
+// In the collection:
+hooks: {
+  afterChange: [
+    ({ doc }) =>
+      tracer.startActiveSpan('index post', async (span) => {
+        try {
+          await fetch('https://search.example.com/index', {
+            method: 'POST',
+            body: JSON.stringify({ id: doc.id }),
+          })
+        } finally {
+          span.end()
+        }
+      }),
+  ],
+}
+```
+
+If the slow part is an after hook, the [outbox](./hooks#outbox) takes it out of the request.
+
 ### Traces without a request
 
 Two kinds of trace start outside any request, so expect them in an otherwise quiet service:
@@ -180,6 +213,17 @@ Without an SDK, `@opentelemetry/api` hands out no-ops: `telemetry: true` alone s
 Traces are checked each time the dashboard loads, so an SDK started after Easy CMS counts. Metrics
 aren't: `@opentelemetry/api` gives no-op meters to anything that asks before an SDK registers, and
 they stay no-ops. Start the SDK before Easy CMS (`--import`, `instrumentation.ts`), as above.
+
+The card knows that an SDK is there, not that the collector gets anything. When the collector is
+down, requests don't wait for it, and by default the Node SDK drops the spans without a line in the
+log. Set `OTEL_LOG_LEVEL=warn` to see it:
+
+```sh
+OTEL_LOG_LEVEL=warn node --import ./otel.mjs node_modules/easy-cms/bin/easy-cms.js serve
+```
+
+Failed exports (`ECONNREFUSED`) and dropped spans
+(`Dropped 120 spans because maxQueueSize reached`) are then logged, in the SDK's own format rather than Easy CMS's JSON.
 
 ## Try it locally
 
