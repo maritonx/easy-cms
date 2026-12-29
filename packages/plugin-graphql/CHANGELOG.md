@@ -1,5 +1,29 @@
 # @easy-cms/plugin-graphql
 
+## 1.74.0
+
+### Minor Changes
+
+- 5f691f2: Breaking changes to the experimental GraphQL plugin, before its names become stable ([upgrade guide](https://easycms.dev/docs/upgrading#v1-74)):
+  
+  - A list the reader may not see is null and leaves the rest of the answer: `posts` is `PostList`, was `PostList!`.
+  - A relationship to several collections has a type, `{ relationTo id value }` with `value` a union, and an input. Both were `JSON`.
+  - `transition<Type>` takes the transition's name as an enum.
+  - Adding a collection never renames a type: a name in use stops the app, where it got a number.
+  - The app doesn't start with a slug or option that doesn't exist, or with a mistake in `extend`, which may no longer replace a field.
+
+### Patch Changes
+
+- 0d78f3b: Fixes for the GraphQL plugin:
+  
+  - With graphql 17, types made in `easy-cms.config.ts` for `extend` broke the whole API ("multiple types named Int") under `easy-cms serve` and in `easy-cms generate:graphql`: the config file and the plugin got two copies of graphql.
+  - A mistake in a request (syntax, an unknown field, a wrong or missing variable) has the code `BAD_USER_INPUT` and says what is wrong. Wrong variables were answered as `INTERNAL_SERVER_ERROR`, hidden in production and logged as an error of the server.
+  - `updateUser` takes `currentPassword` and `currentCode`, so people can change their own password or email.
+  - A group whose fields are all hidden is left out; it made every request fail.
+  - A null in `where`, such as `AND: null`, is refused by name.
+- Updated dependencies [0d78f3b]
+  - @easy-cms/core@1.74.0
+
 ## 1.73.1
 
 ### Patch Changes
