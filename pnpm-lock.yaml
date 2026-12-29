@@ -339,8 +339,8 @@ importers:
         specifier: workspace:^
         version: link:../core
       '@fontsource-variable/anuphan':
-        specifier: ^5.3.0
-        version: 5.3.1
+        specifier: ^6.0.0
+        version: 6.0.0
       '@fullcalendar/core':
         specifier: ^6.1.22
         version: 6.1.22
@@ -1889,8 +1889,8 @@ packages:
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
 
-  '@fontsource-variable/anuphan@5.3.1':
-    resolution: {integrity: sha512-2nEy1kYHu1gkiszuqq9vWjtYHoSv+ZyDQ1bJaDxJRfJNvdmVWXZfDxQfjXHLeKvSA7n9XrKHyBawoHW5b2VVjg==}
+  '@fontsource-variable/anuphan@6.0.0':
+    resolution: {integrity: sha512-d6ogfmOnbJ0a/D8fLSLrghZCTcEaJ5sb1aTsD4pywN5gHY47SyIDFZZ5FRT69UEsnEpI2mysxBcUyyxw7TkM3w==}
 
   '@fontsource/ibm-plex-sans-thai@6.0.0':
     resolution: {integrity: sha512-g/lw6yaJgwnmWG71BLsaxtbC4IDMpJfpK8gMo6Wn+ayRn8XfVypgCDujkpdTXlfxwmsX+CLCeUdqCwDrTRRKSA==}
@@ -5745,6 +5745,9 @@ packages:
   package-manager-detector@1.10.0:
     resolution: {integrity: sha512-FlC7wr4YYRfVyk1E3u3qwi7Vh6qVvPowYkHQSDEoSKCN0o0F7w0TzNfJSBb/1rwEQbU3c96Exx/2vMYiCIx+wQ==}
 
+  package-manager-detector@1.11.0:
+    resolution: {integrity: sha512-HiGyGKQTLCkHDhTaAMMoxs72r4UeUPJrglRSTrj8QBCFcIQFJVU2jaEt2dMnZbiDFtg/ADjTjQRoXlX2uCrLEg==}
+
   parse-gitignore@2.0.0:
     resolution: {integrity: sha512-RmVuCHWsfu0QPNW+mraxh/xjQVw/lhUCUru8Zni3Ctq3AoMhpDTq0OVdKS6iesd6Kqb7viCV3isAL43dciOSog==}
     engines: {node: '>=14'}
@@ -8005,7 +8008,7 @@ snapshots:
 
   '@floating-ui/utils@0.2.13': {}
 
-  '@fontsource-variable/anuphan@5.3.1': {}
+  '@fontsource-variable/anuphan@6.0.0': {}
 
   '@fontsource/ibm-plex-sans-thai@6.0.0': {}
 
@@ -8642,7 +8645,7 @@ snapshots:
       local-pkg: 1.2.1
       magicast: 0.5.5
       ohash: 2.0.12
-      package-manager-detector: 1.10.0
+      package-manager-detector: 1.11.0
       pathe: 2.0.3
       perfect-debounce: 2.1.0
       pkg-types: 2.4.0
@@ -8713,7 +8716,7 @@ snapshots:
       local-pkg: 1.2.1
       magicast: 0.5.5
       ohash: 2.0.12
-      package-manager-detector: 1.10.0
+      package-manager-detector: 1.11.0
       pathe: 2.0.3
       perfect-debounce: 2.1.0
       pkg-types: 2.4.0
@@ -12949,6 +12952,9 @@ snapshots:
       rolldown: 1.6.0
 
   package-manager-detector@1.10.0: {}
+
+  package-manager-detector@1.11.0:
+    optional: true
 
   parse-gitignore@2.0.0: {}
 

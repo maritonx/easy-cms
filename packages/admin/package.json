@@ -33,7 +33,7 @@
   },
   "devDependencies": {
     "@easy-cms/core": "workspace:^",
-    "@fontsource-variable/anuphan": "^5.3.0",
+    "@fontsource-variable/anuphan": "^6.0.0",
     "@fullcalendar/core": "^6.1.22",
     "@fullcalendar/daygrid": "^6.1.22",
     "@fullcalendar/interaction": "^6.1.22",
