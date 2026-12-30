@@ -21,12 +21,15 @@ documents start as drafts.
 - **Reads return published documents** unless you pass `draft: true`: `find`, `findById`,
   `count`, populated relationships and the REST API. Over REST, `?draft=true` only works for
   logged-in users.
+- **A global that isn't published reads as empty:** its default values, with `status: 'draft'`.
+  The log names it once, so an empty header or footer is easy to explain.
 
 ```ts
 await cms.find('posts') // published only
 await cms.find('posts', { draft: true }) // everything
 await cms.update('posts', id, { status: 'published' }) // publish
 await cms.update('posts', id, { status: 'draft' }) // unpublish
+await cms.updateGlobal('site', { name: 'My site', status: 'published' }) // save and publish a global
 ```
 
 In the admin, a draft has **Save draft** and **Publish**; a published document has **Save** (stays

@@ -768,7 +768,8 @@ of its own. Run it once after adding the plugin to a site that has content.
         }
         const context = { tenant: tenant.id, allTenants: false }
         for (const slug of perTenant) {
-          const own = await cms.findGlobal(slug, { context, depth: 0 })
+          // A draft counts too: the tenant is working on it.
+          const own = await cms.findGlobal(slug, { context, depth: 0, draft: true })
           if (own.updatedAt) continue
           const shared = await cms.db.findGlobal({ slug })
           if (!shared) continue

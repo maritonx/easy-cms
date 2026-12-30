@@ -21,12 +21,15 @@ collection (หรือ global) ที่มี `drafts: true` จะได้ 
 - **การอ่านจะคืนเฉพาะเอกสารที่เผยแพร่แล้ว** เว้นแต่จะส่ง `draft: true`: ได้แก่ `find`, `findById`,
   `count`, relationship ที่ถูก populate และ REST API ผ่าน REST นั้น `?draft=true` ใช้ได้เฉพาะ
   ผู้ใช้ที่เข้าสู่ระบบแล้ว
+- **global ที่ยังไม่เผยแพร่จะอ่านได้เป็นค่าว่าง** คือได้ค่าเริ่มต้นของแต่ละช่องกับ `status: 'draft'`
+  log จะบอกชื่อ global นั้นหนึ่งครั้ง จึงรู้ได้ว่าทำไมส่วนหัวหรือส่วนท้ายของเว็บว่าง
 
 ```ts
 await cms.find('posts') // published only
 await cms.find('posts', { draft: true }) // everything
 await cms.update('posts', id, { status: 'published' }) // publish
 await cms.update('posts', id, { status: 'draft' }) // unpublish
+await cms.updateGlobal('site', { name: 'My site', status: 'published' }) // save and publish a global
 ```
 
 ในหน้า admin ฉบับร่างจะมีปุ่ม **Save draft** และ **Publish** ส่วนเอกสารที่เผยแพร่แล้วจะมี **Save** (ยังคง

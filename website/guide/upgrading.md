@@ -24,6 +24,26 @@ Invalid Easy CMS config (1 problem):
   • admin.siteUrl: is now `siteURL`
 ```
 
+## 1.74.1 {#v1-74-1}
+
+A security fix, only for apps with a global that has `drafts: true`. Such a global could be read by
+visitors while it was a draft. Now it reads as empty (its default values) until it is published,
+over the REST API, GraphQL and `cms.findGlobal()`, unless staff or your own code pass `draft: true`.
+
+**Before upgrading, publish the globals your site shows.** Open each one in the admin and press
+**Publish**. One that was only ever saved as a draft is otherwise empty on the site. That includes
+globals filled by a script: add the status there.
+
+```ts
+await cms.updateGlobal('site', { name: 'My site', status: 'published' })
+```
+
+The log names each global that is hidden. Globals without `drafts`, and content saved before
+`drafts` was turned on, don't change.
+
+With `httpCache` or a CDN in front, purge the globals' responses after upgrading: a copy made
+earlier may hold a draft.
+
 ## 1.74 {#v1-74}
 
 Only for apps with the [experimental](./versioning#experimental) [GraphQL plugin](./graphql). Nothing

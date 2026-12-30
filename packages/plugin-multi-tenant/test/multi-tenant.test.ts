@@ -48,9 +48,18 @@ const config = defineConfig({
   globals: [
     { slug: 'site', access: { read: () => true }, fields: [{ name: 'name', type: 'text' }] },
     { slug: 'footer', access: { read: () => true }, fields: [{ name: 'text', type: 'text' }] },
+    {
+      slug: 'banner',
+      drafts: true,
+      access: { read: () => true },
+      fields: [{ name: 'text', type: 'text' }],
+    },
   ],
   plugins: [
-    multiTenantPlugin({ collections: ['posts', 'categories', 'media'], globals: ['site'] }),
+    multiTenantPlugin({
+      collections: ['posts', 'categories', 'media'],
+      globals: ['site', 'banner'],
+    }),
   ],
 })
 
@@ -544,6 +553,21 @@ describe('tenants', () => {
     })
     expect((await cms.findById('posts', orphan.id, { depth: 0 }))?.tenant).toBe(a)
     expect(lines).toContain('posts: 1 given to Brand A')
+  })
+
+  it("keep their own draft of a global when given the shared one's content (tenants:assign)", async () => {
+    const updatedAt = new Date().toISOString()
+    await cms.db.updateGlobal({ slug: 'banner', data: { text: 'Shared', updatedAt } })
+    const context = { tenant: a, allTenants: false }
+    await cms.updateGlobal('banner', { text: 'Draft of A' }, { context })
+    const command = cms.config.cliCommands.find((c) => c.name === 'tenants:assign')
+    await command?.run({
+      cms: cms as unknown as EasyCMS,
+      args: ['a'],
+      flags: {},
+      log: () => {},
+    })
+    expect((await cms.findGlobal('banner', { context, draft: true })).text).toBe('Draft of A')
   })
 
   it('take their documents and memberships with them when deleted', async () => {
