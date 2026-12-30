@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
+  type Config,
   createEasyCMS,
   createRestHandler,
   defineConfig,
@@ -10,7 +11,7 @@ import {
 } from '@easy-cms/core'
 import { sqlite } from '@easy-cms/db-sqlite'
 import { GraphQLString, graphql, printSchema } from 'graphql'
-import { afterEach, expect, it } from 'vitest'
+import { afterEach, expect, it, vi } from 'vitest'
 import {
   buildGraphQLSchema,
   createContext,
@@ -25,8 +26,11 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
 })
 
-/** An app with these options, three posts in one category, and a way to ask its endpoint. */
-async function app(options: GraphQLPluginOptions) {
+/**
+ * An app with these options (and `more` in its config), three posts in one category, and a way to
+ * ask its endpoint.
+ */
+async function app(options: GraphQLPluginOptions, more: Partial<Config> = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'easy-cms-graphql-options-'))
   cleanups.push(() => {
     try {
@@ -54,6 +58,7 @@ async function app(options: GraphQLPluginOptions) {
       { slug: 'site', access: { read }, fields: [{ name: 'name', type: 'text' }] },
       { slug: 'footer', access: { read }, fields: [{ name: 'note', type: 'text' }] },
     ],
+    ...more,
     plugins: [graphqlPlugin(options)],
   })
   const cms = (await createEasyCMS(config, {
@@ -72,7 +77,18 @@ async function app(options: GraphQLPluginOptions) {
     // biome-ignore lint/suspicious/noExplicitAny: response data, checked by the assertions
     return { status: response.status, ...((await response.json()) as any) }
   }
-  return { cms, get, ask }
+  const post = async (query: string, headers: Record<string, string> = {}) => {
+    const response = await handle(
+      new Request(`${ORIGIN}/api/cms/graphql`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...headers },
+        body: JSON.stringify({ query }),
+      }),
+    )
+    // biome-ignore lint/suspicious/noExplicitAny: response data, checked by the assertions
+    return { status: response.status, ...((await response.json()) as any) }
+  }
+  return { cms, get, ask, post }
 }
 
 const inProduction = async (run: () => Promise<void>) => {
@@ -106,6 +122,20 @@ it('names: renames the type, its queries and its mutations', async () => {
   expect(printSchema(buildGraphQLSchema(cms.config, { names }))).toContain('createNewsItem(')
 })
 
+it('names: renames a global, its query and its mutation', async () => {
+  const names = { site: { type: 'Settings', one: 'settings' } }
+  const { ask, cms } = await app({ names })
+  await cms.updateGlobal('site', { name: 'Acme' })
+  const { data } = await ask('{ settings { __typename name } footer { __typename } }')
+  expect(data).toEqual({
+    settings: { __typename: 'Settings', name: 'Acme' },
+    footer: { __typename: 'Footer' },
+  })
+  const sdl = printSchema(buildGraphQLSchema(cms.config, { names }))
+  expect(sdl).toContain('updateSettings(data: SettingsInput!')
+  expect(sdl).not.toMatch(/\bsite\b|updateSite/)
+})
+
 it('collections and globals: leave the others out, relationships to them too', async () => {
   const { ask } = await app({ collections: ['posts'], globals: ['site'] })
   expect((await ask(`{ posts { totalDocs } site { name } }`)).status).toBe(200)
@@ -130,6 +160,16 @@ it('limits.documents: stops a request that loads more', async () => {
   expect(large.errors[0].extensions.code).toBe('QUERY_TOO_LARGE')
 })
 
+it('limits.documents: 2000 by default', async () => {
+  const { post } = await app({})
+  // Each list counts for 10.
+  const lists = (count: number) =>
+    `{ ${Array.from({ length: count }, (_, i) => `l${i}: posts(limit: 1) { page }`).join(' ')} }`
+  expect((await post(lists(200))).errors).toBeUndefined()
+  const large = await post(lists(201))
+  expect(large.errors[0].extensions.code).toBe('QUERY_TOO_LARGE')
+})
+
 it('introspection and graphiql: off in production, unless they are on', async () => {
   const byDefault = await app({})
   const on = await app({ introspection: true, graphiql: true })
@@ -145,6 +185,109 @@ it('introspection and graphiql: off in production, unless they are on', async ()
   await inProduction(async () => {
     expect(await shows(byDefault)).toEqual(neither)
     expect(await shows(on)).toEqual(both)
+  })
+})
+
+it('extend.mutation: adds your own mutations', async () => {
+  const { cms, post } = await app({
+    extend: ({ type }) => ({
+      mutation: {
+        rename: {
+          type: type('Post'),
+          args: { to: { type: GraphQLString } },
+          resolve: (_root, { to }, { cms }) => cms.update('posts', 1, { title: to }),
+        },
+      },
+    }),
+  })
+  const { data } = await post('mutation { rename(to: "New") { id title } }')
+  expect(data.rename).toEqual({ id: '1', title: 'New' })
+  expect(await cms.findById('posts', 1)).toMatchObject({ title: 'New' })
+})
+
+it('extend: an unexpected error keeps its details from clients in production', async () => {
+  const { cms, post } = await app({
+    extend: () => ({
+      query: {
+        broken: {
+          type: GraphQLString,
+          resolve: () => {
+            throw new Error('connect ECONNREFUSED db.internal')
+          },
+        },
+      },
+    }),
+  })
+  const log = vi.spyOn(cms.logger, 'error')
+  cleanups.push(() => log.mockRestore())
+  const broken = async () => (await post('{ broken posts { totalDocs } }')) as { errors: unknown[] }
+  const extensions = { code: 'INTERNAL_SERVER_ERROR' }
+  expect((await broken()).errors).toEqual([
+    expect.objectContaining({ message: 'connect ECONNREFUSED db.internal', extensions }),
+  ])
+  log.mockClear()
+  await inProduction(async () => {
+    const answer = await broken()
+    expect(answer).toMatchObject({
+      errors: [{ message: 'Internal server error', extensions }],
+      data: { broken: null, posts: { totalDocs: 3 } },
+    })
+    expect(JSON.stringify(answer)).not.toContain('db.internal')
+  })
+  // The server's log has them.
+  expect(log).toHaveBeenCalledOnce()
+  expect(log.mock.calls[0]?.[0]).toContain('db.internal')
+})
+
+it("the request's context reaches access rules and extend", async () => {
+  const { cms, post } = await app(
+    {
+      extend: () => ({
+        query: {
+          tenant: {
+            type: GraphQLString,
+            resolve: (_root, _args, { context }) => (context as { tenant?: string }).tenant,
+          },
+        },
+      }),
+    },
+    {
+      onRequest: ({ headers }) => ({ context: { tenant: headers.get('x-tenant') ?? undefined } }),
+      collections: [
+        {
+          slug: 'news',
+          access: { read: () => true },
+          fields: [{ name: 'title', type: 'text' }],
+        },
+        {
+          slug: 'posts',
+          access: {
+            read: ({ context }) => ({
+              title: { equals: (context as { tenant?: string } | undefined)?.tenant ?? '-' },
+            }),
+          },
+          fields: [
+            { name: 'title', type: 'text' },
+            { name: 'news', type: 'relationship', to: 'news' },
+            { name: 'next', type: 'relationship', to: 'posts' },
+          ],
+        },
+      ],
+    },
+  )
+  // Post 1 (a) is linked to itself and post 2 (b) to post 1, which its reader may not see.
+  await cms.update('posts', 1, { next: 1 })
+  await cms.update('posts', 2, { next: 1 })
+  const query = '{ tenant posts { docs { title next { title } } } post(id: 1) { title } }'
+  expect((await post(query, { 'x-tenant': 'a' })).data).toEqual({
+    tenant: 'a',
+    posts: { docs: [{ title: 'a', next: { title: 'a' } }] },
+    post: { title: 'a' },
+  })
+  expect((await post(query, { 'x-tenant': 'b' })).data).toEqual({
+    tenant: 'b',
+    posts: { docs: [{ title: 'b', next: null }] },
+    post: null,
   })
 })
 
@@ -180,4 +323,64 @@ it('your own server: the same options give the same schema (guide)', async () =>
   expect((await run('{ news(id: 1) { id } }')).errors).toHaveLength(1)
   const large = await run('{ a: posts { totalDocs } b: posts { totalDocs } }')
   expect(large.errors?.[0]?.extensions.code).toBe('QUERY_TOO_LARGE')
+})
+
+it('page: reads the next documents of a list', async () => {
+  const { ask } = await app({})
+  const page = async (n: number) =>
+    (
+      await ask(
+        `{ posts(sort: [title_ASC], limit: 2, page: ${n}) { docs { title } page hasNextPage hasPrevPage } }`,
+      )
+    ).data.posts
+  expect(await page(1)).toEqual({
+    docs: [{ title: 'a' }, { title: 'b' }],
+    page: 1,
+    hasNextPage: true,
+    hasPrevPage: false,
+  })
+  expect(await page(2)).toEqual({
+    docs: [{ title: 'c' }],
+    page: 2,
+    hasNextPage: false,
+    hasPrevPage: true,
+  })
+})
+
+it('locale, fallbackLocale and draft: read a global as they say', async () => {
+  const { cms, post } = await app(
+    {},
+    {
+      localization: { locales: ['th', 'en'], defaultLocale: 'th' },
+      globals: [
+        {
+          slug: 'site',
+          drafts: true,
+          versions: true,
+          access: { read: () => true },
+          fields: [
+            { name: 'name', type: 'text', localized: true },
+            { name: 'note', type: 'text', localized: true },
+          ],
+        },
+      ],
+    },
+  )
+  await cms.create('users', { email: 'a@x.co', password: 'password123', role: 'admin' })
+  const { token } = await cms.auth.login({ email: 'a@x.co', password: 'password123' })
+  await cms.updateGlobal('site', { name: 'ไทย', note: 'โน้ต', status: 'published' })
+  await cms.updateGlobal('site', { name: 'English', status: 'published' }, { locale: 'en' })
+  await cms.updateGlobal('site', { name: 'Newer', status: 'draft' }, { locale: 'en' })
+  const query = `{
+    th: site { name }
+    en: site(locale: en) { name note }
+    only: site(locale: en, fallbackLocale: false) { name note }
+    draft: site(locale: en, draft: true) { name }
+  }`
+  expect((await post(query, { authorization: `Bearer ${token}` })).data).toEqual({
+    th: { name: 'ไทย' },
+    en: { name: 'English', note: 'โน้ต' },
+    only: { name: 'English', note: null },
+    draft: { name: 'Newer' },
+  })
 })
