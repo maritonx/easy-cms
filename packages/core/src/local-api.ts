@@ -2700,7 +2700,10 @@ export class EasyCMS<C extends Config = Config> {
     })
   }
 
-  /** A global as stored under `key` (see `globalKey`); empty when there is no key. */
+  /**
+   * A global as stored under `key` (see `globalKey`); empty when there is no key, and when it is a
+   * draft the read doesn't get. What was saved before the global had drafts has no status: shown.
+   */
   private async readGlobal(
     config: GlobalConfig,
     key: string | null,
@@ -2708,10 +2711,13 @@ export class EasyCMS<C extends Config = Config> {
     options: ReadOptions,
   ): Promise<Data> {
     const saved = key ? await this.db.findGlobal({ slug: key }) : null
-    const stored =
-      saved && readsDrafts(guard, options.draft)
-        ? await this.globalDraft(config, saved, key)
-        : saved
+    let stored = saved
+    if (saved && readsDrafts(guard, options.draft)) {
+      stored = await this.globalDraft(config, saved, key)
+    } else if (config.drafts && saved?.status === 'draft') {
+      stored = null
+      this.warnHiddenGlobal(config.slug)
+    }
     const data = fillMissing(
       config.fields,
       applyDefaults(config.fields, stored ?? {}, this.config.localization),
@@ -2723,6 +2729,17 @@ export class EasyCMS<C extends Config = Config> {
     const [out] = await this.output(config, [{ ...data, id: 0 }], guard, options)
     const { id: _id, ...doc } = out as RawDocument
     return doc
+  }
+
+  private readonly hiddenGlobals = new Set<string>()
+
+  /** Once per global: an empty header or footer on the site is hard to explain otherwise. */
+  private warnHiddenGlobal(slug: string) {
+    if (this.hiddenGlobals.has(slug)) return
+    this.hiddenGlobals.add(slug)
+    this.logger.warn(
+      `The global "${slug}" is a draft: reads get it empty, unless they ask for drafts. To show it on the site, publish it in the admin, or save it with status: 'published'.`,
+    )
   }
 
   /**
