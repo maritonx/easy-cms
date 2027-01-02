@@ -13,8 +13,12 @@ const UNAVAILABLE = ['sharp', '@opentelemetry/api', 'drizzle-kit/api'] as const
 
 export const WORKERS_DIR = join('.easy-cms', 'workers')
 
-/** Today's date for `compatibility_date`, as Wrangler expects it. */
-const today = () => new Date().toISOString().slice(0, 10)
+/**
+ * `compatibility_date`: how the Workers runtime behaves, a date Easy CMS was tested with. Not the
+ * day of the build: `wrangler dev` has a runtime of its own, made up to weeks earlier, which
+ * doesn't start with a date it doesn't know. The smoke test runs a Worker with this one.
+ */
+const COMPATIBILITY_DATE = '2026-12-01'
 
 export interface BuildResult {
   readonly dir: string
@@ -81,7 +85,7 @@ async function wranglerConfig(cwd: string): Promise<string> {
     $schema: 'node_modules/wrangler/config-schema.json',
     name: name || 'easy-cms',
     main: `${dir}/worker.ts`,
-    compatibility_date: today(),
+    compatibility_date: COMPATIBILITY_DATE,
     compatibility_flags: ['nodejs_compat'],
     // Every request reaches the Worker first; it reads the admin app from the assets.
     assets: {

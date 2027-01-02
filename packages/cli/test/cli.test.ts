@@ -115,6 +115,10 @@ export default defineConfig({
       vars: { NODE_ENV: 'production' },
     })
 
+    // Not the day of the build: the runtime in Wrangler is older, and refuses a date it doesn't know.
+    const age = Date.now() - Date.parse(wrangler.compatibility_date)
+    expect(age).toBeGreaterThan(14 * 24 * 60 * 60 * 1000)
+
     // The project's own once written.
     writeFileSync(join(dir, 'wrangler.jsonc'), '{ "name": "mine" }')
     const again = await cli('build', '--target', 'workers', '--cwd', dir)

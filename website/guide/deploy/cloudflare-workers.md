@@ -155,6 +155,8 @@ loads the admin and runs the Cron Trigger. Deploying to Cloudflare itself isn't 
 - **The build says the config needs `upload.storage`**: a Worker has no disk. Set it as in step 2.
 - **500 with "The config changed since the database's last migration"** or "No migrations
   found": run `easy-cms migrate` against the Turso database, then deploy again.
+- **`wrangler dev` says "This Worker requires compatibility date …"**: the `compatibility_date` in
+  `wrangler.jsonc` is newer than your Wrangler knows. Set it to `"2026-12-01"`, or update Wrangler.
 - **Signing in fails with error 1102 (Worker exceeded resource limits)**: the account is on the
   Free plan. Signing in needs Workers Paid.
 
