@@ -197,6 +197,8 @@ server.on('exit', (code) => {
   exited = code
 })
 const stop = () => {
+  // Already gone: killing it again fails, and that error would hide why it stopped.
+  if (exited !== undefined) return
   if (windows) spawn('taskkill', ['/pid', String(server.pid), '/T', '/F'])
   else if (server.pid) process.kill(-server.pid, 'SIGTERM')
 }
