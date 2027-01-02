@@ -7,7 +7,8 @@ import { buildGraphQLSchema, graphqlPlugin } from '../src/index.js'
 /**
  * Type and field names in the generated schema are API: clients and their generated types
  * depend on them. A change shows up in review as a diff of `__snapshots__/schema.graphql`;
- * update it with `vitest -u` only when the change is meant (and noted in the changelog).
+ * update it with `vitest -u` only when the change is meant. On a pull request, CI fails on a
+ * breaking one that no changeset calls "Breaking" (scripts/check-graphql-schema.mjs).
  */
 const config = defineConfig({
   secret: 'x'.repeat(32),

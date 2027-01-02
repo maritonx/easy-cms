@@ -71,6 +71,9 @@ pnpm lint         # Biome
 - Add tests for changes in behavior. Logic belongs in `core` or `drizzle`, not in the adapters.
 - Document user-facing changes in the guide, in English and Thai.
 - Add a changeset: `pnpm changeset`. All packages share one version.
+- A breaking change to the schema the GraphQL plugin generates (`schema.graphql`, its test's
+  snapshot) fails CI until a changeset for `@easy-cms/plugin-graphql` in the same pull request says
+  "Breaking" and what clients must change.
 - Record decisions that affect users or the architecture in `docs/adr/`, and update
   `docs/SRS.md`.
 - Keep `README.md` and the package READMEs in line with what the release adds.
