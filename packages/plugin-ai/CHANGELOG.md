@@ -1,5 +1,11 @@
 # @easy-cms/plugin-ai
 
+## 1.74.2
+
+### Patch Changes
+
+- @easy-cms/core@1.74.2
+
 ## 1.74.1
 
 ### Patch Changes
