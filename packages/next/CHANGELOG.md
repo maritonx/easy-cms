@@ -1,5 +1,12 @@
 # @easy-cms/next
 
+## 1.74.2
+
+### Patch Changes
+
+- @easy-cms/admin@1.74.2
+  - @easy-cms/core@1.74.2
+
 ## 1.74.1
 
 ### Patch Changes

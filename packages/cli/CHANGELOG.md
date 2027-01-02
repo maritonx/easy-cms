@@ -1,5 +1,13 @@
 # easy-cms
 
+## 1.74.2
+
+### Patch Changes
+
+- c5514d4: Fixed: a `wrangler.jsonc` written by `easy-cms build --target workers` since 1 January 2027 didn't start in `wrangler dev` ("This Worker requires compatibility date …"). It took the day of the build as its `compatibility_date`, which can be newer than the runtime in Wrangler knows. It now takes a date Easy CMS was tested with. In a `wrangler.jsonc` you already have, set `"compatibility_date": "2026-12-01"`.
+- @easy-cms/admin@1.74.2
+  - @easy-cms/core@1.74.2
+
 ## 1.74.1
 
 ### Patch Changes
