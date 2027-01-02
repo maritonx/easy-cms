@@ -147,6 +147,8 @@ build Worker แล้วรันด้วย `wrangler dev` กับ `sqld` (
 - **build บอกว่า config ต้องมี `upload.storage`**: Worker ไม่มี disk ตั้งตามขั้นที่ 2
 - **500 พร้อม "The config changed since the database's last migration"** หรือ "No migrations found": รัน
   `easy-cms migrate` กับฐานข้อมูล Turso แล้ว deploy ใหม่
+- **`wrangler dev` บอกว่า "This Worker requires compatibility date …"**: `compatibility_date` ใน `wrangler.jsonc`
+  ใหม่กว่าที่ Wrangler ในเครื่องรู้จัก ตั้งเป็น `"2026-12-01"` หรืออัปเดต Wrangler
 - **เข้าสู่ระบบไม่ได้ ขึ้น error 1102 (Worker exceeded resource limits)**: บัญชียังใช้ plan ฟรี การเข้าสู่ระบบต้องใช้
   Workers Paid
 
